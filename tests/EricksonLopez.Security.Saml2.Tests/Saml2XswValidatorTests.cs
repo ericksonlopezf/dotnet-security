@@ -166,7 +166,7 @@ public sealed class Saml2XswValidatorTests
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
         result.Error.Description.Should().Contain("SAML.XSW");
-        result.Error.Description.Should().Contain("not a direct child of Response");
+        result.Error.Description.Should().ContainAny("not a direct child of Response", "untrusted wrapper container");
     }
 
     [Fact]

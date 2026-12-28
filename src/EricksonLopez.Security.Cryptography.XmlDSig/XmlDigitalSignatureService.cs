@@ -1,19 +1,23 @@
 // Copyright © Erickson Lopez. MIT License.
-using System;
-using System.IO;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
-using System.Security.Cryptography.Xml;
-using System.Xml;
-using EricksonLopez.Result;
 
 namespace EricksonLopez.Security.Cryptography.XmlDSig;
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Xml;
+using EricksonLopez.Result;
+
 /// <summary>
-/// Provides W3C XML Digital Signature (XMLDSig) generation and verification operations.
+/// Provides Native AOT-compatible W3C XML Digital Signature (XMLDSig) generation and verification operations
+/// without <c>SignedXml</c> or runtime reflection.
 /// </summary>
 public sealed class XmlDigitalSignatureService : IXmlDigitalSigner, IXmlDigitalSignatureVerifier
 {
+    private const int MinimumRsaKeySizeBits = 2048;
+
     /// <summary>
     /// Gets the default shared singleton instance of <see cref="XmlDigitalSignatureService"/>.
     /// </summary>
@@ -31,13 +35,13 @@ public sealed class XmlDigitalSignatureService : IXmlDigitalSigner, IXmlDigitalS
 
         try
         {
-            var doc = new XmlDocument { PreserveWhitespace = true };
+            var doc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
             using var stringReader = new StringReader(xmlContent);
             using var xmlReader = XmlReader.Create(stringReader, new XmlReaderSettings
             {
                 DtdProcessing = DtdProcessing.Prohibit,
                 XmlResolver = null,
-                MaxCharactersInDocument = options?.MaxCharactersInDocument ?? 10_000_000
+                MaxCharactersInDocument = options?.MaxCharactersInDocument ?? 10_000_000,
             });
             doc.Load(xmlReader);
 
@@ -61,54 +65,136 @@ public sealed class XmlDigitalSignatureService : IXmlDigitalSigner, IXmlDigitalS
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(certificate);
 
+        document.XmlResolver = null;
         if (document.DocumentElement is null)
         {
             return Error.Validation("XmlDigitalSignatureService.EmptyDocument", "XML document has no root element.");
         }
 
-        var rsaKey = certificate.GetRSAPrivateKey();
-        if (rsaKey is null)
+        options ??= new XmlSigningOptions();
+        bool isEcdsaMethod = options.SignatureMethod.Contains("ecdsa-", StringComparison.OrdinalIgnoreCase);
+
+        using RSA? rsaKey = isEcdsaMethod ? null : certificate.GetRSAPrivateKey();
+        using ECDsa? ecdsaKey = isEcdsaMethod ? certificate.GetECDsaPrivateKey() : null;
+
+        if (isEcdsaMethod)
         {
-            return Error.Forbidden("XmlDigitalSignatureService.NoPrivateKey", "The certificate does not contain an accessible RSA private key.");
+            if (ecdsaKey is null)
+            {
+                return Error.Forbidden("XmlDigitalSignatureService.NoPrivateKey", "The certificate does not contain an accessible ECDSA private key.");
+            }
+        }
+        else
+        {
+            if (rsaKey is null)
+            {
+                return Error.Forbidden("XmlDigitalSignatureService.NoPrivateKey", "The certificate does not contain an accessible RSA private key.");
+            }
+
+            if (rsaKey.KeySize < MinimumRsaKeySizeBits)
+            {
+                return Error.Validation("XmlDigitalSignatureService.WeakKey", $"RSA signing key must be at least {MinimumRsaKeySizeBits} bits.");
+            }
         }
 
-        options ??= new XmlSigningOptions();
-
+        XmlElement? appendedSignature = null;
         try
         {
-            var signedXml = new SignedXml(document)
+            XmlElement? targetElement;
+            if (string.IsNullOrEmpty(options.ReferenceUri))
             {
-                SigningKey = rsaKey
-            };
-
-            var reference = new Reference(options.ReferenceUri);
-            reference.AddTransform(new XmlDsigEnvelopedSignatureTransform());
-            reference.AddTransform(new XmlDsigC14NTransform());
-            reference.DigestMethod = options.DigestMethod;
-            signedXml.AddReference(reference);
-
-            if (signedXml.SignedInfo is not null)
-            {
-                signedXml.SignedInfo.CanonicalizationMethod = options.CanonicalizationMethod;
-                signedXml.SignedInfo.SignatureMethod = options.SignatureMethod;
+                targetElement = document.DocumentElement;
             }
+            else if (options.ReferenceUri.StartsWith('#'))
+            {
+                targetElement = FindElementByIdSafe(document, options.ReferenceUri.Substring(1));
+                if (targetElement is null)
+                {
+                    return Error.Failure(
+                        "XmlDigitalSignatureService.ComputationFailed",
+                        $"Failed to compute XML signature: reference target '{options.ReferenceUri}' does not exist in the document.");
+                }
+            }
+            else
+            {
+                return Error.Validation(
+                    "XmlDigitalSignatureService.ExternalReferenceNotAllowed",
+                    "External or non-fragment XML signature reference URIs are not permitted.");
+            }
+
+            // Use the configured C14N algorithm for reference canonicalization (defaulting to C14N 1.0)
+            string refC14nAlgorithm = options.CanonicalizationMethod;
+            byte[] targetBytes = CanonicalXmlSerializer.Canonicalize(targetElement, refC14nAlgorithm);
+            byte[] digestBytes = ComputeDigest(options.DigestMethod, targetBytes);
+            string digestBase64 = Convert.ToBase64String(digestBytes);
+
+            var signatureElem = document.CreateElement("Signature", XmlDSigConstants.XmlDsigNamespaceUrl);
+            signatureElem.SetAttribute("xmlns", XmlDSigConstants.XmlDsigNamespaceUrl);
+            var signedInfoElem = document.CreateElement("SignedInfo", XmlDSigConstants.XmlDsigNamespaceUrl);
+
+            var c14nElem = document.CreateElement("CanonicalizationMethod", XmlDSigConstants.XmlDsigNamespaceUrl);
+            c14nElem.SetAttribute("Algorithm", options.CanonicalizationMethod);
+            signedInfoElem.AppendChild(c14nElem);
+
+            var sigMethodElem = document.CreateElement("SignatureMethod", XmlDSigConstants.XmlDsigNamespaceUrl);
+            sigMethodElem.SetAttribute("Algorithm", options.SignatureMethod);
+            signedInfoElem.AppendChild(sigMethodElem);
+
+            var referenceElem = document.CreateElement("Reference", XmlDSigConstants.XmlDsigNamespaceUrl);
+            referenceElem.SetAttribute("URI", options.ReferenceUri);
+
+            var transformsElem = document.CreateElement("Transforms", XmlDSigConstants.XmlDsigNamespaceUrl);
+            var envelopedTransformElem = document.CreateElement("Transform", XmlDSigConstants.XmlDsigNamespaceUrl);
+            envelopedTransformElem.SetAttribute("Algorithm", XmlDSigConstants.EnvelopedSignatureTransformUrl);
+            transformsElem.AppendChild(envelopedTransformElem);
+
+            var c14nTransformElem = document.CreateElement("Transform", XmlDSigConstants.XmlDsigNamespaceUrl);
+            c14nTransformElem.SetAttribute("Algorithm", refC14nAlgorithm);
+            transformsElem.AppendChild(c14nTransformElem);
+            referenceElem.AppendChild(transformsElem);
+
+            var digestMethodElem = document.CreateElement("DigestMethod", XmlDSigConstants.XmlDsigNamespaceUrl);
+            digestMethodElem.SetAttribute("Algorithm", options.DigestMethod);
+            referenceElem.AppendChild(digestMethodElem);
+
+            var digestValueElem = document.CreateElement("DigestValue", XmlDSigConstants.XmlDsigNamespaceUrl);
+            digestValueElem.InnerText = digestBase64;
+            referenceElem.AppendChild(digestValueElem);
+
+            signedInfoElem.AppendChild(referenceElem);
+            signatureElem.AppendChild(signedInfoElem);
+
+            var sigValueElem = document.CreateElement("SignatureValue", XmlDSigConstants.XmlDsigNamespaceUrl);
+            signatureElem.AppendChild(sigValueElem);
 
             if (options.IncludeKeyInfo)
             {
-                var keyInfo = new KeyInfo();
-                keyInfo.AddClause(new KeyInfoX509Data(certificate));
-                signedXml.KeyInfo = keyInfo;
+                var keyInfoElem = document.CreateElement("KeyInfo", XmlDSigConstants.XmlDsigNamespaceUrl);
+                var x509DataElem = document.CreateElement("X509Data", XmlDSigConstants.XmlDsigNamespaceUrl);
+                var x509CertElem = document.CreateElement("X509Certificate", XmlDSigConstants.XmlDsigNamespaceUrl);
+                x509CertElem.InnerText = Convert.ToBase64String(certificate.RawData);
+                x509DataElem.AppendChild(x509CertElem);
+                keyInfoElem.AppendChild(x509DataElem);
+                signatureElem.AppendChild(keyInfoElem);
             }
 
-            signedXml.ComputeSignature();
-            var xmlDigitalSignature = signedXml.GetXml();
+            // Append before canonicalizing <SignedInfo> so ancestor namespaces are accurately reflected
+            document.DocumentElement.AppendChild(signatureElem);
+            appendedSignature = signatureElem;
 
-            document.DocumentElement.AppendChild(document.ImportNode(xmlDigitalSignature, true));
+            byte[] signedInfoBytes = CanonicalXmlSerializer.Canonicalize(signedInfoElem, options.CanonicalizationMethod);
+            byte[] signatureBytes = SignData(options.SignatureMethod, signedInfoBytes, rsaKey, ecdsaKey);
+            sigValueElem.InnerText = Convert.ToBase64String(signatureBytes);
 
             return Result<XmlDocument>.Success(document);
         }
         catch (Exception ex)
         {
+            if (appendedSignature is not null && appendedSignature.ParentNode is not null)
+            {
+                appendedSignature.ParentNode.RemoveChild(appendedSignature);
+            }
+
             return Error.Failure("XmlDigitalSignatureService.ComputationFailed", $"Failed to compute XML signature: {ex.Message}");
         }
     }
@@ -127,13 +213,13 @@ public sealed class XmlDigitalSignatureService : IXmlDigitalSigner, IXmlDigitalS
 
         try
         {
-            var doc = new XmlDocument { PreserveWhitespace = true };
+            var doc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
             using var stringReader = new StringReader(xmlContent);
             using var xmlReader = XmlReader.Create(stringReader, new XmlReaderSettings
             {
                 DtdProcessing = DtdProcessing.Prohibit,
                 XmlResolver = null,
-                MaxCharactersInDocument = options?.MaxCharactersInDocument ?? 10_000_000
+                MaxCharactersInDocument = options?.MaxCharactersInDocument ?? 10_000_000,
             });
             doc.Load(xmlReader);
 
@@ -158,6 +244,11 @@ public sealed class XmlDigitalSignatureService : IXmlDigitalSigner, IXmlDigitalS
             return extractResult.Error;
         }
 
+        if (expectedCertificate is null)
+        {
+            extractResult.Value.SigningCertificate?.Dispose();
+        }
+
         return Result<bool>.Success(extractResult.Value.IsValid);
     }
 
@@ -168,8 +259,9 @@ public sealed class XmlDigitalSignatureService : IXmlDigitalSigner, IXmlDigitalS
         XmlVerificationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(document);
+        document.XmlResolver = null;
 
-        var signatureNodes = document.GetElementsByTagName("Signature", SignedXml.XmlDsigNamespaceUrl);
+        var signatureNodes = document.GetElementsByTagName("Signature", XmlDSigConstants.XmlDsigNamespaceUrl);
         if (signatureNodes.Count == 0)
         {
             return Error.NotFound("XmlDigitalSignatureService.SignatureNotFound", "No <Signature> element found in the document.");
@@ -183,171 +275,309 @@ public sealed class XmlDigitalSignatureService : IXmlDigitalSigner, IXmlDigitalS
                 $"Found {signatureNodes.Count} <Signature> elements in XML document. Multiple signatures are rejected by default to prevent signature ambiguity attacks.");
         }
 
-        if (!opt.AllowDuplicateIds)
-        {
-            var idSet = new HashSet<string>(StringComparer.Ordinal);
-            var allElements = document.SelectNodes("//*");
-            if (allElements is not null)
-            {
-                foreach (XmlNode node in allElements)
-                {
-                    if (node is XmlElement el)
-                    {
-                        foreach (XmlAttribute attr in el.Attributes)
-                        {
-                            if (string.Equals(attr.LocalName, "id", StringComparison.OrdinalIgnoreCase))
-                            {
-                                var idVal = attr.Value;
-                                if (!string.IsNullOrEmpty(idVal))
-                                {
-                                    if (!idSet.Add(idVal))
-                                    {
-                                        return Error.Validation(
-                                            "XmlDigitalSignatureService.DuplicateIdDetected",
-                                            $"Duplicate ID '{idVal}' detected in XML document (XSW mitigation).");
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        var sigElem = (XmlElement)signatureNodes[0]!;
-        if (opt.AllowedTransformAlgorithms is not null)
-        {
-            var transformNodes = sigElem.GetElementsByTagName("Transform", SignedXml.XmlDsigNamespaceUrl);
-            foreach (XmlNode tNode in transformNodes)
-            {
-                if (tNode is XmlElement tElem)
-                {
-                    var alg = tElem.GetAttribute("Algorithm");
-                    if (string.IsNullOrEmpty(alg) || !opt.AllowedTransformAlgorithms.Contains(alg))
-                    {
-                        return Error.Validation(
-                            "XmlDigitalSignatureService.DisallowedTransform",
-                            $"XML transform algorithm '{alg}' is not permitted by verification policy.");
-                    }
-                }
-            }
-        }
-
         try
         {
-            var signedXml = new SignedXml(document);
-            signedXml.LoadXml(sigElem);
-
-
-            bool isValid;
-            X509Certificate2? verifiedCert = expectedCertificate;
-
-            if (expectedCertificate is not null)
+            if (!opt.AllowDuplicateIds)
             {
-                using var rsaPublic = expectedCertificate.GetRSAPublicKey();
-                if (rsaPublic is null)
+                var duplicateCheck = ValidateUniqueIdsBounded(document);
+                if (duplicateCheck.IsFailure)
                 {
-                    return Error.Forbidden("XmlDigitalSignatureService.NoPublicKey", "Expected certificate has no RSA public key.");
+                    return duplicateCheck.Error;
                 }
-
-                isValid = signedXml.CheckSignature(rsaPublic);
             }
-            else
+
+            var sigElem = (XmlElement)signatureNodes[0]!;
+
+            if (opt.AllowedTransformAlgorithms is not null)
             {
-                // Attempt to extract certificate from KeyInfo
-                var certExtractionResult = XmlSignatureCertificateExtractor.ExtractCertificate(document);
-                if (certExtractionResult.IsSuccess)
+                var transformNodes = sigElem.GetElementsByTagName("Transform", XmlDSigConstants.XmlDsigNamespaceUrl);
+                foreach (XmlNode tNode in transformNodes)
                 {
-                    var embeddedCert = certExtractionResult.Value;
-                    verifiedCert = embeddedCert;
-
-                    // SEC-CRIT-01: Validate trust of the embedded certificate
-                    if (!opt.AllowUntrustedEmbeddedCertificate)
+                    if (tNode is XmlElement tElem)
                     {
-                        if (opt.CertificateTrustEvaluator is not null)
+                        var alg = tElem.GetAttribute("Algorithm");
+                        if (string.IsNullOrEmpty(alg) || !opt.AllowedTransformAlgorithms.Contains(alg))
                         {
-                            if (!opt.CertificateTrustEvaluator(embeddedCert))
-                            {
-                                return Error.Forbidden(
-                                    "XmlDigitalSignatureService.UntrustedCertificate",
-                                    "The embedded certificate in KeyInfo failed custom trust policy validation.");
-                            }
-                        }
-                        else if (opt.CustomTrustAnchors is not null && opt.CustomTrustAnchors.Count > 0)
-                        {
-                            using var chain = new X509Chain();
-                            chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-                            chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-                            foreach (var anchor in opt.CustomTrustAnchors)
-                            {
-                                chain.ChainPolicy.CustomTrustStore.Add(anchor);
-                            }
-
-                            if (!chain.Build(embeddedCert))
-                            {
-                                return Error.Forbidden(
-                                    "XmlDigitalSignatureService.UntrustedCertificate",
-                                    "The embedded certificate in KeyInfo does not chain to any configured custom trust anchor.");
-                            }
-                        }
-                        else if (opt.RequireTrustedCertificate)
-                        {
-                            using var chain = new X509Chain();
-                            if (!chain.Build(embeddedCert))
-                            {
-                                return Error.Forbidden(
-                                    "XmlDigitalSignatureService.UntrustedCertificate",
-                                    "The embedded certificate in KeyInfo is not trusted and does not chain to a trusted CA root. " +
-                                    "To verify safely, provide the expected certificate, configure custom trust anchors, or specify a CertificateTrustEvaluator.");
-                            }
+                            return Error.Validation(
+                                "XmlDigitalSignatureService.DisallowedTransform",
+                                $"XML transform algorithm '{alg}' is not permitted by verification policy.");
                         }
                     }
-
-                    using var rsaPublic = embeddedCert.GetRSAPublicKey();
-                    isValid = rsaPublic is not null && signedXml.CheckSignature(rsaPublic);
                 }
-                else
+            }
+
+            // 1. Pre-validate <SignedInfo>, <CanonicalizationMethod>, and <SignatureMethod> before decoding untrusted Base64
+            XmlElement? signedInfoElem = FindDirectDsigChild(sigElem, "SignedInfo");
+            if (signedInfoElem is null)
+            {
+                return Error.Forbidden("XmlDigitalSignatureService.InvalidSignature", "The XML digital signature is missing SignedInfo.");
+            }
+
+            XmlElement? c14nElem = FindDirectDsigChild(signedInfoElem, "CanonicalizationMethod");
+            XmlElement? sigMethodElem = FindDirectDsigChild(signedInfoElem, "SignatureMethod");
+
+            var rawC14nAlg = c14nElem?.GetAttribute("Algorithm");
+            if (string.IsNullOrEmpty(rawC14nAlg) ||
+                !CanonicalXmlSerializer.IsSupportedAlgorithm(rawC14nAlg) ||
+                (opt.AllowedCanonicalizationMethods is not null && !opt.AllowedCanonicalizationMethods.Contains(rawC14nAlg)))
+            {
+                return Error.Validation(
+                    "XmlDigitalSignatureService.DisallowedCanonicalizationMethod",
+                    $"Canonicalization algorithm '{rawC14nAlg}' is not permitted by verification policy.");
+            }
+
+            var rawSigAlg = sigMethodElem?.GetAttribute("Algorithm");
+            if (string.IsNullOrEmpty(rawSigAlg) ||
+                !IsSupportedSignatureAlgorithm(rawSigAlg) ||
+                opt.AllowedSignatureMethods is null ||
+                !opt.AllowedSignatureMethods.Contains(rawSigAlg))
+            {
+                return Error.Validation(
+                    "XmlDigitalSignatureService.DisallowedSignatureMethod",
+                    $"Signature algorithm '{rawSigAlg}' is not permitted by verification policy.");
+            }
+
+            // Defense-in-depth re-check against mutable/TOCTOU policy sets
+            if (opt.AllowedCanonicalizationMethods is not null && !opt.AllowedCanonicalizationMethods.Contains(rawC14nAlg))
+            {
+                return Error.Validation(
+                    "XmlDigitalSignatureService.DisallowedCanonicalizationMethod",
+                    $"Canonicalization algorithm '{rawC14nAlg}' is not permitted by verification policy.");
+            }
+
+            if (!opt.AllowedSignatureMethods.Contains(rawSigAlg))
+            {
+                return Error.Validation(
+                    "XmlDigitalSignatureService.DisallowedSignatureMethod",
+                    $"Signature algorithm '{rawSigAlg}' is not permitted by verification policy.");
+            }
+
+            // 2. Enforce single <Reference>
+            var referenceElems = FindDirectDsigChildren(signedInfoElem, "Reference");
+            if (referenceElems.Count == 0)
+            {
+                return Error.Forbidden("XmlDigitalSignatureService.InvalidSignature", "The XML digital signature contains no Reference elements.");
+            }
+
+            if (referenceElems.Count != 1)
+            {
+                return Error.Validation(
+                    "XmlDigitalSignatureService.MultipleReferencesNotAllowed",
+                    $"Found {referenceElems.Count} <Reference> elements in SignedInfo. Exactly one Reference is permitted.");
+            }
+
+            var referenceElem = referenceElems[0];
+            var digestMethodElem = FindDirectDsigChild(referenceElem, "DigestMethod");
+            var digestMethod = digestMethodElem?.GetAttribute("Algorithm");
+            if (string.IsNullOrEmpty(digestMethod) ||
+                !IsSupportedDigestAlgorithm(digestMethod) ||
+                opt.AllowedDigestMethods is null ||
+                !opt.AllowedDigestMethods.Contains(digestMethod))
+            {
+                return Error.Validation(
+                    "XmlDigitalSignatureService.DisallowedDigestMethod",
+                    $"Digest algorithm '{digestMethod}' is not permitted by verification policy.");
+            }
+
+            // 3. Parse <Transforms> inside <Reference>
+            bool hasEnvelopedTransform = false;
+            string refC14nAlg = XmlDSigConstants.C14nTransformUrl;
+            HashSet<string>? refInclusivePrefixes = null;
+
+            var transformsContainer = FindDirectDsigChild(referenceElem, "Transforms");
+            if (transformsContainer is not null)
+            {
+                var transformChildren = FindDirectDsigChildren(transformsContainer, "Transform");
+                foreach (var tElem in transformChildren)
                 {
-                    if (opt.AllowUntrustedEmbeddedCertificate)
+                    var alg = tElem.GetAttribute("Algorithm");
+                    if (string.Equals(alg, XmlDSigConstants.EnvelopedSignatureTransformUrl, StringComparison.OrdinalIgnoreCase))
                     {
-                        isValid = signedXml.CheckSignature();
+                        hasEnvelopedTransform = true;
+                    }
+                    else if (CanonicalXmlSerializer.IsSupportedAlgorithm(alg))
+                    {
+                        refC14nAlg = alg;
+                        refInclusivePrefixes = ExtractInclusiveNamespacesPrefixList(tElem);
                     }
                     else
                     {
-                        return Error.Forbidden(
-                            "XmlDigitalSignatureService.CertificateNotFound",
-                            "No expected certificate was provided and no valid certificate was found in KeyInfo.");
+                        return Error.Validation(
+                            "XmlDigitalSignatureService.DisallowedTransform",
+                            $"XML transform algorithm '{alg}' is not supported.");
                     }
                 }
             }
 
-            if (!isValid)
+            // 4. Resolve and validate Reference.Uri BEFORE cryptographic verification to block external SSRF/URI dereferencing and XSW
+            XmlElement? signedElement;
+            string? refUri = referenceElem.HasAttribute("URI") ? referenceElem.GetAttribute("URI") : null;
+            if (string.IsNullOrEmpty(refUri))
             {
-                return Error.Forbidden("XmlDigitalSignatureService.InvalidSignature", "The XML digital signature failed cryptographic verification.");
+                signedElement = document.DocumentElement!;
+            }
+            else if (refUri.StartsWith('#'))
+            {
+                string id = refUri.Substring(1);
+                if (!IsValidXmlId(id))
+                {
+                    return Error.Validation("XmlDigitalSignatureService.InvalidReferenceId", "Malformed signature reference ID format.");
+                }
+
+                signedElement = FindElementByIdSafe(document, id);
+                if (signedElement is null)
+                {
+                    return Error.Validation(
+                        "XmlDigitalSignatureService.ReferenceTargetNotFound",
+                        $"The XML signature reference target '#{id}' does not exist in the document.");
+                }
+            }
+            else
+            {
+                return Error.Validation(
+                    "XmlDigitalSignatureService.ExternalReferenceNotAllowed",
+                    "External or non-fragment XML signature reference URIs are not permitted.");
             }
 
-            // Extract the authenticated signed element to protect against XML Signature Wrapping (XSW)
-            XmlElement? signedElement = null;
-            string? refUri = null;
-            // Stryker disable once Equality : SignedXml structurally enforces at least one Reference element per W3C specification
-            if (signedXml.SignedInfo?.References.Count > 0)
+            if (opt.RequireRootElementCoverage && document.DocumentElement is not null)
             {
-                var reference = (Reference)signedXml.SignedInfo.References[0]!;
-                refUri = reference.Uri;
-                if (string.IsNullOrEmpty(refUri))
+                if (!ReferenceEquals(signedElement, document.DocumentElement))
                 {
-                    signedElement = document.DocumentElement;
+                    return Error.Validation(
+                        "XmlDigitalSignatureService.RootCoverageRequired",
+                        "The XML digital signature does not cover the root element. Subtree references are rejected by default to prevent partial document signature attacks.");
                 }
-                else if (refUri.StartsWith('#'))
+            }
+
+            // 5. Decode DigestValue and SignatureValue
+            var digestValueElem = FindDirectDsigChild(referenceElem, "DigestValue");
+            var sigValueElem = FindDirectDsigChild(sigElem, "SignatureValue");
+            if (digestValueElem is null || sigValueElem is null)
+            {
+                return Error.Forbidden("XmlDigitalSignatureService.InvalidSignature", "The XML digital signature is missing DigestValue or SignatureValue.");
+            }
+
+            byte[] expectedDigestBytes;
+            byte[] signatureBytes;
+            try
+            {
+                expectedDigestBytes = Convert.FromBase64String(NormalizeBase64(digestValueElem.InnerText));
+                signatureBytes = Convert.FromBase64String(NormalizeBase64(sigValueElem.InnerText));
+            }
+            catch (FormatException)
+            {
+                return Error.Forbidden("XmlDigitalSignatureService.InvalidSignature", "The XML digital signature contains malformed Base64 digest or signature data.");
+            }
+
+            // 6. Validate certificate trust and key constraints BEFORE or alongside signature verification
+            bool requiresEcdsa = rawSigAlg.Contains("ecdsa-", StringComparison.OrdinalIgnoreCase);
+            X509Certificate2? verifiedCert = expectedCertificate;
+            X509Certificate2? embeddedCertToDisposeOnFailure = null;
+            X509Certificate2 keySourceCert;
+
+            if (expectedCertificate is not null)
+            {
+                var keyCheck = ValidatePublicKeyPresent(expectedCertificate, requiresEcdsa, returnErrorOnKeyMismatch: true);
+                if (keyCheck.IsFailure)
                 {
-                    string id = refUri.Substring(1);
-                    if (!IsValidXmlId(id))
+                    return keyCheck.Error;
+                }
+
+                keySourceCert = expectedCertificate;
+            }
+            else
+            {
+                var certExtractionResult = XmlSignatureCertificateExtractor.ExtractCertificate(document);
+                if (certExtractionResult.IsFailure)
+                {
+                    return Error.Forbidden(
+                        "XmlDigitalSignatureService.CertificateNotFound",
+                        "No expected certificate was provided and no valid certificate was found in KeyInfo.");
+                }
+
+                var embeddedCert = certExtractionResult.Value;
+                embeddedCertToDisposeOnFailure = embeddedCert;
+                verifiedCert = embeddedCert;
+
+                // / ANTI-05: Never trust unanchored <KeyInfo> certificates or fall back to OS WebPKI CAs.
+                if (opt.CertificateTrustEvaluator is not null)
+                {
+                    if (!opt.CertificateTrustEvaluator(embeddedCert))
                     {
-                        return Error.Validation("XmlDigitalSignatureService.InvalidReferenceId", "Malformed signature reference ID format.");
+                        embeddedCert.Dispose();
+                        return Error.Forbidden(
+                            "XmlDigitalSignatureService.UntrustedCertificate",
+                            "The embedded certificate in KeyInfo failed custom trust policy validation.");
+                    }
+                }
+                else if (opt.CustomTrustAnchors is { Count: > 0 })
+                {
+                    using var chain = new X509Chain();
+                    chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                    chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+                    chain.ChainPolicy.DisableCertificateDownloads = true;
+                    chain.ChainPolicy.VerificationTimeIgnored = false;
+                    foreach (var anchor in opt.CustomTrustAnchors)
+                    {
+                        chain.ChainPolicy.CustomTrustStore.Add(anchor);
                     }
 
-                    signedElement = FindElementByIdSafe(document, id);
+                    if (!chain.Build(embeddedCert))
+                    {
+                        embeddedCert.Dispose();
+                        return Error.Forbidden(
+                            "XmlDigitalSignatureService.UntrustedCertificate",
+                            "The embedded certificate in KeyInfo does not chain to any configured custom trust anchor.");
+                    }
                 }
+                else
+                {
+                    embeddedCert.Dispose();
+                    return Error.Forbidden(
+                        "XmlDigitalSignatureService.UntrustedCertificate",
+                        "The embedded certificate in KeyInfo is not trusted because no explicit trust anchor was configured. " +
+                        "To verify safely, provide the expected certificate, configure custom trust anchors, or specify a CertificateTrustEvaluator.");
+                }
+
+                var keyCheck = ValidatePublicKeyPresent(embeddedCert, requiresEcdsa, returnErrorOnKeyMismatch: false);
+                if (keyCheck.IsFailure)
+                {
+                    embeddedCert.Dispose();
+                    return keyCheck.Error;
+                }
+
+                if (!keyCheck.Value)
+                {
+                    embeddedCert.Dispose();
+                    return Error.Forbidden("XmlDigitalSignatureService.InvalidSignature", "The XML digital signature failed cryptographic verification.");
+                }
+
+                keySourceCert = embeddedCert;
+            }
+
+            // 7. Compute reference digest and verify in constant time, then verify SignedInfo signature
+            byte[] canonicalTarget = CanonicalXmlSerializer.Canonicalize(
+                signedElement,
+                refC14nAlg,
+                refInclusivePrefixes,
+                excludedSubtree: hasEnvelopedTransform ? sigElem : null);
+            byte[] actualDigest = ComputeDigest(digestMethod, canonicalTarget);
+
+            bool digestValid = actualDigest.Length == expectedDigestBytes.Length &&
+                               CryptographicOperations.FixedTimeEquals(actualDigest, expectedDigestBytes);
+
+            bool signatureValid = false;
+            if (digestValid)
+            {
+                HashSet<string>? signedInfoPrefixes = ExtractInclusiveNamespacesPrefixList(c14nElem!);
+                byte[] canonicalSignedInfo = CanonicalXmlSerializer.Canonicalize(signedInfoElem, rawC14nAlg, signedInfoPrefixes);
+                signatureValid = VerifySignatureBytes(rawSigAlg, canonicalSignedInfo, signatureBytes, keySourceCert, requiresEcdsa);
+            }
+
+            if (!digestValid || !signatureValid)
+            {
+                embeddedCertToDisposeOnFailure?.Dispose();
+                return Error.Forbidden("XmlDigitalSignatureService.InvalidSignature", "The XML digital signature failed cryptographic verification.");
             }
 
             return Result<XmlVerificationResult>.Success(new XmlVerificationResult(
@@ -360,6 +590,229 @@ public sealed class XmlDigitalSignatureService : IXmlDigitalSigner, IXmlDigitalS
         {
             return Error.Failure("XmlDigitalSignatureService.VerificationError", $"Error during XML signature validation: {ex.Message}");
         }
+    }
+
+    internal static Result<bool> ValidatePublicKeyPresent(
+        X509Certificate2 certificate,
+        bool requiresEcdsa,
+        bool returnErrorOnKeyMismatch)
+    {
+        if (requiresEcdsa)
+        {
+            using var ecdsaPublic = certificate.GetECDsaPublicKey();
+            if (ecdsaPublic is null)
+            {
+                return returnErrorOnKeyMismatch
+                    ? Error.Forbidden("XmlDigitalSignatureService.NoPublicKey", "Expected certificate has no ECDSA public key.")
+                    : Result<bool>.Success(false);
+            }
+
+            return Result<bool>.Success(true);
+        }
+
+        using var rsaPublic = certificate.GetRSAPublicKey();
+        if (rsaPublic is null)
+        {
+            return returnErrorOnKeyMismatch
+                ? Error.Forbidden("XmlDigitalSignatureService.NoPublicKey", "Expected certificate has no RSA public key.")
+                : Result<bool>.Success(false);
+        }
+
+        if (rsaPublic.KeySize < MinimumRsaKeySizeBits)
+        {
+            return Error.Forbidden("XmlDigitalSignatureService.WeakKey", $"RSA public key must be at least {MinimumRsaKeySizeBits} bits.");
+        }
+
+        return Result<bool>.Success(true);
+    }
+
+    internal static bool VerifySignatureBytes(
+        string signatureMethod,
+        byte[] canonicalSignedInfo,
+        byte[] signatureBytes,
+        X509Certificate2 certificate,
+        bool requiresEcdsa)
+    {
+        var hashAlgorithm = ResolveSignatureHashAlgorithm(signatureMethod);
+        if (requiresEcdsa)
+        {
+            using var ecdsa = certificate.GetECDsaPublicKey();
+            return ecdsa is not null &&
+                   ecdsa.VerifyData(canonicalSignedInfo, signatureBytes, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        }
+
+        using var rsa = certificate.GetRSAPublicKey();
+        return rsa is not null &&
+               rsa.KeySize >= MinimumRsaKeySizeBits &&
+               rsa.VerifyData(canonicalSignedInfo, signatureBytes, hashAlgorithm, RSASignaturePadding.Pkcs1);
+    }
+
+    private static byte[] SignData(string signatureMethod, byte[] data, RSA? rsaKey, ECDsa? ecdsaKey)
+    {
+        var hashAlgorithm = ResolveSignatureHashAlgorithm(signatureMethod);
+        return ecdsaKey is not null
+            ? ecdsaKey.SignData(data, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)
+            : rsaKey!.SignData(data, hashAlgorithm, RSASignaturePadding.Pkcs1);
+    }
+
+    internal static HashAlgorithmName ResolveSignatureHashAlgorithm(string signatureMethod)
+    {
+        if (string.Equals(signatureMethod, XmlDSigConstants.RsaSha256Url, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(signatureMethod, XmlDSigConstants.EcdsaSha256Url, StringComparison.OrdinalIgnoreCase))
+        {
+            return HashAlgorithmName.SHA256;
+        }
+
+        if (string.Equals(signatureMethod, XmlDSigConstants.RsaSha384Url, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(signatureMethod, XmlDSigConstants.EcdsaSha384Url, StringComparison.OrdinalIgnoreCase))
+        {
+            return HashAlgorithmName.SHA384;
+        }
+
+        if (string.Equals(signatureMethod, XmlDSigConstants.RsaSha512Url, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(signatureMethod, XmlDSigConstants.EcdsaSha512Url, StringComparison.OrdinalIgnoreCase))
+        {
+            return HashAlgorithmName.SHA512;
+        }
+
+        throw new CryptographicException($"Unsupported XMLDSig signature algorithm '{signatureMethod}'.");
+    }
+
+    private static bool IsSupportedSignatureAlgorithm(string signatureMethod) =>
+        string.Equals(signatureMethod, XmlDSigConstants.RsaSha256Url, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(signatureMethod, XmlDSigConstants.RsaSha384Url, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(signatureMethod, XmlDSigConstants.RsaSha512Url, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(signatureMethod, XmlDSigConstants.EcdsaSha256Url, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(signatureMethod, XmlDSigConstants.EcdsaSha384Url, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(signatureMethod, XmlDSigConstants.EcdsaSha512Url, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSupportedDigestAlgorithm(string digestMethod) =>
+        string.Equals(digestMethod, XmlDSigConstants.Sha256DigestUrl, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(digestMethod, XmlDSigConstants.Sha384DigestUrl, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(digestMethod, XmlDSigConstants.Sha512DigestUrl, StringComparison.OrdinalIgnoreCase);
+
+    internal static byte[] ComputeDigest(string digestMethod, byte[] data)
+    {
+        if (string.Equals(digestMethod, XmlDSigConstants.Sha256DigestUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            return SHA256.HashData(data);
+        }
+
+        if (string.Equals(digestMethod, XmlDSigConstants.Sha384DigestUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            return SHA384.HashData(data);
+        }
+
+        if (string.Equals(digestMethod, XmlDSigConstants.Sha512DigestUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            return SHA512.HashData(data);
+        }
+
+        throw new CryptographicException($"Unsupported XMLDSig digest algorithm '{digestMethod}'.");
+    }
+
+    private static XmlElement? FindDirectDsigChild(XmlElement parent, string localName)
+    {
+        foreach (XmlNode child in parent.ChildNodes)
+        {
+            if (child is XmlElement elem &&
+                string.Equals(elem.LocalName, localName, StringComparison.Ordinal) &&
+                string.Equals(elem.NamespaceURI, XmlDSigConstants.XmlDsigNamespaceUrl, StringComparison.Ordinal))
+            {
+                return elem;
+            }
+        }
+
+        return null;
+    }
+
+    private static List<XmlElement> FindDirectDsigChildren(XmlElement parent, string localName)
+    {
+        var list = new List<XmlElement>();
+        foreach (XmlNode child in parent.ChildNodes)
+        {
+            if (child is XmlElement elem &&
+                string.Equals(elem.LocalName, localName, StringComparison.Ordinal) &&
+                string.Equals(elem.NamespaceURI, XmlDSigConstants.XmlDsigNamespaceUrl, StringComparison.Ordinal))
+            {
+                list.Add(elem);
+            }
+        }
+
+        return list;
+    }
+
+    private static HashSet<string>? ExtractInclusiveNamespacesPrefixList(XmlElement parent)
+    {
+        foreach (XmlNode child in parent.ChildNodes)
+        {
+            if (child is XmlElement elem &&
+                string.Equals(elem.LocalName, "InclusiveNamespaces", StringComparison.Ordinal) &&
+                string.Equals(elem.NamespaceURI, XmlDSigConstants.ExcC14nNamespaceUrl, StringComparison.Ordinal))
+            {
+                var prefixList = elem.GetAttribute("PrefixList");
+                return CanonicalXmlSerializer.ParsePrefixList(prefixList);
+            }
+        }
+
+        return null;
+    }
+
+    private static string NormalizeBase64(string value) =>
+        string.Concat(value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private static EricksonLopez.Result.Result ValidateUniqueIdsBounded(XmlDocument document)
+    {
+        var idSet = new HashSet<string>(StringComparer.Ordinal);
+        var stack = new Stack<(XmlNode Node, int Depth)>();
+        stack.Push((document, 0));
+
+        while (stack.Count > 0)
+        {
+            var (current, depth) = stack.Pop();
+            if (depth > MaxXmlNestingDepth)
+            {
+                throw new CryptographicException($"XML structure exceeds maximum permitted nesting depth of {MaxXmlNestingDepth}.");
+            }
+
+            if (current is XmlElement el)
+            {
+                int idAttrCountOnElement = 0;
+                foreach (XmlAttribute attr in el.Attributes)
+                {
+                    if (string.Equals(attr.LocalName, "id", StringComparison.OrdinalIgnoreCase))
+                    {
+                        idAttrCountOnElement++;
+                        if (idAttrCountOnElement > 1)
+                        {
+                            return Error.Validation(
+                                "XmlDigitalSignatureService.DuplicateIdDetected",
+                                $"Element '<{el.Name}>' defines multiple case-variant ID attributes (XSW mitigation).");
+                        }
+
+                        var idVal = attr.Value;
+                        if (!string.IsNullOrEmpty(idVal) && !idSet.Add(idVal))
+                        {
+                            return Error.Validation(
+                                "XmlDigitalSignatureService.DuplicateIdDetected",
+                                $"Duplicate ID '{idVal}' detected in XML document (XSW mitigation).");
+                        }
+                    }
+                }
+            }
+
+            var children = current.ChildNodes;
+            for (int i = children.Count - 1; i >= 0; i--)
+            {
+                var child = children[i];
+                if (child is not null)
+                {
+                    stack.Push((child, depth + 1));
+                }
+            }
+        }
+
+        return EricksonLopez.Result.Result.Success();
     }
 
     internal static bool IsValidXmlId(string id)
@@ -403,16 +856,20 @@ public sealed class XmlDigitalSignatureService : IXmlDigitalSigner, IXmlDigitalS
 
             if (current is XmlElement elem)
             {
-                if (string.Equals(elem.GetAttribute("Id"), targetId, StringComparison.Ordinal) ||
-                    string.Equals(elem.GetAttribute("id"), targetId, StringComparison.Ordinal) ||
-                    string.Equals(elem.GetAttribute("ID"), targetId, StringComparison.Ordinal))
+                foreach (XmlAttribute attr in elem.Attributes)
                 {
-                    return elem;
+                    if (string.Equals(attr.LocalName, "id", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(attr.Value, targetId, StringComparison.Ordinal))
+                    {
+                        return elem;
+                    }
                 }
             }
 
-            foreach (XmlNode child in current.ChildNodes)
+            var children = current.ChildNodes;
+            for (int i = children.Count - 1; i >= 0; i--)
             {
+                var child = children[i];
                 if (child is not null)
                 {
                     stack.Push((child, depth + 1));

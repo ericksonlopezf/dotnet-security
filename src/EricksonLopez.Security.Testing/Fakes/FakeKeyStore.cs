@@ -3,24 +3,29 @@
 namespace EricksonLopez.Security.Testing.Fakes;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.Result;
 using EricksonLopez.Security.Abstractions.Errors;
 using EricksonLopez.Security.Abstractions.KeyManagement;
 using EricksonLopez.Security.Abstractions.Primitives;
-using EricksonLopez.Security.Abstractions.Secrets;
 using EricksonLopez.Security.Memory;
 
 /// <summary>
-/// Provides an in-memory test double implementation of <see cref="IKeyStore"/> with inspectable state and simulated failure injection.
+/// Provides an in-memory test double implementation of <see cref="IKeyStore"/> with lifecycle state-machine enforcement,
+/// deterministic memory scrubbing on destruction, and simulated failure injection.
 /// </summary>
+/// <remarks>
+/// <c>WARNING — TEST DOUBLE ONLY (INV-24):</c> This class stores cryptographic key material in unencrypted
+/// in-process memory for automated unit and integration tests. Never register <see cref="FakeKeyStore"/> in production environments.
+/// </remarks>
 public sealed class FakeKeyStore : IKeyStore
 {
-    private readonly ConcurrentDictionary<string, (KeyMetadata Metadata, byte[] KeyBytes)> _keys = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (KeyMetadata Metadata, byte[] KeyBytes)> _keys = new(StringComparer.Ordinal);
+    private readonly Lock _sync = new();
 
     /// <summary>
     /// Gets or sets an optional simulated error to return on all operations.
@@ -30,7 +35,16 @@ public sealed class FakeKeyStore : IKeyStore
     /// <summary>
     /// Gets the number of keys currently stored.
     /// </summary>
-    public int Count => _keys.Count;
+    public int Count
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _keys.Count;
+            }
+        }
+    }
 
     private static string GetIndex(KeyIdentifier keyId, KeyVersion version) => $"{keyId.Value}:{version.Value}";
 
@@ -44,13 +58,27 @@ public sealed class FakeKeyStore : IKeyStore
             return ValueTask.FromResult<Result>(InjectedError);
         }
 
+        var clonedBytes = key.GetKeyBytes().ToArray();
         var index = GetIndex(key.Metadata.KeyId, key.Metadata.Version);
-        _keys[index] = (key.Metadata, key.GetKeyBytes().ToArray());
+
+        lock (_sync)
+        {
+            if (_keys.TryGetValue(index, out var existing))
+            {
+                CryptographicOperations.ZeroMemory(existing.KeyBytes);
+            }
+
+            _keys[index] = (key.Metadata, clonedBytes);
+        }
+
         return ValueTask.FromResult(Result.Success());
     }
 
     /// <inheritdoc />
-    public ValueTask<Result<CryptographicKey>> GetKeyAsync(KeyIdentifier keyId, KeyVersion version, CancellationToken cancellationToken = default)
+    public ValueTask<Result<CryptographicKey>> GetKeyAsync(
+        KeyIdentifier keyId,
+        KeyVersion version,
+        CancellationToken cancellationToken = default)
     {
         if (InjectedError is not null)
         {
@@ -58,35 +86,65 @@ public sealed class FakeKeyStore : IKeyStore
         }
 
         var index = GetIndex(keyId, version);
-        if (!_keys.TryGetValue(index, out var entry))
+        KeyMetadata metadata;
+        byte[] snapshot;
+
+        lock (_sync)
         {
-            return ValueTask.FromResult<Result<CryptographicKey>>(SecurityError.KeyNotFound($"{keyId}:{version}"));
+            if (!_keys.TryGetValue(index, out var entry))
+            {
+                return ValueTask.FromResult<Result<CryptographicKey>>(SecurityError.KeyNotFound($"{keyId}:{version}"));
+            }
+
+            if (entry.Metadata.Status == KeyStatus.Destroyed)
+            {
+                return ValueTask.FromResult<Result<CryptographicKey>>(
+                    Error.Failure(
+                        "Security.KeyDestroyed",
+                        $"The cryptographic key '{keyId}:{version}' has been permanently destroyed and its key material wiped."));
+            }
+
+            metadata = entry.Metadata;
+            snapshot = entry.KeyBytes.ToArray();
         }
 
-        var buffer = SecretBuffer.FromSpan(entry.KeyBytes);
-        return ValueTask.FromResult<Result<CryptographicKey>>(new CryptographicKey(entry.Metadata, buffer));
+        var buffer = SecretBuffer.FromSpan(snapshot);
+        CryptographicOperations.ZeroMemory(snapshot);
+        return ValueTask.FromResult<Result<CryptographicKey>>(new CryptographicKey(metadata, buffer));
     }
 
     /// <inheritdoc />
-    public ValueTask<Result<IReadOnlyList<KeyMetadata>>> ListMetadataAsync(KeyPurpose? purpose = null, CancellationToken cancellationToken = default)
+    public ValueTask<Result<IReadOnlyList<KeyMetadata>>> ListMetadataAsync(
+        KeyPurpose? purpose = null,
+        CancellationToken cancellationToken = default)
     {
         if (InjectedError is not null)
         {
             return ValueTask.FromResult<Result<IReadOnlyList<KeyMetadata>>>(InjectedError);
         }
 
-        var query = _keys.Values.Select(v => v.Metadata);
-        if (purpose.HasValue)
+        List<KeyMetadata> snapshot;
+        lock (_sync)
         {
-            query = query.Where(m => m.Purpose == purpose.Value);
+            var query = _keys.Values.Select(v => v.Metadata);
+            if (purpose.HasValue)
+            {
+                query = query.Where(m => m.Purpose == purpose.Value);
+            }
+
+            snapshot = query.OrderByDescending(m => m.Version.Value).ToList();
         }
 
-        IReadOnlyList<KeyMetadata> list = query.OrderByDescending(m => m.Version.Value).ToList();
-        return ValueTask.FromResult<Result<IReadOnlyList<KeyMetadata>>>(Result<IReadOnlyList<KeyMetadata>>.Success(list));
+        return ValueTask.FromResult<Result<IReadOnlyList<KeyMetadata>>>(
+            Result<IReadOnlyList<KeyMetadata>>.Success(snapshot));
     }
 
     /// <inheritdoc />
-    public ValueTask<Result> UpdateStatusAsync(KeyIdentifier keyId, KeyVersion version, KeyStatus newStatus, CancellationToken cancellationToken = default)
+    public ValueTask<Result> UpdateStatusAsync(
+        KeyIdentifier keyId,
+        KeyVersion version,
+        KeyStatus newStatus,
+        CancellationToken cancellationToken = default)
     {
         if (InjectedError is not null)
         {
@@ -94,27 +152,75 @@ public sealed class FakeKeyStore : IKeyStore
         }
 
         var index = GetIndex(keyId, version);
-        if (!_keys.TryGetValue(index, out var entry))
+
+        lock (_sync)
         {
-            return ValueTask.FromResult<Result>(SecurityError.KeyNotFound($"{keyId}:{version}"));
+            if (!_keys.TryGetValue(index, out var entry))
+            {
+                return ValueTask.FromResult<Result>(SecurityError.KeyNotFound($"{keyId}:{version}"));
+            }
+
+            var currentStatus = entry.Metadata.Status;
+            if (!IsValidStatusTransition(currentStatus, newStatus))
+            {
+                return ValueTask.FromResult<Result>(
+                    Error.Conflict(
+                        "Security.InvalidKeyTransition",
+                        $"Cannot transition key '{keyId}:{version}' from '{currentStatus}' to '{newStatus}'."));
+            }
+
+            var updatedMetadata = entry.Metadata with
+            {
+                Status = newStatus,
+                RevokedAtUtc = newStatus == KeyStatus.Revoked && entry.Metadata.RevokedAtUtc is null
+                    ? DateTimeOffset.UtcNow
+                    : entry.Metadata.RevokedAtUtc,
+            };
+
+            var keyBytes = entry.KeyBytes;
+            if (newStatus == KeyStatus.Destroyed)
+            {
+                CryptographicOperations.ZeroMemory(keyBytes);
+                keyBytes = Array.Empty<byte>();
+            }
+
+            _keys[index] = (updatedMetadata, keyBytes);
         }
 
-        var updated = entry.Metadata with
-        {
-            Status = newStatus,
-            RevokedAtUtc = newStatus == KeyStatus.Revoked ? DateTimeOffset.UtcNow : entry.Metadata.RevokedAtUtc
-        };
-
-        _keys[index] = (updated, entry.KeyBytes);
         return ValueTask.FromResult(Result.Success());
     }
 
+    private static bool IsValidStatusTransition(KeyStatus current, KeyStatus next)
+    {
+        if (current == next)
+        {
+            return true;
+        }
+
+        return current switch
+        {
+            KeyStatus.Active => next is KeyStatus.Retired or KeyStatus.Revoked or KeyStatus.Destroyed,
+            KeyStatus.Retired => next is KeyStatus.Revoked or KeyStatus.Destroyed,
+            KeyStatus.Revoked => next == KeyStatus.Destroyed,
+            KeyStatus.Destroyed => false,
+            _ => false,
+        };
+    }
+
     /// <summary>
-    /// Resets all stored keys and clears injected errors.
+    /// Securely scrubs all stored key bytes, clears the store, and resets injected errors.
     /// </summary>
     public void Reset()
     {
-        _keys.Clear();
-        InjectedError = null;
+        lock (_sync)
+        {
+            foreach (var entry in _keys.Values)
+            {
+                CryptographicOperations.ZeroMemory(entry.KeyBytes);
+            }
+
+            _keys.Clear();
+            InjectedError = null;
+        }
     }
 }

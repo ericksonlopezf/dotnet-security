@@ -1,9 +1,9 @@
 # Official Showcase Specification — EricksonLopez.Security
 
-> **Ecosystem Version**: v1.0.0  
-> **Supported Frameworks**: .NET 8.0, .NET 9.0, .NET 10.0  
+> **Ecosystem Version**: v2.0.0  
+> **Supported Frameworks**: .NET 10.0 LTS (`net10.0`), `netstandard2.0` (`EricksonLopez.Security.Analyzers`)  
 > **Core Invariants**: Native AOT, Zero Allocations, Misuse Resistance, Memory Scrubbing, Zero Trust (ABAC).  
-> **Reference Showcase Project**: [`samples/EricksonLopez.Security.Sample`](../samples/EricksonLopez.Security.Sample)
+> **Reference Showcase Project**: [`samples/EricksonLopez.Security.Showcase`](../samples/EricksonLopez.Security.Showcase)
 
 ---
 
@@ -21,12 +21,12 @@
 
 ## 1. Showcase Mission & Purpose
 
-The **`samples/EricksonLopez.Security.Sample`** project serves as the **official reference implementation** and **executable specification** for the `EricksonLopez.Security` ecosystem.
+The **`samples/EricksonLopez.Security.Showcase`** project serves as the **official reference implementation** and **executable specification** for the `EricksonLopez.Security` ecosystem across all 23 packages.
 
 ### Core Guarantees
 - **Absolute Public API Fidelity**: Every demonstration exclusively consumes classes, interfaces, records, structs, enums, and extension methods that actively exist in the shipping code.
 - **Zero Mock APIs**: No fictional or simulated methods are used; all operations execute against real cryptographic and security engines.
-- **Strict Continuous Compilation**: The showcase compiles cleanly across .NET 8.0, .NET 9.0, and .NET 10.0 with 0 errors and 0 warnings under `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`.
+- **Strict Continuous Compilation**: The showcase compiles cleanly on .NET 10.0 LTS (`net10.0`) with 0 errors and 0 warnings under `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`.
 - **Progressive Pedagogical Design**: 12 modular levels organized sequentially (Levels 00 to 11) from conceptual domain primitives to comprehensive public API verification.
 
 ---
@@ -40,10 +40,12 @@ The **`samples/EricksonLopez.Security.Sample`** project serves as the **official
 | `src/EricksonLopez.Security.Cryptography` | **Core Library** | Direct cryptographic primitives and constant-time execution algorithms. |
 | `src/EricksonLopez.Security.Mfa` | **Core Library** | Multi-factor authentication (RFC 6238 TOTP, HOTP, Recovery Codes). |
 | `src/EricksonLopez.Security.ZeroTrust` | **Core Library** | Attribute-based access control engine (NIST SP 800-162 / XACML). |
+| `src/EricksonLopez.Security.ZeroTrust.PostgreSql` | **Infrastructure** | Durable Native AOT PostgreSQL token revocation store (`NpgsqlDataSource`). |
 | `src/EricksonLopez.Security.WebAuthn.Fido2` | **Core Library** | WebAuthn Level 3 Passkeys registration and assertion ceremonies. |
 | `src/EricksonLopez.Security.Saml2` | **Core Library** | SAML 2.0 Service Provider (SP) with anti-XSW signature defense. |
-| `src/EricksonLopez.Security.AspNetCore` | **Infrastructure** | Security headers middleware, API key authentication, and scoped request context. |
-| `src/EricksonLopez.Security.Network` | **Infrastructure** | SSRF prevention via `SafeSocketsHttpHandler` and CIDR range blocking. |
+| `src/EricksonLopez.Security.AspNetCore` | **Infrastructure** | Security headers middleware, RFC 9449 DPoP validation, API key authentication, and scoped request context. |
+| `src/EricksonLopez.Security.Mediator` | **Infrastructure** | Zero Trust authorization pipeline behavior enforcing plane, tenant, and permission attributes. |
+| `src/EricksonLopez.Security.Network` | **Infrastructure** | SSRF prevention via `SafeSocketsHttpHandler`, tenant IP evaluation, and CIDR range blocking. |
 | `src/EricksonLopez.Security.Pki` | **Infrastructure** | X.509 certificate chain validation, custom trust anchors, and CRL/OCSP checking. |
 | `src/EricksonLopez.Security.Privacy.Hibp` | **Infrastructure** | Have I Been Pwned k-anonymity breached password validation. |
 | `src/EricksonLopez.Security.Cryptography.XmlDSig` | **Infrastructure** | W3C XML Digital Signatures (RFC 3275). |
@@ -56,11 +58,8 @@ The **`samples/EricksonLopez.Security.Sample`** project serves as the **official
 | `src/EricksonLopez.Security.OpenTelemetry` | **Infrastructure** | OpenTelemetry distributed tracing and metrics instrumentation satellite. |
 | `src/EricksonLopez.Security.Testing` | **Testing Utility** | In-memory test doubles, fake stores, and cryptographic assertions. |
 | `src/EricksonLopez.Security.Analyzers` | **Static Analysis** | Roslyn Diagnostic Analyzers (`ELS0001`–`ELS0005`) for compile-time safety. |
-| `samples/EricksonLopez.Security.Sample` | **Showcase** | **Official Executable Reference Showcase (Levels 0 to 11).** |
-| `samples/EricksonLopez.Security.ApiKeys.Sample` | **Sample** | ASP.NET Core Minimal API demonstrating API key lifecycle. |
-| `samples/EricksonLopez.Security.Totp.Sample` | **Sample** | Console app demonstrating TOTP enrollment and recovery codes. |
-| `samples/EricksonLopez.Security.Secrets.Sample` | **Sample** | Console app demonstrating envelope encryption and key rotation. |
-| `tests/*` (23 test projects) | **Tests** | Unit, integration, architecture (NetArchTest), and Native AOT smoke tests. |
+| `samples/EricksonLopez.Security.Showcase` | **Showcase** | **Official Executable Reference Showcase (Levels 0 to 11 across all 23 packages).** |
+| `tests/*` (25 test projects) | **Tests** | Unit, integration, architecture (BCL `System.Reflection` across all 23 assemblies), and Native AOT (all 19 AOT assemblies) smoke tests. |
 | `benchmarks/EricksonLopez.Security.Benchmarks` | **Benchmarks** | Allocation and latency benchmarks via BenchmarkDotNet. |
 | `docs/*` | **Documentation** | Architectural guides, ADRs, Cookbook, and API reference. |
 
@@ -167,7 +166,7 @@ graph TD
 - **NEW** `OpaqueTokenGenerator.Shared` — static singleton access (no DI required) demonstrating all 4 overloads: `GenerateToken()`, `GenerateUrlSafeToken()`, `GenerateHexToken()`, `GenerateNumericCode()`.
 - Cryptographic value objects: `Nonce`, `Salt`, `SecurityStamp`, `PasswordHash` — strongly-typed primitives.
 - `KeyIdentifier.Prefixed()`, `TryCreate()` — semantic prefixed IDs and defensive parsing.
-- Direct AEAD engines: AES-256-GCM, ChaCha20-Poly1305, `HkdfAesGcmEncryptionEngine` (`AeadAlgorithm.HkdfAes256Gcm` per-message key derivation), Hybrid ML-KEM-768 Post-Quantum engine.
+- Direct AEAD engines: AES-256-GCM, ChaCha20-Poly1305, and `HkdfAesGcmEncryptionEngine` (`AeadAlgorithm.HkdfAes256Gcm` classical HKDF-SHA256/512 per-message key derivation per ADR-025).
 - Envelope serialization via `BinarySecurityEnvelopeSerializer` — including `TrySerialize(Span<byte>)` zero-allocation overload.
 - `ISecurityPolicy<T>` — base contract demonstrating polymorphic policy reference.
 - `SecurityError` complete factory catalog — including `InvalidKey`, `EncryptionFailed`, `DecryptionFailed`, `InvalidPassword`, `InvalidNonce`, `BufferTooSmall`.
@@ -177,7 +176,7 @@ graph TD
 - Dual-PBKDF2 architecture note: `EricksonLopez.Security.Cryptography` (tier-1, PBKDF2.V1$ format) vs `EricksonLopez.Security` (tier-2, MCF format).
 
 ### Level 3 — Real-World Production Use Cases
-- Multi-version key rotation (`KeyLifecycleManager`): active keys encrypt; retired keys seamlessly decrypt historical data.
+- Multi-version key rotation (`KeyLifecycleManager`): active keys encrypt; retired keys decrypt historical data.
 - Structured API key lifecycle: generation, SHA-256 hashed persistence, constant-time validation.
 - RFC 6238 TOTP MFA: `ITotpService.GenerateSecretKey()`, `TotpSetupInfo.FormattedSecretKey`, `TotpOptions` (all properties), `TotpHashAlgorithm` enum (Sha1/Sha256/Sha512), re-enrollment with existing key, custom 8-digit SHA-256 codes.
 - Multi-node distributed TOTP replay prevention (`DelegateTotpReplayStore`): cross-node replay mitigation validating that a consumed token on Node A fails closed if replayed on Node B.
@@ -211,7 +210,7 @@ graph TD
 - Native AOT trim safety and deterministic runtime performance.
 - `SecurityActivitySource` — BCL-native distributed tracing spans and tag constants.
 - `SecurityMeter` — BCL-native OpenTelemetry-compatible metric counters and histograms.
-- `HmacSha256TokenHasher` — SHA-256/HMAC-SHA256 token hashing for database-safe storage.
+- `HmacSha256TokenHasher` — keyed HMAC-SHA256 token hashing (≥ 256-bit secret key mandatory) for database-safe storage.
 
 ### Level 8 — Customization, Extensibility & Testing Utilities
 - Custom `IKeyStore` implementation with an audit-logging decorator pattern.
@@ -221,7 +220,7 @@ graph TD
 - `LegacyPbkdf2PasswordHasher` — verifying legacy `$legacy-pbkdf2$` hashes and signaling `SuccessRehashNeeded`.
 - `Pbkdf2PasswordHasher.Default` — explicit static instance access, `.Algorithm`, `.HashPassword()`, `.NeedsRehash()`.
 - `EnvironmentSecretStore` — environment variable-backed `ISecretStore` with prefix normalization.
-- `CompositeSecretResolver` — multi-scheme URI secret resolution (raw:, env:, store:).
+- `CompositeSecretResolver` — multi-scheme URI secret resolution (`env:`, `store:`, and opt-in `raw:` when `allowRawSecrets: true`).
 - `InMemoryApiKeyStore` — thread-safe API key CRUD store with revocation lifecycle.
 - `ApiKey` entity — full lifecycle (create, store, retrieve, revoke, IsActive, HasScope).
 - `IAbacPolicyEngine` — programming against the abstract interface (vs concrete `AbacPolicyEngine`).
@@ -254,17 +253,17 @@ graph TD
 - `SecurityOpenTelemetryExtensions.AddEricksonLopezSecurityInstrumentation(MeterProviderBuilder)` — OTel metrics integration.
 
 ### Level 11 — Comprehensive Public API Coverage Verification
-- **100% Public API Surface Gate**: Exhaustive live execution and assertion of all public APIs across all 21 ecosystem packages.
+- **100% Public API Surface Gate**: Exhaustive live execution and assertion of all public APIs across all 23 ecosystem packages (including `EricksonLopez.Security.Mediator` `ZeroTrustAuthorizationBehavior`, RFC 9449 `DPoPProofValidator`, and `TenantIpAccessEvaluator`).
 - Systematic runtime verification of memory scrubbing (`SecretBuffer`), cloud storage adapters, identity protocols (WebAuthn Level 3, SAML 2.0 with anti-XSW, W3C XmlDSig), ASP.NET Core security headers, and OpenTelemetry instrumentation.
 
 ---
 
 ## 5. Execution Instructions
 
-Execute the complete reference showcase locally:
+Execute the complete reference showcase locally without interactive prompts:
 
 ```bash
-dotnet run --project samples/EricksonLopez.Security.Sample
+dotnet run --project samples/EricksonLopez.Security.Showcase -- --all
 ```
 
 All 12 levels execute sequentially, outputting formatted verification results for every cryptographic and security operation.

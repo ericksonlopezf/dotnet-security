@@ -3,6 +3,7 @@
 namespace EricksonLopez.Security.Tests.Cryptography;
 
 using System;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using AwesomeAssertions;

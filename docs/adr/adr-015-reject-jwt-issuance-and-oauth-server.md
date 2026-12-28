@@ -29,7 +29,7 @@ EricksonLopez.Security will **not** implement JWT token issuance or validation.
 
 **Justification**:
 
-1. **Mature alternatives exist** — `Microsoft.IdentityModel.Tokens` (maintained by Microsoft Identity team), `System.IdentityModel.Tokens.Jwt`, and `Microsoft.AspNetCore.Authentication.JwtBearer` are battle-tested, broadly audited, and NuGet-shipped with ASP.NET Core. Duplicating this functionality adds no net safety for the ecosystem.
+1. **Mature alternatives exist** — `Microsoft.IdentityModel.Tokens` (maintained by Microsoft Identity team), `System.IdentityModel.Tokens.Jwt`, and `Microsoft.AspNetCore.Authentication.JwtBearer` are mature, broadly audited, and NuGet-shipped with ASP.NET Core. Duplicating this functionality adds no net safety for the ecosystem.
 
 2. **Different job-to-be-done** — EricksonLopez.Security is a **security primitive layer** (opaque tokens, API keys, envelope encryption, key management). JWT is a **token format** with semantic meaning (claims, audiences, issuers). These are different responsibilities.
 

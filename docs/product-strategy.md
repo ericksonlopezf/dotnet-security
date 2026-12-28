@@ -1,7 +1,7 @@
 # Product Strategy — EricksonLopez.Security
 
 > Senior Product Strategist + Competitive Intelligence Analysis  
-> Date: 2026-09-01 | Version: 1.0.0 | Based on: Functional Parity Audit v1.0.0
+> Date: 2026-12-09 | Version: 2.0.0 | Based on: Functional Parity Audit v2.0.0
 
 ---
 
@@ -27,7 +27,7 @@
 
 ### Product Classification
 
-A developer-facing ecosystem of 21 modular NuGet packages. **It is not an invasive framework** (it does not dictate application execution flow). It acts as a **foundational security primitives layer**: integrating cleanly into any Clean Architecture, DDD, or Hexagonal design via standard Dependency Injection.
+A developer-facing ecosystem of 23 modular NuGet packages. **It is not an invasive framework** (it does not dictate application execution flow). It acts as a **foundational security primitives layer**: integrating cleanly into any Clean Architecture, DDD, or Hexagonal design via standard Dependency Injection.
 
 ### Direct and Indirect Competitors
 
@@ -65,7 +65,7 @@ In order of practical decision weight:
 | **Cohesive Scope vs. Generic Utilities** | Comparing XML Digital Signatures against `BouncyCastle` is flawed: `BouncyCastle` is a general crypto toolbox without application-level ergonomics. |
 | **SAML Profile Resolution** | Previously unverified capabilities (IdP-initiated SSO, SLO) have been verified and implemented in v1.0.0. |
 | **Documentation vs. Feature Gaps** | Migration documentation and quickstart guides have a disproportionate impact on conversion compared to hyper-specialized features. |
-| **Differentiator Impact** | Post-Quantum Cryptography (PQC) and socket-level SSRF defense represent substantial technical moats when mapped to enterprise compliance mandates. |
+| **Differentiator Impact** | Per-message HKDF subkey isolation, RFC 9449 DPoP, and socket-level SSRF defense represent substantial technical moats when mapped to enterprise security requirements. |
 
 ---
 
@@ -97,7 +97,7 @@ Previously identified adoption blockers and their resolution status:
 | WebAuthn Advanced Attestation (SafetyNet, TPM) | `Fido2-net-lib` | 🟡 P2 | ✅ Completed (`AndroidSafetyNetAttestationVerifier`, `TpmAttestationVerifier`) |
 | FIDO MDS3 Metadata Service | `Fido2-net-lib` | 🟡 P2 | ✅ Completed (`EricksonLopez.Security.WebAuthn.Fido2.Mds3`) |
 | Detailed Semantic Changelog | Enterprise maturity signal | 🟠 P2 | ✅ Completed (`CHANGELOG.md` in Keep a Changelog format) |
-| Functional End-to-End Samples | DX barrier | 🟠 P2 | ✅ Completed (4 sample projects in `samples/`) |
+| Functional End-to-End Samples | DX barrier | 🟠 P2 | ✅ Completed (12-level showcase in `samples/EricksonLopez.Security.Showcase`) |
 
 ### C. Core Strengths (Superior to Alternatives)
 
@@ -115,9 +115,9 @@ Previously identified adoption blockers and their resolution status:
 
 | Capability | Strategic Moat |
 |---|---|
-| **Hybrid Post-Quantum Cryptography (ML-KEM-768)** | Forward secrecy against future quantum decryption threats combining NIST FIPS 203 with AES-256-GCM. |
+| **Classical HKDF Per-Message Key Isolation (`ADR-025`)** | Per-operation subkey derivation combining HKDF-SHA256/512 with AES-256-GCM (with future ML-KEM-768 upgrade path once inbox in .NET). |
 | **Socket-Level SSRF Prevention** | Prevents DNS rebinding, loopback exfiltration, and cloud metadata access directly within `SafeSocketsHttpHandler`. |
-| **Versioned Binary Security Envelope with AAD** | Seamless multi-tenant context isolation and backwards-compatible historical decryption. |
+| **Versioned Binary Security Envelope with AAD** | AAD-bound multi-tenant context isolation and backwards-compatible historical decryption. |
 | **Integrated NIST SP 800-162 ABAC Zero Trust Engine** | Dynamic attribute-based authorization engine embedded within the security ecosystem. |
 | **Roslyn Security Analyzers (`ELS0001`–`ELS0005`)** | Compile-time detection of timing attacks, undisposed buffers, and unredacted logging. |
 
@@ -131,13 +131,13 @@ Previously identified adoption blockers and their resolution status:
 > **EricksonLopez.Security** is a unified, Native AOT-first cryptographic and identity foundation  
 > **that** guarantees secure-by-default behavior across encryption, key management, passwords, passkeys, and Zero Trust,  
 > **unlike** fragmented legacy alternatives (`DataProtection`, `ASP.NET Identity`, `BCrypt.Net`, `OtpNet`),  
-> **because** its architecture makes insecure cipher modes impossible, eliminates memory and log leakage, provides quantum-ready forward secrecy, and ensures 100% Native AOT compatibility with zero reflection.
+> **because** its architecture makes insecure cipher modes impossible, eliminates memory and log leakage, enforces per-message subkey isolation and Zero Trust authorization, and ensures Native AOT compatibility across 19 runtime packages with zero reflection.
 
 ### Primary Value Propositions
 
 1. **"Impossible to Use Insecurely"**: Every API is restricted to secure operation modes. Unauthenticated ciphers, non-constant-time comparisons, and unredacted log writes are structurally prevented.
 2. **"One Coherent Ecosystem, Zero Fragmentation"**: Replaces 5 disparate packages with a single, harmonious ecosystem sharing unified `Result<T>` error contracts and DI models.
-3. **"Engineered for Emerging Threats"**: Out-of-the-box support for Hybrid Post-Quantum Key Encapsulation (ML-KEM-768) and socket-level SSRF defense.
+3. **"Engineered for Emerging Threats"**: Out-of-the-box support for RFC 9449 DPoP proof-of-possession, genuine RFC 9106 memory-hard Argon2id, and socket-level SSRF defense.
 
 ### Competitor Comparison Highlights
 
@@ -168,15 +168,15 @@ graph TD
     H1 --> H2 --> H3
 ```
 
-### Horizon 1 — Core Foundation & Adoption Friction Elimination (v1.0.0)
-- Deliver all 21 packages with 100% Native AOT compatibility assessment.
+### Horizon 1 — Core Foundation & Multi-Cloud Production Readiness (v1.0.0 – v2.0.0)
+- Deliver all 23 packages with full Native AOT compatibility assessment (19 AOT-verified runtime packages).
 - Eliminate adoption barriers via migration guides (`docs/migration-from-dataprotection.md`, `docs/migration-from-identity-passwordhasher.md`) and executable reference showcase (Levels 00–11).
-- Close enterprise federation gaps with SAML 2.0 IdP-initiated SSO and Single Logout.
+- Close enterprise federation and Zero Trust gaps with SAML 2.0 IdP-initiated SSO/SLO, RFC 9449 DPoP, and `EricksonLopez.Security.Mediator`.
 
-### Horizon 2 — Ecosystem Scale & Governance (v1.2.0 — H1 2027)
+### Horizon 2 — Ecosystem Scale & Governance (v2.1.0+ — H1 2027)
 - Monitor package adoption metrics against ADR-017 extraction thresholds ($\ge$ 1,000,000 monthly downloads).
 - Formally evaluate independent repositories for `EricksonLopez.Authorization` (Zero Trust ABAC) and `EricksonLopez.Privacy` (HIBP).
-- Expand enterprise adoption through security audit certifications.
+- Expand enterprise adoption through independent security architecture reviews.
 
 ### Horizon 3 — Emerging Standards & Quantum Readiness (2027+)
 - Transition hybrid ML-KEM-768 into primary cryptographic profiles as post-quantum compliance becomes mandatory across financial and healthcare regulations.
@@ -202,5 +202,5 @@ To maintain domain focus and avoid feature creep, the following capabilities are
 
 - **Adoption**: Month-over-month download growth $\ge 20\%$ across core packages; growth in multi-package installs.
 - **Developer Experience (DX)**: Time to first successful build and execution from `README.md` under 15 minutes.
-- **Quality Assurance**: 100% test pass rate across .NET 8.0, 9.0, and 10.0; Stryker.NET mutation score maintained above 95% break threshold.
+- **Quality Assurance**: 100% test pass rate on .NET 10.0 LTS (`net10.0`); Stryker.NET mutation score maintained above 95% break threshold.
 - **Retention**: Active community issue resolution SLA within 48 hours; zero critical unaddressed security advisories.

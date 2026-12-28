@@ -2,7 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <Description>Unit and resilience tests for EricksonLopez.Security.Privacy.Hibp k-Anonymity range search and validator.</Description>
   </PropertyGroup>
 

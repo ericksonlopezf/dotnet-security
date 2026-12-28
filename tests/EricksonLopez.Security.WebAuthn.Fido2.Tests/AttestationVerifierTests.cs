@@ -10,15 +10,21 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
+using EricksonLopez.Security.Testing.Builders;
 using EricksonLopez.Security.WebAuthn.Fido2.Enums;
 using EricksonLopez.Security.WebAuthn.Fido2.Models;
-using EricksonLopez.Security.Testing.Builders;
 using EricksonLopez.Security.WebAuthn.Fido2.Verifiers;
 using Xunit;
 
 public sealed class AttestationVerifierTests
 {
-    // ── NoneAttestationVerifier ─────────────────────────────────────────────
+    private static readonly Microsoft.Extensions.Options.IOptions<WebAuthnOptions> UntrustedAllowedOptions =
+        Microsoft.Extensions.Options.Options.Create(new WebAuthnOptions { AllowUntrustedAttestation = true });
+
+    private static PackedAttestationVerifier CreatePackedVerifier() => new(options: UntrustedAllowedOptions);
+    private static FidoU2FAttestationVerifier CreateFidoU2FVerifier() => new(options: UntrustedAllowedOptions);
+    private static AndroidSafetyNetAttestationVerifier CreateSafetyNetVerifier() => new(options: UntrustedAllowedOptions);
+    private static TpmAttestationVerifier CreateTpmVerifier() => new(options: UntrustedAllowedOptions);
 
     [Fact]
     public void NoneVerifier_ValidStatement_ReturnsSuccess()
@@ -52,15 +58,13 @@ public sealed class AttestationVerifierTests
         verifier.Verify(statementWithX5c, authData, new byte[32]).IsFailure.Should().BeTrue();
     }
 
-    // ── PackedAttestationVerifier ───────────────────────────────────────────
-
     [Theory]
     [InlineData(CoseEllipticCurve.P256, CoseAlgorithmIdentifier.ES256)]
     [InlineData(CoseEllipticCurve.P384, CoseAlgorithmIdentifier.ES384)]
     [InlineData(CoseEllipticCurve.P521, CoseAlgorithmIdentifier.ES512)]
     public void PackedVerifier_SelfAttestation_Ec2Curves_ReturnsSuccess(CoseEllipticCurve curve, CoseAlgorithmIdentifier alg)
     {
-        var verifier = new PackedAttestationVerifier();
+        var verifier = CreatePackedVerifier();
         verifier.Format.Should().Be("packed");
 
         var (statement, authData, clientDataHash) = new Fido2AttestationTestBuilder()
@@ -96,7 +100,7 @@ public sealed class AttestationVerifierTests
     [InlineData(CoseAlgorithmIdentifier.PS256)]
     public void PackedVerifier_SelfAttestation_Rsa_ReturnsSuccess(CoseAlgorithmIdentifier alg)
     {
-        var verifier = new PackedAttestationVerifier();
+        var verifier = CreatePackedVerifier();
 
         var (statement, authData, clientDataHash) = new Fido2AttestationTestBuilder()
             .WithRsaKey(alg)
@@ -114,7 +118,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void PackedVerifier_SelfAttestation_InvalidSignature_ReturnsFailure()
     {
-        var verifier = new PackedAttestationVerifier();
+        var verifier = CreatePackedVerifier();
 
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var ecParams = ecdsa.ExportParameters(false);
@@ -143,7 +147,7 @@ public sealed class AttestationVerifierTests
     [InlineData(CoseAlgorithmIdentifier.PS256)]
     public void PackedVerifier_X509Attestation_Rsa_ReturnsSuccess(CoseAlgorithmIdentifier alg)
     {
-        var verifier = new PackedAttestationVerifier();
+        var verifier = CreatePackedVerifier();
 
         using var rsa = RSA.Create(2048);
         var certReq = new CertificateRequest("CN=WebAuthnAttestationRsa", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -180,7 +184,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void PackedVerifier_X509Attestation_Ecdsa_ReturnsSuccess()
     {
-        var verifier = new PackedAttestationVerifier();
+        var verifier = CreatePackedVerifier();
 
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var certReq = new CertificateRequest("CN=WebAuthnAttestation", ecdsa, HashAlgorithmName.SHA256);
@@ -216,7 +220,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void PackedVerifier_MissingSignatureOrAlg_ReturnsFailure()
     {
-        var verifier = new PackedAttestationVerifier();
+        var verifier = CreatePackedVerifier();
         var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, new byte[37]);
 
         var stmtNoSig = new AttestationStatement("packed", Array.Empty<byte>(), signature: null, algorithm: -7);
@@ -244,7 +248,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void PackedVerifier_SelfAttestation_EmptyX5c_TreatedAsSelfAttestation()
     {
-        var verifier = new PackedAttestationVerifier();
+        var verifier = CreatePackedVerifier();
         var (statement, authData, clientDataHash) = new Fido2AttestationTestBuilder()
             .WithEc2Key(CoseEllipticCurve.P256, CoseAlgorithmIdentifier.ES256)
             .Build();
@@ -260,12 +264,10 @@ public sealed class AttestationVerifierTests
         result.IsSuccess.Should().BeTrue();
     }
 
-    // ── FidoU2FAttestationVerifier ──────────────────────────────────────────
-
     [Fact]
     public void FidoU2FVerifier_ValidAttestation_ReturnsSuccess()
     {
-        var verifier = new FidoU2FAttestationVerifier();
+        var verifier = CreateFidoU2FVerifier();
         verifier.Format.Should().Be("fido-u2f");
 
         using var attEcdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -284,7 +286,7 @@ public sealed class AttestationVerifierTests
             y: userParams.Q.Y);
 
         var credId = new byte[] { 1, 2, 3, 4 };
-        var credData = new AttestedCredentialData(Guid.NewGuid(), credId, coseKey, Array.Empty<byte>());
+        var credData = new AttestedCredentialData(Guid.Empty, credId, coseKey, Array.Empty<byte>());
         var rpIdHash = new byte[32];
         Array.Fill(rpIdHash, (byte)0x55);
         var authData = new AuthenticatorData(rpIdHash, AuthenticatorDataFlags.UserPresent, 0, new byte[37], credData);
@@ -321,7 +323,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void FidoU2FVerifier_InvalidCurveOrKey_ReturnsFailure()
     {
-        var verifier = new FidoU2FAttestationVerifier();
+        var verifier = CreateFidoU2FVerifier();
 
         // RSA key instead of EC2
         var rsaKey = new CosePublicKey(CoseKeyType.Rsa, CoseAlgorithmIdentifier.RS256, Array.Empty<byte>());
@@ -341,7 +343,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void FidoU2FVerifier_MissingX5c_ReturnsFailureWithDescription()
     {
-        var verifier = new FidoU2FAttestationVerifier();
+        var verifier = CreateFidoU2FVerifier();
         var stmtNoX5c = new AttestationStatement("fido-u2f", Array.Empty<byte>(), signature: new byte[] { 1 }, x5c: null);
         var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, new byte[37]);
         var result = verifier.Verify(stmtNoX5c, authData, new byte[32]);
@@ -349,12 +351,10 @@ public sealed class AttestationVerifierTests
         result.Error.Description.Should().Contain("Self-attestation is not defined in the FIDO-U2F format.");
     }
 
-    // ── AndroidSafetyNetAttestationVerifier ─────────────────────────────────
-
     [Fact]
     public void SafetyNetVerifier_ValidJws_ReturnsSuccess()
     {
-        var verifier = new AndroidSafetyNetAttestationVerifier();
+        var verifier = CreateSafetyNetVerifier();
         verifier.Format.Should().Be("android-safetynet");
         AndroidSafetyNetAttestationVerifier.StrictUtf8.GetPreamble().Should().BeEmpty();
 
@@ -378,6 +378,7 @@ public sealed class AttestationVerifierTests
         var payloadJson = JsonSerializer.Serialize(new
         {
             nonce = nonceBase64,
+            timestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             ctsProfileMatch = true,
             basicIntegrity = true
         });
@@ -401,7 +402,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void SafetyNetVerifier_InvalidUtf8Bytes_ReturnsInvalidTokenFailure()
     {
-        var verifier = new AndroidSafetyNetAttestationVerifier();
+        var verifier = CreateSafetyNetVerifier();
         var statement = new AttestationStatement("android-safetynet", new byte[] { 0xFF, 0xFE, 0xFD });
         var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, new byte[37]);
 
@@ -414,7 +415,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void SafetyNetVerifier_EcdsaCert_ReturnsSuccess()
     {
-        var verifier = new AndroidSafetyNetAttestationVerifier();
+        var verifier = CreateSafetyNetVerifier();
 
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var certReq = new CertificateRequest("CN=attest.android.com", ecdsa, HashAlgorithmName.SHA256);
@@ -435,6 +436,7 @@ public sealed class AttestationVerifierTests
         var payloadJson = JsonSerializer.Serialize(new
         {
             nonce = nonceBase64,
+            timestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             ctsProfileMatch = true,
             basicIntegrity = true
         });
@@ -456,7 +458,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void SafetyNetVerifier_BasicIntegrityFalse_ReturnsFailure()
     {
-        var verifier = new AndroidSafetyNetAttestationVerifier();
+        var verifier = CreateSafetyNetVerifier();
 
         using var rsa = RSA.Create(2048);
         var certReq = new CertificateRequest("CN=attest.android.com", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -487,128 +489,35 @@ public sealed class AttestationVerifierTests
         result.Error.Description.Should().Contain("basicIntegrity is false");
     }
 
-    // ── TpmAttestationVerifier ──────────────────────────────────────────────
-
     [Fact]
     public void TpmVerifier_ValidCertInfo_Rsa_ReturnsSuccess()
     {
-        var verifier = new TpmAttestationVerifier();
+        var verifier = CreateTpmVerifier();
         verifier.Format.Should().Be("tpm");
 
-        using var rsa = RSA.Create(2048);
-        var certReq = new CertificateRequest("CN=TpmAik", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        certReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
-        certReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
-        using var cert = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
-
-        var authDataBytes = new byte[37];
-        var clientDataHash = new byte[32];
-
-        var authDataHash = SHA256.HashData(authDataBytes);
-        var attToBeSigned = new byte[authDataHash.Length + clientDataHash.Length];
-        Buffer.BlockCopy(authDataHash, 0, attToBeSigned, 0, authDataHash.Length);
-        Buffer.BlockCopy(clientDataHash, 0, attToBeSigned, authDataHash.Length, clientDataHash.Length);
-        var extraData = SHA256.HashData(attToBeSigned);
-
-        var certInfo = new byte[10 + extraData.Length];
-        BinaryPrimitives.WriteUInt32BigEndian(certInfo.AsSpan(0, 4), 0xFF544347);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(4, 2), 0x8017);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(6, 2), 0);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(8, 2), (ushort)extraData.Length);
-        Buffer.BlockCopy(extraData, 0, certInfo, 10, extraData.Length);
-
-        var sig = rsa.SignData(certInfo, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-
-        var statement = new AttestationStatement(
-            "tpm",
-            certInfo,
-            signature: sig,
-            algorithm: -257,
-            x5c: new List<byte[]> { cert.RawData });
-
-        var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, authDataBytes);
+        var (statement, authData, clientDataHash, _, _) = WebAuthnTestContext.BuildCompliantTpmFixture(coseAlg: -257, useEccCredential: false);
         var result = verifier.Verify(statement, authData, clientDataHash);
 
-        result.IsSuccess.Should().BeTrue();
+        result.IsSuccess.Should().BeTrue(result.IsFailure ? result.Error.Description : string.Empty);
     }
 
     [Fact]
     public void TpmVerifier_ValidCertInfo_Ecdsa_ReturnsSuccess()
     {
-        var verifier = new TpmAttestationVerifier();
+        var verifier = CreateTpmVerifier();
 
-        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var certReq = new CertificateRequest("CN=TpmAikEc", ecdsa, HashAlgorithmName.SHA256);
-        certReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
-        using var cert = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
-
-        var authDataBytes = new byte[37];
-        var clientDataHash = new byte[32];
-
-        var authDataHash = SHA256.HashData(authDataBytes);
-        var attToBeSigned = new byte[authDataHash.Length + clientDataHash.Length];
-        Buffer.BlockCopy(authDataHash, 0, attToBeSigned, 0, authDataHash.Length);
-        Buffer.BlockCopy(clientDataHash, 0, attToBeSigned, authDataHash.Length, clientDataHash.Length);
-        var extraData = SHA256.HashData(attToBeSigned);
-
-        var certInfo = new byte[10 + extraData.Length];
-        BinaryPrimitives.WriteUInt32BigEndian(certInfo.AsSpan(0, 4), 0xFF544347);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(4, 2), 0x8017);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(6, 2), 0);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(8, 2), (ushort)extraData.Length);
-        Buffer.BlockCopy(extraData, 0, certInfo, 10, extraData.Length);
-
-        var sig = ecdsa.SignData(certInfo, HashAlgorithmName.SHA256);
-
-        var statement = new AttestationStatement(
-            "tpm",
-            certInfo,
-            signature: sig,
-            algorithm: -7,
-            x5c: new List<byte[]> { cert.RawData });
-
-        var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, authDataBytes);
+        var (statement, authData, clientDataHash, _, _) = WebAuthnTestContext.BuildCompliantTpmFixture(coseAlg: -7, useEccCredential: true);
         var result = verifier.Verify(statement, authData, clientDataHash);
 
-        result.IsSuccess.Should().BeTrue();
+        result.IsSuccess.Should().BeTrue(result.IsFailure ? result.Error.Description : string.Empty);
     }
 
     [Fact]
     public void TpmVerifier_CaCertificate_ReturnsFailure()
     {
-        var verifier = new TpmAttestationVerifier();
+        var verifier = CreateTpmVerifier();
 
-        using var rsa = RSA.Create(2048);
-        var certReq = new CertificateRequest("CN=TpmAikCa", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        certReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true)); // CA = TRUE (violation)
-        using var cert = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
-
-        var authDataBytes = new byte[37];
-        var clientDataHash = new byte[32];
-
-        var authDataHash = SHA256.HashData(authDataBytes);
-        var attToBeSigned = new byte[authDataHash.Length + clientDataHash.Length];
-        Buffer.BlockCopy(authDataHash, 0, attToBeSigned, 0, authDataHash.Length);
-        Buffer.BlockCopy(clientDataHash, 0, attToBeSigned, authDataHash.Length, clientDataHash.Length);
-        var extraData = SHA256.HashData(attToBeSigned);
-
-        var certInfo = new byte[10 + extraData.Length];
-        BinaryPrimitives.WriteUInt32BigEndian(certInfo.AsSpan(0, 4), 0xFF544347);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(4, 2), 0x8017);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(6, 2), 0);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(8, 2), (ushort)extraData.Length);
-        Buffer.BlockCopy(extraData, 0, certInfo, 10, extraData.Length);
-
-        var sig = rsa.SignData(certInfo, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-
-        var statement = new AttestationStatement(
-            "tpm",
-            certInfo,
-            signature: sig,
-            algorithm: -257,
-            x5c: new List<byte[]> { cert.RawData });
-
-        var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, authDataBytes);
+        var (statement, authData, clientDataHash, _, _) = WebAuthnTestContext.BuildCompliantTpmFixture(coseAlg: -257, aikIsCa: true);
         var result = verifier.Verify(statement, authData, clientDataHash);
 
         result.IsFailure.Should().BeTrue();
@@ -618,7 +527,8 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void TpmVerifier_UnsupportedPublicKey_ReturnsFailure()
     {
-        var verifier = new TpmAttestationVerifier();
+        var verifier = CreateTpmVerifier();
+        var (baseStmt, authData, clientDataHash, certInfo, pubArea) = WebAuthnTestContext.BuildCompliantTpmFixture(coseAlg: -257);
 
         using var issuerRsa = RSA.Create(2048);
         var issuerReq = new CertificateRequest("CN=Issuer", issuerRsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -629,40 +539,27 @@ public sealed class AttestationVerifierTests
             new AsnEncodedData(new byte[] { 0x05, 0x00 }),
             new AsnEncodedData(new byte[] { 0x03, 0x02, 0x00, 0x00 }));
 
-        var certReq = new CertificateRequest(new X500DistinguishedName("CN=TpmAikUnsupported"), dummyPubKey, HashAlgorithmName.SHA256);
-        certReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true)); // CA = FALSE
+        var certReq = new CertificateRequest(new X500DistinguishedName(string.Empty), dummyPubKey, HashAlgorithmName.SHA256);
+        certReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        certReq.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("2.23.133.8.3") }, false));
         var generator = X509SignatureGenerator.CreateForRSA(issuerRsa, RSASignaturePadding.Pkcs1);
         using var cert = certReq.Create(issuerCert.SubjectName, generator, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1), new byte[] { 1, 2, 3 });
 
-        var authDataBytes = new byte[37];
-        var clientDataHash = new byte[32];
-        var authDataHash = SHA256.HashData(authDataBytes);
-        var attToBeSigned = new byte[authDataHash.Length + clientDataHash.Length];
-        Buffer.BlockCopy(authDataHash, 0, attToBeSigned, 0, authDataHash.Length);
-        Buffer.BlockCopy(clientDataHash, 0, attToBeSigned, authDataHash.Length, clientDataHash.Length);
-        var extraData = SHA256.HashData(attToBeSigned);
-
-        var certInfo = new byte[10 + extraData.Length];
-        BinaryPrimitives.WriteUInt32BigEndian(certInfo.AsSpan(0, 4), 0xFF544347);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(4, 2), 0x8017);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(6, 2), 0);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(8, 2), (ushort)extraData.Length);
-        Buffer.BlockCopy(extraData, 0, certInfo, 10, extraData.Length);
-
-        var statement = new AttestationStatement("tpm", certInfo, signature: new byte[32], algorithm: -257, x5c: new List<byte[]> { cert.RawData });
-        var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, authDataBytes);
+        var statement = new AttestationStatement("tpm", certInfo, signature: baseStmt.Signature, algorithm: -257, x5c: new List<byte[]> { cert.RawData })
+        {
+            Version = "2.0",
+            PubArea = pubArea,
+        };
 
         var result = verifier.Verify(statement, authData, clientDataHash);
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
     }
 
-    // ── Additional Packed Edge Cases ──────────────────────────────────────────
-
     [Fact]
     public void PackedVerifier_X509_DerSignatureFallback_ReturnsSuccess()
     {
-        var verifier = new PackedAttestationVerifier();
+        var verifier = CreatePackedVerifier();
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var certReq = new CertificateRequest("CN=PackedDerAtt", ecdsa, HashAlgorithmName.SHA256);
         using var cert = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
@@ -685,7 +582,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void PackedVerifier_SelfAttestation_UnsupportedKeyType_ReturnsFailure()
     {
-        var verifier = new PackedAttestationVerifier();
+        var verifier = CreatePackedVerifier();
         var coseKey = new CosePublicKey(CoseKeyType.Okp, CoseAlgorithmIdentifier.EdDSA, Array.Empty<byte>());
         var credData = new AttestedCredentialData(Guid.NewGuid(), new byte[] { 1 }, coseKey, Array.Empty<byte>());
         var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, new byte[37], credData);
@@ -700,7 +597,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void PackedVerifier_X509_InvalidCertBytes_ReturnsFailure()
     {
-        var verifier = new PackedAttestationVerifier();
+        var verifier = CreatePackedVerifier();
         var statement = new AttestationStatement("packed", Array.Empty<byte>(), signature: new byte[] { 1 }, algorithm: -7, x5c: new List<byte[]> { new byte[] { 0xFF, 0x00 } });
         var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, new byte[37]);
 
@@ -712,7 +609,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void PackedVerifier_X509_UnsupportedCertAlgorithm_ReturnsFailure()
     {
-        var verifier = new PackedAttestationVerifier();
+        var verifier = CreatePackedVerifier();
         using var issuerRsa = RSA.Create(2048);
         var issuerReq = new CertificateRequest("CN=Issuer", issuerRsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var issuerCert = issuerReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
@@ -737,7 +634,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void PackedVerifier_SelfAttestation_CorruptedCoordinates_ReturnsFailure()
     {
-        var verifier = new PackedAttestationVerifier();
+        var verifier = CreatePackedVerifier();
         var coseKey = new CosePublicKey(CoseKeyType.Ec2, CoseAlgorithmIdentifier.ES256, Array.Empty<byte>(), curve: CoseEllipticCurve.P256, x: new byte[] { 1, 2 }, y: new byte[] { 3, 4 });
         var credData = new AttestedCredentialData(Guid.NewGuid(), new byte[] { 1 }, coseKey, Array.Empty<byte>());
         var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, new byte[37], credData);
@@ -749,12 +646,10 @@ public sealed class AttestationVerifierTests
         result.Error.Description.Should().Contain("Self-attestation verification error");
     }
 
-    // ── FIDO-U2F Tests ────────────────────────────────────────────────────────
-
     [Fact]
     public void FidoU2FVerifier_NullOrEmptySignatureOrX5cOrCredData_ReturnsFailure()
     {
-        var verifier = new FidoU2FAttestationVerifier();
+        var verifier = CreateFidoU2FVerifier();
         verifier.Format.Should().Be("fido-u2f");
         var authDataWithCred = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, new byte[37],
             new AttestedCredentialData(Guid.Empty, new byte[16], new CosePublicKey(CoseKeyType.Ec2, CoseAlgorithmIdentifier.ES256, Array.Empty<byte>()), Array.Empty<byte>()));
@@ -791,7 +686,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void FidoU2FVerifier_InvalidCoseKeyParameters_ReturnsFailure()
     {
-        var verifier = new FidoU2FAttestationVerifier();
+        var verifier = CreateFidoU2FVerifier();
         var stmt = new AttestationStatement("fido-u2f", Array.Empty<byte>(), signature: new byte[] { 1 }, x5c: new List<byte[]> { new byte[] { 1 } });
 
         var rsaKey = new CosePublicKey(CoseKeyType.Rsa, CoseAlgorithmIdentifier.RS256, Array.Empty<byte>());
@@ -833,7 +728,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void FidoU2FVerifier_InvalidCertificateOrKey_ReturnsFailure()
     {
-        var verifier = new FidoU2FAttestationVerifier();
+        var verifier = CreateFidoU2FVerifier();
         var key = new CosePublicKey(CoseKeyType.Ec2, CoseAlgorithmIdentifier.ES256, Array.Empty<byte>(), curve: CoseEllipticCurve.P256, x: new byte[32], y: new byte[32]);
         var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, new byte[37],
             new AttestedCredentialData(Guid.Empty, new byte[16], key, Array.Empty<byte>()));
@@ -861,7 +756,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void FidoU2FVerifier_ValidSignature_ReturnsSuccess()
     {
-        var verifier = new FidoU2FAttestationVerifier();
+        var verifier = CreateFidoU2FVerifier();
         using var attEcdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var certReq = new CertificateRequest("CN=U2FAttCert", attEcdsa, HashAlgorithmName.SHA256);
         using var attCert = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
@@ -913,12 +808,10 @@ public sealed class AttestationVerifierTests
         badSigRes.Error.Description.Should().Contain("signature verification failed");
     }
 
-    // ── Android SafetyNet Tests ───────────────────────────────────────────────
-
     [Fact]
     public void Verify_SafetyNetValidationFailures_ReturnsDescriptivePolicyViolations()
     {
-        var verifier = new AndroidSafetyNetAttestationVerifier();
+        var verifier = CreateSafetyNetVerifier();
         verifier.Format.Should().Be("android-safetynet");
         var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, new byte[37]);
         var clientDataHash = new byte[32];
@@ -974,17 +867,18 @@ public sealed class AttestationVerifierTests
         resBadCts.Error.Description.Should().Contain("WebAuthn.SafetyNet.CtsProfileMatch");
         resBadCts.Error.Description.Should().Contain("ctsProfileMatch is false");
 
-        var b64BadIntegrity = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{{\"nonce\":\"{expectedNonceB64}\",\"basicIntegrity\":false}}"));
+        var b64BadIntegrity = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{{\"nonce\":\"{expectedNonceB64}\",\"ctsProfileMatch\":true,\"basicIntegrity\":false}}"));
         var resBadIntegrity = verifier.Verify(new AttestationStatement("android-safetynet", Encoding.UTF8.GetBytes($"header.{b64BadIntegrity}.sig")), authData, clientDataHash);
         resBadIntegrity.IsFailure.Should().BeTrue();
         resBadIntegrity.Error.Description.Should().Contain("WebAuthn.SafetyNet.BasicIntegrity");
         resBadIntegrity.Error.Description.Should().Contain("basicIntegrity is false");
 
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var b64HeaderNoX5c = Convert.ToBase64String(Encoding.UTF8.GetBytes("{}"));
         var b64PayloadNoIntegrity = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{{\"nonce\":\"{expectedNonceB64}\",\"ctsProfileMatch\":true}}"));
         verifier.Verify(new AttestationStatement("android-safetynet", Encoding.UTF8.GetBytes($"{b64HeaderNoX5c}.{b64PayloadNoIntegrity}.sig")), authData, clientDataHash).IsFailure.Should().BeTrue();
 
-        var b64ValidPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{{\"nonce\":\"{expectedNonceB64}\",\"ctsProfileMatch\":true,\"basicIntegrity\":true}}"));
+        var b64ValidPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{{\"nonce\":\"{expectedNonceB64}\",\"timestampMs\":{nowMs},\"ctsProfileMatch\":true,\"basicIntegrity\":true}}"));
         verifier.Verify(new AttestationStatement("android-safetynet", Encoding.UTF8.GetBytes($"!!!badheader!!!.{b64ValidPayload}.sig")), authData, clientDataHash).IsFailure.Should().BeTrue();
 
         verifier.Verify(new AttestationStatement("android-safetynet", Encoding.UTF8.GetBytes($"{b64HeaderNoX5c}.{b64ValidPayload}.sig")), authData, clientDataHash).IsFailure.Should().BeTrue();
@@ -999,7 +893,7 @@ public sealed class AttestationVerifierTests
     [Fact]
     public void Verify_SafetyNetValidRsaAndEcdsaJws_ReturnsSuccess()
     {
-        var verifier = new AndroidSafetyNetAttestationVerifier();
+        var verifier = CreateSafetyNetVerifier();
         var rawAuth = new byte[37];
         Array.Fill(rawAuth, (byte)0x33);
         var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, rawAuth);
@@ -1011,7 +905,7 @@ public sealed class AttestationVerifierTests
         Buffer.BlockCopy(clientDataHash, 0, nonceData, authData.RawBytes.Length, clientDataHash.Length);
         var expectedNonceB64 = Convert.ToBase64String(SHA256.HashData(nonceData));
 
-        var payloadJson = $"{{\"nonce\":\"{expectedNonceB64}\",\"ctsProfileMatch\":true,\"basicIntegrity\":true}}";
+        var payloadJson = $"{{\"nonce\":\"{expectedNonceB64}\",\"timestampMs\":{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},\"ctsProfileMatch\":true,\"basicIntegrity\":true}}";
         var payloadB64Url = Convert.ToBase64String(Encoding.UTF8.GetBytes(payloadJson)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
         using var rsa = RSA.Create(2048);
@@ -1119,12 +1013,10 @@ public sealed class AttestationVerifierTests
         badSigB64Result.Error.Description.Should().Contain("failed to decode JWS signature");
     }
 
-    // ── TPM Attestation Tests ─────────────────────────────────────────────────
-
     [Fact]
     public void Verify_TpmValidationFailures_ReturnsDescriptivePolicyViolations()
     {
-        var verifier = new TpmAttestationVerifier();
+        var verifier = CreateTpmVerifier();
         var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, new byte[37]);
         var clientDataHash = new byte[32];
 
@@ -1220,10 +1112,9 @@ public sealed class AttestationVerifierTests
         resMismatchExtra.Error.Description.Should().Contain("WebAuthn.TPM.ExtraData");
         resMismatchExtra.Error.Description.Should().Contain("TPM certInfo extraData does not match");
 
-        var authDataHash = SHA256.HashData(authData.RawBytes);
-        var attToBeSigned = new byte[authDataHash.Length + clientDataHash.Length];
-        Buffer.BlockCopy(authDataHash, 0, attToBeSigned, 0, authDataHash.Length);
-        Buffer.BlockCopy(clientDataHash, 0, attToBeSigned, authDataHash.Length, clientDataHash.Length);
+        var attToBeSigned = new byte[authData.RawBytes.Length + clientDataHash.Length];
+        Buffer.BlockCopy(authData.RawBytes, 0, attToBeSigned, 0, authData.RawBytes.Length);
+        Buffer.BlockCopy(clientDataHash, 0, attToBeSigned, authData.RawBytes.Length, clientDataHash.Length);
         var extraData = SHA256.HashData(attToBeSigned);
 
         var validCertInfo = new byte[10 + extraData.Length];
@@ -1237,91 +1128,48 @@ public sealed class AttestationVerifierTests
     }
 
     [Theory]
-    [InlineData(-7)]
-    [InlineData(-35)]
-    [InlineData(-36)]
-    [InlineData(-257)]
-    [InlineData(-258)]
-    [InlineData(-259)]
-    [InlineData(-65535)]
-    [InlineData(999)]
-    public void Verify_TpmVariousCoseAlgorithms_ProcessesSupportedAlgorithms(long alg)
+    [InlineData(-7, true)]
+    [InlineData(-35, true)]
+    [InlineData(-36, true)]
+    [InlineData(-37, true)]
+    [InlineData(-38, true)]
+    [InlineData(-39, true)]
+    [InlineData(-257, true)]
+    [InlineData(-258, true)]
+    [InlineData(-259, true)]
+    [InlineData(-65535, false)]
+    [InlineData(999, false)]
+    public void Verify_TpmVariousCoseAlgorithms_ProcessesSupportedAndRejectsWeakAlgorithms(long alg, bool isSupported)
     {
-        var verifier = new TpmAttestationVerifier();
-        using var rsa = RSA.Create(2048);
-        var certReq = new CertificateRequest("CN=TpmAlgTest", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        using var cert = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
+        var verifier = CreateTpmVerifier();
+        var (validStmt, authData, clientDataHash, certInfo, pubArea) = WebAuthnTestContext.BuildCompliantTpmFixture(coseAlg: alg);
 
-        var authDataBytes = new byte[37];
-        Array.Fill(authDataBytes, (byte)0x42);
-        var clientDataHash = new byte[32];
-        Array.Fill(clientDataHash, (byte)0x99);
-        var authDataHash = SHA256.HashData(authDataBytes);
-        var attToBeSigned = new byte[authDataHash.Length + clientDataHash.Length];
-        Buffer.BlockCopy(authDataHash, 0, attToBeSigned, 0, authDataHash.Length);
-        Buffer.BlockCopy(clientDataHash, 0, attToBeSigned, authDataHash.Length, clientDataHash.Length);
-        var extraData = SHA256.HashData(attToBeSigned);
-
-        var certInfo = new byte[10 + extraData.Length];
-        BinaryPrimitives.WriteUInt32BigEndian(certInfo.AsSpan(0, 4), 0xFF544347);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(4, 2), 0x8017);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(6, 2), 0);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(8, 2), (ushort)extraData.Length);
-        Buffer.BlockCopy(extraData, 0, certInfo, 10, extraData.Length);
-
-        var stmt = new AttestationStatement("tpm", certInfo, signature: new byte[256], algorithm: alg, x5c: new List<byte[]> { cert.RawData });
-        var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, authDataBytes);
-
-        var result = verifier.Verify(stmt, authData, clientDataHash);
-        result.IsFailure.Should().BeTrue();
-        result.Error.Description.Should().Contain("WebAuthn.TPM.Signature");
-        result.Error.Description.Should().Contain("signature verification failed");
-
-        var hashAlg = alg switch
+        if (!isSupported)
         {
-            -7 => HashAlgorithmName.SHA256,
-            -35 => HashAlgorithmName.SHA384,
-            -36 => HashAlgorithmName.SHA512,
-            -257 => HashAlgorithmName.SHA256,
-            -258 => HashAlgorithmName.SHA384,
-            -259 => HashAlgorithmName.SHA512,
-            -65535 => HashAlgorithmName.SHA1,
-            _ => HashAlgorithmName.SHA256
-        };
+            var unsupportedRes = verifier.Verify(validStmt, authData, clientDataHash);
+            unsupportedRes.IsFailure.Should().BeTrue();
+            unsupportedRes.Error.Code.Should().Be("Security.UnsupportedAlgorithm");
+            return;
+        }
 
-        var validSig = rsa.SignData(certInfo, hashAlg, RSASignaturePadding.Pkcs1);
-        var validStmt = new AttestationStatement("tpm", certInfo, signature: validSig, algorithm: alg, x5c: new List<byte[]> { cert.RawData });
+        var badSigStmt = new AttestationStatement("tpm", certInfo, signature: new byte[64], algorithm: alg, x5c: validStmt.X5c)
+        {
+            Version = "2.0",
+            PubArea = pubArea,
+        };
+        var badRes = verifier.Verify(badSigStmt, authData, clientDataHash);
+        badRes.IsFailure.Should().BeTrue();
+        badRes.Error.Description.Should().Contain("WebAuthn.TPM.Signature");
+
         var validResult = verifier.Verify(validStmt, authData, clientDataHash);
-        validResult.IsSuccess.Should().BeTrue();
+        validResult.IsSuccess.Should().BeTrue(validResult.IsFailure ? validResult.Error.Description : string.Empty);
     }
 
     [Fact]
     public void TpmVerifier_AikCertificateIsCa_ReturnsSecurityPolicyViolation()
     {
-        var verifier = new TpmAttestationVerifier();
-        using var rsa = RSA.Create(2048);
-        var certReq = new CertificateRequest("CN=TpmCaTest", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        certReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(certificateAuthority: true, hasPathLengthConstraint: false, pathLengthConstraint: 0, critical: true));
-        using var cert = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
-
-        var authDataBytes = new byte[37];
-        var clientDataHash = new byte[32];
-        var authDataHash = SHA256.HashData(authDataBytes);
-        var attToBeSigned = new byte[authDataHash.Length + clientDataHash.Length];
-        Buffer.BlockCopy(authDataHash, 0, attToBeSigned, 0, authDataHash.Length);
-        Buffer.BlockCopy(clientDataHash, 0, attToBeSigned, authDataHash.Length, clientDataHash.Length);
-        var extraData = SHA256.HashData(attToBeSigned);
-
-        var certInfo = new byte[10 + extraData.Length];
-        BinaryPrimitives.WriteUInt32BigEndian(certInfo.AsSpan(0, 4), 0xFF544347);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(4, 2), 0x8017);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(6, 2), 0);
-        BinaryPrimitives.WriteUInt16BigEndian(certInfo.AsSpan(8, 2), (ushort)extraData.Length);
-        Buffer.BlockCopy(extraData, 0, certInfo, 10, extraData.Length);
-
-        var sig = rsa.SignData(certInfo, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        var stmt = new AttestationStatement("tpm", certInfo, signature: sig, algorithm: -257, x5c: new List<byte[]> { cert.RawData });
-        var authData = new AuthenticatorData(new byte[32], AuthenticatorDataFlags.UserPresent, 0, authDataBytes);
+        var verifier = CreateTpmVerifier();
+        var (stmt, authData, clientDataHash, _, _) = WebAuthnTestContext.BuildCompliantTpmFixture(coseAlg: -257, aikIsCa: true);
 
         var result = verifier.Verify(stmt, authData, clientDataHash);
         result.IsFailure.Should().BeTrue();

@@ -6,6 +6,7 @@
       "tests/EricksonLopez.Security.Tests/EricksonLopez.Security.Tests.csproj"
     ],
     "target-framework": "net10.0",
+    "test-case-filter": "Category!=EmpiricalStress",
     "concurrency": 2,
     "mutate": [
       "**/*.cs",
@@ -20,17 +21,8 @@
     },
     "ignore-methods": [
       "ConfigureAwait",
-      "*Log*",
-      "*ZeroMemory*",
-      "*SetTag*",
-      "*SetStatus*",
-      "*Record*",
-      "*Add*",
-      "*ArrayPool*",
-      "*Rent*",
-      "*Return*",
-      "*SuppressFinalize*",
-      "*ToString*"
+      "Dispose",
+      "DisposeAsync"
     ],
     "ignore-mutations": [],
     "reporters": [

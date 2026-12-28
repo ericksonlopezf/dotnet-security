@@ -10,9 +10,6 @@ using Xunit;
 
 public sealed class ErrorAndEventTests
 {
-    // ==========================================
-    // SecurityError Catalog Tests
-    // ==========================================
 
     [Fact]
     public void SecurityError_InvalidCiphertext_ReturnsExpectedError()
@@ -197,10 +194,6 @@ public sealed class ErrorAndEventTests
         Assert.Equal("Security.DecryptionFailed", err.Code);
         Assert.Equal("Decryption operation failed: Corrupted padding.", err.Description);
     }
-
-    // ==========================================
-    // Security Events Tests
-    // ==========================================
 
     [Fact]
     public void KeyRotatedEvent_Create_SetsAllPropertiesCorrectly()
@@ -407,5 +400,23 @@ public sealed class ErrorAndEventTests
         var errCustom = SecurityError.StoreCapacityExceeded("Custom store capacity limit details.");
         Assert.Equal("Security.StoreCapacityExceeded", errCustom.Code);
         Assert.Equal("Custom store capacity limit details.", errCustom.Description);
+    }
+
+    [Fact]
+    public void SecurityError_InterpolatedIdentifiersAndDetails_SanitizeControlCharactersAndTruncate()
+    {
+        var crlfId = "key-1\r\nFORGED-LOG\0\x7F";
+        var err = SecurityError.KeyNotFound(crlfId);
+        Assert.DoesNotContain("\r", err.Description, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", err.Description, StringComparison.Ordinal);
+        Assert.DoesNotContain("\0", err.Description, StringComparison.Ordinal);
+        Assert.Contains("key-1__FORGED-LOG__", err.Description, StringComparison.Ordinal);
+
+        var longId = new string('k', 300);
+        var truncatedErr = SecurityError.SecretNotFound(longId);
+        Assert.DoesNotContain(longId, truncatedErr.Description, StringComparison.Ordinal);
+
+        var emptyErr = SecurityError.SecretNotFound(string.Empty);
+        Assert.Contains("''", emptyErr.Description, StringComparison.Ordinal);
     }
 }

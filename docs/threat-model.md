@@ -14,13 +14,13 @@
 
 | STRIDE Category | Threat Scenario | Specific Mitigation in `EricksonLopez.Security` |
 |---|---|---|
-| **Spoofing** | Forged API keys presented to web API endpoints. | Structured high-entropy API keys with SHA-256 hash storage; `ApiKeyValidator` uses constant-time comparison. |
+| **Spoofing** | Forged API keys or stolen bearer tokens replayed across endpoints. | Structured high-entropy API keys with keyed HMAC-SHA256 digest storage (`≥ 256-bit` pepper) and RFC 9449 `DPoPProofValidator` proof-of-possession binding. |
 | **Tampering** | Ciphertext alteration or cross-tenant envelope manipulation. | **AES-256-GCM** / **ChaCha20-Poly1305** authenticated encryption with 128-bit authentication tags and Associated Data (AAD) tenant binding. |
 | **Repudiation** | Key rotation or revocation actions untracked. | Domain event emission (`KeyRotatedEvent`, `KeyRevokedEvent`, `ApiKeyCreatedEvent`) with immutable timestamps and key identifiers. |
-| **Information Disclosure** | Plaintext API keys or credentials leaked into application logs. | `Redacted<T>`, `Secret<T>`, and `OpaqueToken` unconditionally return `[REDACTED]` in `ToString()`. Single-use plaintext API key issuance. |
-| **Information Disclosure** | Timing side-channel attacks on tokens or password comparisons. | `CryptographicOperations.FixedTimeEquals` enforced across `ConstantTimeComparer`, `TimingSafeString`, and `ITokenHasher`. |
-| **Denial of Service** | Unbounded PBKDF2/Argon2 iteration parameters causing CPU starvation. | `PasswordPolicy` and configurable constructor bounds prevent malicious computational amplification. |
-| **Elevation of Privilege** | Replay of expired or revoked API keys. | Explicit status checks (`IsActive()`, `IsRevoked`) and expiration validation prior to token secret comparison. |
+| **Information Disclosure** | Plaintext API keys or credentials leaked into application logs. | `Redacted<T>`, `Secret<T>`, and `OpaqueToken` unconditionally return `[REDACTED]` in `ToString()`, enforced at compile time by `ELS0005` (`Error`). |
+| **Information Disclosure** | Timing side-channel attacks on tokens or password comparisons. | `CryptographicOperations.FixedTimeEquals` enforced across `ConstantTimeComparer`, `TimingSafeString`, and `ITokenHasher` (`ELS0001`). |
+| **Denial of Service** | Unbounded PBKDF2/Argon2 iteration parameters or high-cardinality metric labels. | Constructor/parse cost bounds cap computational amplification, and `SecurityMeter` strips unbounded `security.key.version` labels from counters. |
+| **Elevation of Privilege** | Replay of revoked API keys or cross-plane/cross-tenant mediator commands. | Explicit key/token revocation checks plus fail-closed `ZeroTrustAuthorizationBehavior` (`EricksonLopez.Security.Mediator`) enforcing plane, tenant, and permission isolation. |
 
 ---
 

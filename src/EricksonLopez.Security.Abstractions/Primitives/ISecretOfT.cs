@@ -11,6 +11,6 @@ public interface ISecret<out T> : ISecret
     /// <summary>
     /// Gets the protected secret value.
     /// </summary>
-    /// <exception cref="System.ObjectDisposedException">The secret container has been disposed</exception>
+    /// <exception cref="System.ObjectDisposedException">The secret container has been disposed.</exception>
     T Value { get; }
 }

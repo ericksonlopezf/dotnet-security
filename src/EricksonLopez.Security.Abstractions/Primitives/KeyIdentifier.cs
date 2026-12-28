@@ -4,11 +4,17 @@ namespace EricksonLopez.Security.Abstractions.Primitives;
 
 using System;
 using System.Diagnostics;
+using System.Security.Cryptography;
 
 /// <summary>
 /// Represents a strongly-typed immutable identifier for cryptographic keys, key rings, and secrets.
 /// Enforces non-empty invariants and provides URL-safe string representations.
 /// </summary>
+/// <remarks>
+/// <c>default(KeyIdentifier)</c> is uninitialized (<see cref="Value"/> is <see langword="null"/>, <see cref="IsEmpty"/> is
+/// <see langword="true"/>, and <see cref="ToString"/> returns <see cref="string.Empty"/>).
+/// Construct instances via <see cref="KeyIdentifier(string)"/>, <see cref="New"/>, <see cref="Prefixed"/>, or <see cref="TryCreate"/>.
+/// </remarks>
 [DebuggerDisplay("{Value,nq}")]
 public readonly record struct KeyIdentifier : IEquatable<KeyIdentifier>, IComparable<KeyIdentifier>
 {
@@ -18,10 +24,15 @@ public readonly record struct KeyIdentifier : IEquatable<KeyIdentifier>, ICompar
     public string Value { get; }
 
     /// <summary>
+    /// Gets a value indicating whether this identifier is an uninitialized <see langword="default"/> instance.
+    /// </summary>
+    public bool IsEmpty => string.IsNullOrEmpty(Value);
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="KeyIdentifier"/> struct with the specified value.
     /// </summary>
     /// <param name="value">The key identifier string (cannot be null, empty, or whitespace).</param>
-    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
     public KeyIdentifier(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -33,21 +44,28 @@ public readonly record struct KeyIdentifier : IEquatable<KeyIdentifier>, ICompar
     }
 
     /// <summary>
-    /// Generates a new random, unique <see cref="KeyIdentifier"/> based on a 32-character hexadecimal UUIDv4 representation (Guid "N" format without hyphens).
+    /// Generates a new cryptographically random, unique <see cref="KeyIdentifier"/> backed by 128 bits (32 lowercase hex characters) from <see cref="RandomNumberGenerator"/>.
     /// </summary>
     /// <returns>A new unique <see cref="KeyIdentifier"/>.</returns>
-    public static KeyIdentifier New() => new(Guid.NewGuid().ToString("N"));
+    public static KeyIdentifier New()
+    {
+        Span<byte> randomBytes = stackalloc byte[16];
+        RandomNumberGenerator.Fill(randomBytes);
+        return new(Convert.ToHexString(randomBytes).ToLowerInvariant());
+    }
 
     /// <summary>
-    /// Generates a new <see cref="KeyIdentifier"/> with a given semantic prefix (e.g., "key_sec" producing "key_sec-4fecdac2ba87e980abc123456789abcd").
+    /// Generates a new cryptographically random <see cref="KeyIdentifier"/> with a given semantic prefix (e.g., "key_sec" producing "key_sec-4fecdac2ba87e980abc123456789abcd").
     /// </summary>
     /// <param name="prefix">The semantic prefix (cannot be null, empty, or whitespace).</param>
     /// <returns>A new unique prefixed <see cref="KeyIdentifier"/>.</returns>
-    /// <exception cref="ArgumentException"><paramref name="prefix"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
+    /// <exception cref="ArgumentException"><paramref name="prefix"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
     public static KeyIdentifier Prefixed(string prefix)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
-        return new($"{prefix.Trim().TrimEnd('-')}-{Guid.NewGuid():N}");
+        Span<byte> randomBytes = stackalloc byte[16];
+        RandomNumberGenerator.Fill(randomBytes);
+        return new($"{prefix.Trim().TrimEnd('-')}-{Convert.ToHexString(randomBytes).ToLowerInvariant()}");
     }
 
     /// <summary>
@@ -69,7 +87,7 @@ public readonly record struct KeyIdentifier : IEquatable<KeyIdentifier>, ICompar
     }
 
     /// <inheritdoc />
-    public int CompareTo(KeyIdentifier other) => string.Compare(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+    public int CompareTo(KeyIdentifier other) => string.Compare(Value, other.Value, StringComparison.Ordinal);
 
     /// <inheritdoc />
     public override string ToString() => Value ?? string.Empty;
@@ -79,6 +97,7 @@ public readonly record struct KeyIdentifier : IEquatable<KeyIdentifier>, ICompar
     /// </summary>
     /// <param name="value">The string value to convert.</param>
     /// <returns>A new <see cref="KeyIdentifier"/> wrapping <paramref name="value"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
     public static implicit operator KeyIdentifier(string value) => new(value);
 
     /// <summary>

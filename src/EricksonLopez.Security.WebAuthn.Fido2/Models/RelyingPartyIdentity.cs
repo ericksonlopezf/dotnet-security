@@ -30,7 +30,7 @@ public sealed record RelyingPartyIdentity
     /// <param name="id">The RP identifier domain name.</param>
     /// <param name="name">The RP display name.</param>
     /// <param name="icon">The optional icon URL.</param>
-    /// <exception cref="ArgumentException"><paramref name="id"/> or <paramref name="name"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/> or <paramref name="name"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public RelyingPartyIdentity(string id, string name, string? icon = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);

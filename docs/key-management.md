@@ -27,10 +27,10 @@ stateDiagram-v2
 
 The `KeyRing` provides thread-safe access to keys for active encryption and legacy historical decryption operations:
 
-- **`GetActiveKeyAsync(KeyPurpose)`**: Resolves the highest-version `Active` key for the requested purpose (e.g. `Encryption`, `SecretProtection`, `Signing`).
-- **`GetKeyAsync(KeyIdentifier, KeyVersion)`**: Looks up a specific historical key version to decrypt legacy envelopes.
-- **`TryGetKey(KeyIdentifier, KeyVersion, out CryptographicKey?)`**: Synchronous non-blocking cache lookup.
-- **`EvictRevokedKey(KeyIdentifier, KeyVersion, KeyPurpose)`**: Directly evicts a revoked key from internal active and historical caches, scrubbing sensitive key buffers from memory.
+- **`GetActiveKeyAsync(KeyPurpose, CancellationToken)`** / **`GetActiveKey(KeyPurpose)`**: Resolves the current `Active` key for the requested purpose (e.g. `Encryption`, `SecretProtection`, `Signing`).
+- **`GetKeyAsync(KeyIdentifier, KeyVersion, CancellationToken)`** / **`GetKey(KeyIdentifier, KeyVersion)`**: Looks up a specific historical key version to decrypt legacy envelopes.
+- **`ListMetadataAsync(KeyPurpose?, CancellationToken)`**: Enumerates non-secret `KeyMetadata` descriptors across the key ring.
+- **`InvalidateKey(KeyIdentifier, KeyVersion)`**, **`InvalidateActiveKey(KeyPurpose)`**, and **`InvalidateAll()`**: Immediately evict revoked or rotated keys from internal active and historical caches, scrubbing sensitive key buffers via `CryptographicOperations.ZeroMemory`.
 
 ---
 
@@ -51,7 +51,7 @@ sequenceDiagram
     KLM->>Store: UpdateStatusAsync(keyId, version, KeyStatus.Revoked)
     KLM->>Notifier: NotifyRevokedAsync(keyId, version, purpose)
     Notifier->>KeyRing: OnKeyRevoked callback
-    KeyRing->>KeyRing: EvictRevokedKey(keyId, version, purpose)
+    KeyRing->>KeyRing: InvalidateKey(keyId, version) & InvalidateActiveKey(purpose)
     Note over KeyRing: ZeroMemory on key bytes & removed from cache
     KLM-->>Admin: Result.Success()
 ```
@@ -82,12 +82,12 @@ sequenceDiagram
 using EricksonLopez.Security.Abstractions.KeyManagement;
 using EricksonLopez.Security.Abstractions.Primitives;
 
-// 1. Initial Generation
-var keyV1 = (await keyLifecycleManager.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection)).Value;
+// 1. Initial Generation (always dispose returned CryptographicKey handles)
+using var keyV1 = (await keyLifecycleManager.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection)).Value;
 // Result: Key Id 'secretprotection-abc', Version 1, Status: Active
 
 // 2. Automated Rotation
-var keyV2 = (await keyLifecycleManager.RotateKeyAsync(KeyPurpose.SecretProtection)).Value;
+using var keyV2 = (await keyLifecycleManager.RotateKeyAsync(KeyPurpose.SecretProtection)).Value;
 // Result: Key Id 'secretprotection-abc', Version 2, Status: Active
 // Previous Key v1 transitioned to Status: Retired
 
@@ -96,4 +96,8 @@ await keyLifecycleManager.RevokeKeyAsync(
     keyV1.Metadata.KeyId, 
     keyV1.Metadata.Version, 
     "Key compromise detected");
+
+// 4. Production Persistent KMS Backends
+// In production, back IKeyLifecycleManager and IKeyRing with live Cloud KMS envelope-wrapping stores:
+// AddAzureKeyVaultSecurity(), AddAwsSecurity(), AddGoogleCloudSecurity(), or AddHashiCorpVaultSecurity().
 ```

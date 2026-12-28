@@ -114,17 +114,24 @@ public sealed class AbacModelTests
         var policy = new AbacPolicy("P1", rules, AbacCombiningAlgorithm.PermitOverrides, _ => true, "Sample policy");
 
         policy.PolicyId.Should().Be("P1");
-        policy.Rules.Should().BeSameAs(rules);
+        policy.Rules.Should().Equal(rules);
+        policy.Rules.Should().NotBeSameAs(rules);
+
+        // Defensive copy: mutating caller list after construction must not affect policy.Rules
+        rules.Add(AbacRule.DenyIf("R2-Mutated", _ => true));
+        policy.Rules.Should().HaveCount(1);
+
         policy.CombiningAlgorithm.Should().Be(AbacCombiningAlgorithm.PermitOverrides);
         policy.Description.Should().Be("Sample policy");
         policy.AppliesTo(new AbacContext()).Should().BeTrue();
 
         // Target null applies to everything
-        var universalPolicy = new AbacPolicy("P-All", rules);
+        var universalPolicy = new AbacPolicy("P-All", [AbacRule.PermitIf("R1", _ => true)]);
         universalPolicy.AppliesTo(new AbacContext()).Should().BeTrue();
 
         Assert.Throws<ArgumentNullException>(() => new AbacPolicy(null!, rules));
         Assert.Throws<ArgumentNullException>(() => new AbacPolicy("P1", null!));
+        Assert.Throws<ArgumentException>(() => new AbacPolicy("P1", [null!]));
         Assert.Throws<ArgumentNullException>(() => universalPolicy.AppliesTo(null!));
     }
 }

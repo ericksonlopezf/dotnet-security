@@ -11,19 +11,28 @@ using EricksonLopez.Security.Abstractions.Errors;
 using EricksonLopez.Security.Abstractions.Primitives;
 
 /// <summary>
-/// Provides a binary serializer and parser for <see cref="SecurityEnvelope"/> that enforces strict byte-level validation, version matching, and buffer boundaries.
+/// Provides a binary serializer and parser for <see cref="SecurityEnvelope"/> that enforces strict byte-level validation,
+/// 64-bit length overflow guards, strict UTF-8 decoding, version matching, and pre-authentication buffer boundaries.
 /// </summary>
 public sealed class BinarySecurityEnvelopeSerializer : ISecurityEnvelopeSerializer
 {
-    private const byte SupportedFormatVersion = SecurityEnvelope.CurrentFormatVersion;
+    private const byte SupportedFormatVersionV1 = 1;
+    private const byte SupportedFormatVersionV2 = 2;
     private const int NonceLength = 12;
     private const int TagLength = 16;
     private const int MinHeaderSize = 1 + 1 + 2 + 4 + NonceLength + TagLength + 4 + 4; // 44 bytes minimum
 
+    private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
     /// <summary>
-    /// Defines the maximum permitted ciphertext payload size in bytes (64 MB) to prevent memory exhaustion DoS attacks.
+    /// Defines the maximum permitted ciphertext payload size in bytes (64 MiB) to prevent memory exhaustion DoS attacks.
     /// </summary>
     public const int MaxCiphertextPayloadBytes = 64 * 1024 * 1024;
+
+    /// <summary>
+    /// Defines the maximum permitted associated data size in bytes (64 KiB) to prevent pre-authentication LOH allocation DoS attacks.
+    /// </summary>
+    public const int MaxAssociatedDataBytes = 64 * 1024;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BinarySecurityEnvelopeSerializer"/> class.
@@ -42,15 +51,24 @@ public sealed class BinarySecurityEnvelopeSerializer : ISecurityEnvelopeSerializ
     {
         ArgumentNullException.ThrowIfNull(envelope);
 
-        int keyIdByteCount = Encoding.UTF8.GetByteCount(envelope.KeyId.Value);
-        int totalSize = 1 + 1 + 2 + keyIdByteCount + 4 + NonceLength + TagLength + 4 + envelope.AssociatedData.Length + 4 + envelope.Ciphertext.Length;
+        if (envelope.KeyId.IsEmpty)
+        {
+            throw new InvalidOperationException("Failed to serialize security envelope: KeyId cannot be empty.");
+        }
 
-        var buffer = new byte[totalSize];
-        if (!TrySerialize(envelope, buffer, out _))
+        int keyIdByteCount = s_strictUtf8.GetByteCount(envelope.KeyId.Value);
+        if (keyIdByteCount > ushort.MaxValue ||
+            envelope.Nonce.Length != NonceLength ||
+            envelope.Tag.Length != TagLength ||
+            envelope.AssociatedData.Length > MaxAssociatedDataBytes ||
+            envelope.Ciphertext.Length > MaxCiphertextPayloadBytes)
         {
             throw new InvalidOperationException("Failed to serialize security envelope to calculated buffer size.");
         }
 
+        int totalSize = 1 + 1 + 2 + keyIdByteCount + 4 + NonceLength + TagLength + 4 + envelope.AssociatedData.Length + 4 + envelope.Ciphertext.Length;
+        var buffer = new byte[totalSize];
+        TrySerialize(envelope, buffer, out _);
         return buffer;
     }
 
@@ -58,19 +76,36 @@ public sealed class BinarySecurityEnvelopeSerializer : ISecurityEnvelopeSerializ
     public bool TrySerialize(SecurityEnvelope envelope, Span<byte> destination, out int bytesWritten)
     {
         bytesWritten = 0;
-        if (envelope is null)
+        if (envelope is null || envelope.KeyId.IsEmpty)
         {
             return false;
         }
 
-        int keyIdByteCount = Encoding.UTF8.GetByteCount(envelope.KeyId.Value);
+        if (envelope.Nonce.Length != NonceLength ||
+            envelope.Tag.Length != TagLength ||
+            envelope.AssociatedData.Length > MaxAssociatedDataBytes ||
+            envelope.Ciphertext.Length > MaxCiphertextPayloadBytes)
+        {
+            return false;
+        }
+
+        int keyIdByteCount;
+        try
+        {
+            keyIdByteCount = s_strictUtf8.GetByteCount(envelope.KeyId.Value);
+        }
+        catch (EncoderFallbackException)
+        {
+            return false;
+        }
+
         if (keyIdByteCount > ushort.MaxValue)
         {
             return false;
         }
 
-        int requiredSize = 1 + 1 + 2 + keyIdByteCount + 4 + NonceLength + TagLength + 4 + envelope.AssociatedData.Length + 4 + envelope.Ciphertext.Length;
-        if (destination.Length < requiredSize)
+        long requiredSizeLong = 1L + 1L + 2L + keyIdByteCount + 4L + NonceLength + TagLength + 4L + envelope.AssociatedData.Length + 4L + envelope.Ciphertext.Length;
+        if (requiredSizeLong > destination.Length)
         {
             return false;
         }
@@ -88,7 +123,7 @@ public sealed class BinarySecurityEnvelopeSerializer : ISecurityEnvelopeSerializ
         offset += 2;
 
         // KeyId bytes
-        Encoding.UTF8.GetBytes(envelope.KeyId.Value, destination[offset..]);
+        s_strictUtf8.GetBytes(envelope.KeyId.Value, destination[offset..]);
         offset += keyIdByteCount;
 
         // KeyVersion (int32)
@@ -135,20 +170,20 @@ public sealed class BinarySecurityEnvelopeSerializer : ISecurityEnvelopeSerializ
 
         int offset = 0;
 
-        // Byte 0: FormatVersion
+        // Byte 0: FormatVersion (v1 legacy & v2 header-authenticated)
         byte formatVersion = payload[offset++];
-        if (formatVersion != SupportedFormatVersion)
+        if (formatVersion is not (SupportedFormatVersionV1 or SupportedFormatVersionV2))
         {
-            return SecurityError.InvalidCiphertext($"Unsupported envelope format version '{formatVersion}'. Expected '{SupportedFormatVersion}'.");
+            return SecurityError.InvalidCiphertext($"Unsupported envelope format version '{formatVersion}'. Expected '{SupportedFormatVersionV1}' or '{SupportedFormatVersionV2}'.");
         }
 
-        // Byte 1: Algorithm
+        // Byte 1: Algorithm (zero-boxing AOT-safe generic check)
         byte algorithmByte = payload[offset++];
-        if (!Enum.IsDefined(typeof(AeadAlgorithm), algorithmByte))
+        var algorithm = (AeadAlgorithm)algorithmByte;
+        if (!Enum.IsDefined<AeadAlgorithm>(algorithm))
         {
             return SecurityError.UnsupportedAlgorithm($"Unknown AEAD algorithm ID '{algorithmByte}' in envelope header.");
         }
-        var algorithm = (AeadAlgorithm)algorithmByte;
 
         // Bytes 2-3: KeyId length
         ushort keyIdByteCount = BinaryPrimitives.ReadUInt16LittleEndian(payload[offset..]);
@@ -159,10 +194,19 @@ public sealed class BinarySecurityEnvelopeSerializer : ISecurityEnvelopeSerializ
             return SecurityError.InvalidCiphertext("Malformed envelope: KeyId truncated.");
         }
 
-        string keyIdString = Encoding.UTF8.GetString(payload.Slice(offset, keyIdByteCount));
+        string keyIdString;
+        try
+        {
+            keyIdString = s_strictUtf8.GetString(payload.Slice(offset, keyIdByteCount));
+        }
+        catch (DecoderFallbackException)
+        {
+            return SecurityError.InvalidCiphertext("Malformed envelope: KeyId contains invalid UTF-8 bytes.");
+        }
+
         offset += keyIdByteCount;
 
-        if (!KeyIdentifier.TryCreate(keyIdString, out var keyId))
+        if (!IsValidSafeKeyId(keyIdString) || !KeyIdentifier.TryCreate(keyIdString, out var keyId))
         {
             return SecurityError.InvalidCiphertext("Malformed envelope: Invalid KeyIdentifier.");
         }
@@ -172,12 +216,14 @@ public sealed class BinarySecurityEnvelopeSerializer : ISecurityEnvelopeSerializ
         {
             return SecurityError.InvalidCiphertext("Malformed envelope: KeyVersion truncated.");
         }
+
         int keyVersionInt = BinaryPrimitives.ReadInt32LittleEndian(payload[offset..]);
         offset += 4;
         if (keyVersionInt < 1)
         {
             return SecurityError.InvalidCiphertext("Malformed envelope: KeyVersion must be positive.");
         }
+
         var keyVersion = new KeyVersion(keyVersionInt);
 
         // Nonce (12 bytes)
@@ -185,6 +231,7 @@ public sealed class BinarySecurityEnvelopeSerializer : ISecurityEnvelopeSerializ
         {
             return SecurityError.InvalidCiphertext("Malformed envelope: Nonce truncated.");
         }
+
         var nonce = payload.Slice(offset, NonceLength).ToArray();
         offset += NonceLength;
 
@@ -193,6 +240,7 @@ public sealed class BinarySecurityEnvelopeSerializer : ISecurityEnvelopeSerializ
         {
             return SecurityError.InvalidCiphertext("Malformed envelope: Tag truncated.");
         }
+
         var tag = payload.Slice(offset, TagLength).ToArray();
         offset += TagLength;
 
@@ -201,21 +249,35 @@ public sealed class BinarySecurityEnvelopeSerializer : ISecurityEnvelopeSerializ
         {
             return SecurityError.InvalidCiphertext("Malformed envelope: AssociatedData length truncated.");
         }
+
         int aadLength = BinaryPrimitives.ReadInt32LittleEndian(payload[offset..]);
         offset += 4;
 
-        if (aadLength < 0 || aadLength > payload.Length - offset)
+        if (aadLength < 0)
         {
             return SecurityError.InvalidCiphertext("Malformed envelope: Invalid AssociatedData length.");
         }
 
-        var associatedData = ReadAssociatedData(payload, ref offset, aadLength);
+        if (aadLength > MaxAssociatedDataBytes)
+        {
+            return SecurityError.PayloadTooLarge($"Malformed envelope: AssociatedData length ({aadLength} bytes) exceeds maximum {MaxAssociatedDataBytes} bytes.");
+        }
+
+        if (aadLength > payload.Length - offset)
+        {
+            return SecurityError.InvalidCiphertext("Malformed envelope: Invalid AssociatedData length.");
+        }
+
+        var associatedData = aadLength == 0
+            ? ReadOnlyMemory<byte>.Empty
+            : ReadAssociatedData(payload, ref offset, aadLength);
 
         // Ciphertext length & bytes
         if (payload.Length - offset < 4)
         {
             return SecurityError.InvalidCiphertext("Malformed envelope: Ciphertext length truncated.");
         }
+
         int ciphertextLength = BinaryPrimitives.ReadInt32LittleEndian(payload[offset..]);
         offset += 4;
 
@@ -224,7 +286,9 @@ public sealed class BinarySecurityEnvelopeSerializer : ISecurityEnvelopeSerializ
             return SecurityError.InvalidCiphertext($"Malformed envelope: Invalid Ciphertext length or exceeds maximum {MaxCiphertextPayloadBytes} bytes.");
         }
 
-        var ciphertext = payload.Slice(offset, ciphertextLength).ToArray();
+        var ciphertext = ciphertextLength == 0
+            ? ReadOnlyMemory<byte>.Empty
+            : payload.Slice(offset, ciphertextLength).ToArray();
         offset += ciphertextLength;
 
         if (offset != payload.Length)
@@ -241,6 +305,30 @@ public sealed class BinarySecurityEnvelopeSerializer : ISecurityEnvelopeSerializ
             Tag: tag,
             Ciphertext: ciphertext,
             AssociatedData: associatedData);
+    }
+
+    private static bool IsValidSafeKeyId(string keyIdString)
+    {
+        if (string.IsNullOrWhiteSpace(keyIdString))
+        {
+            return false;
+        }
+
+        if (keyIdString.Contains("..", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < keyIdString.Length; i++)
+        {
+            char c = keyIdString[i];
+            if (c < 0x20 || c == 0x7F || c is '/' or '\\' or '\uFFFD')
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static ReadOnlyMemory<byte> ReadAssociatedData(ReadOnlySpan<byte> payload, ref int offset, int aadLength)

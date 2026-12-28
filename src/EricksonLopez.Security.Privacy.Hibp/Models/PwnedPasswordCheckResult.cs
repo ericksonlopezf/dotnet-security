@@ -29,7 +29,7 @@ public sealed record PwnedPasswordCheckResult
     /// </summary>
     /// <param name="hashPrefix">Five-character SHA-1 prefix representing the k-Anonymity range lookup.</param>
     /// <param name="breachCount">Total number of observed occurrences in breached databases.</param>
-    /// <exception cref="ArgumentException"><paramref name="hashPrefix"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentException"><paramref name="hashPrefix"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public PwnedPasswordCheckResult(string hashPrefix, long breachCount)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(hashPrefix);

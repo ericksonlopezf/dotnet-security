@@ -14,14 +14,15 @@ Accepted
 
 ## Context
 
-`EricksonLopez.Security` has grown from 4 packages (v0.x) to 17 packages in v1.0.0.
+`EricksonLopez.Security` has grown from 4 packages (v0.x) to 23 packages in v2.0.0.
 The satellite packages span multiple distinct domains:
 
 | Package | Domain |
 |---|---|
 | `EricksonLopez.Security.Abstractions` | Core primitives |
 | `EricksonLopez.Security` | Core implementation |
-| `EricksonLopez.Security.AspNetCore` | Web integration |
+| `EricksonLopez.Security.AspNetCore` | Web integration & RFC 9449 DPoP |
+| `EricksonLopez.Security.Mediator` | Zero Trust mediator authorization |
 | `EricksonLopez.Security.Testing` | Test infrastructure |
 | `EricksonLopez.Security.Azure` | Cloud KMS |
 | `EricksonLopez.Security.Aws` | Cloud KMS |
@@ -33,6 +34,7 @@ The satellite packages span multiple distinct domains:
 | `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | FIDO Alliance Metadata Service v3 |
 | `EricksonLopez.Security.Saml2` | Enterprise SSO |
 | `EricksonLopez.Security.ZeroTrust` | Authorization |
+| `EricksonLopez.Security.ZeroTrust.PostgreSql` | Durable PostgreSQL token revocation store |
 | `EricksonLopez.Security.Pki` | Certificate management |
 | `EricksonLopez.Security.Privacy.Hibp` | Privacy / breach detection |
 | `EricksonLopez.Security.Cryptography` | Extended crypto |
@@ -51,10 +53,10 @@ have bounded contexts that could stand on their own.
 
 ### Principle: Stay Together Until Forced Apart
 
-**Verdict: Maintain all 21 packages in the current monorepo through v1.2.0.**
+**Verdict: Maintain all 23 packages in the current monorepo through v2.0.0+.**
 
-The marginal cost of staying together is low (shared CI, shared Directory.Build.props, shared `EricksonLopez.snk`).
-The marginal cost of separation is high (separate repo setup, separate release pipelines, separate NuGet publishing, cross-repo version coordination, breaking discoverability for users who `dotnet add package EricksonLopez.Security.X`).
+The marginal cost of staying together is low (shared CI, shared `Directory.Build.props`, shared `EricksonLopez.public.snk`).
+The marginal cost of separation is high (separate repo setup, separate release pipelines, separate NuGet publishing, cross-repo version coordination, breaking discoverability for users who `dotnet add package EricksonLopez.Security.<Satellite>`).
 
 The "monolith perception" risk is mitigated by:
 - Clear package-level README files.
@@ -79,7 +81,7 @@ A package should be **extracted to its own repository** only when ALL of:
 | `EricksonLopez.Security.Cryptography.Pkcs11` | **Stay** (v1.x) / **Group with XmlDSig under `EricksonLopez.Security.Enterprise` namespace** | Enterprise-only concerns with specialized HSM hardware. Grouping them reduces repository fragmentation. |
 | `EricksonLopez.Security.Cryptography.XmlDSig` | **Stay** — same decision as Pkcs11. | — |
 | `EricksonLopez.Security.Network` | **Stay permanently** | It's a Tier 0 safety primitive (SSRF prevention). Separating it would reduce discoverability of a security-critical component. |
-| `EricksonLopez.Security.Saml2` | **Stay permanently** | SAML 2.0 depends on `ISaml2SignatureValidator` → `EricksonLopez.Security.Cryptography.XmlDSig`. Tight coupling with the crypto layer. |
+| `EricksonLopez.Security.Saml2` | **Stay permanently** | SAML 2.0 depends on `EricksonLopez.Security.Abstractions` and `System.Security.Cryptography.Xml` (keeping signed XML verification tightly aligned with the core security abstractions). |
 
 ### Namespace Convention
 

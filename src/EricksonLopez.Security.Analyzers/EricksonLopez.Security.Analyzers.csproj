@@ -2,15 +2,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>netstandard2.0</TargetFrameworks>
-    <LangVersion>latest</LangVersion>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>14.0</LangVersion>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <AnalysisLevel>10.0-recommended</AnalysisLevel>
     <WarningLevel>5</WarningLevel>
 
     <Description>Roslyn diagnostic analyzers for EricksonLopez.Security. Catches common security misuse patterns at compile time: non-constant-time token comparison, undisposed SecretBuffer, insecure algorithm selection, and more.</Description>
-    <PackageTags>$(CommonPackageTags);roslyn;analyzer;analyzers;diagnostics;static-analysis;code-analysis</PackageTags>
+    <PackageTags>$(CommonPackageTags);security;roslyn;analyzers;diagnostics;static-analysis;code-analysis</PackageTags>
     <PackageId>EricksonLopez.Security.Analyzers</PackageId>
     <IsPackable>true</IsPackable>
 

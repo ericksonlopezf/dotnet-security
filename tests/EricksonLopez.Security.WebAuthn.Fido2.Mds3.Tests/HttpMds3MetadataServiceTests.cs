@@ -6,27 +6,68 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using EricksonLopez.Security.Testing.Http;
+using EricksonLopez.Security.Testing.Logging;
+using EricksonLopez.Security.WebAuthn.Fido2.Mds3.Internal;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using EricksonLopez.Security.Testing.Http;
-using EricksonLopez.Security.Testing.Logging;
 using Xunit;
 
 public sealed class HttpMds3MetadataServiceTests
 {
+    private static readonly RSA TestRootRsa = RSA.Create(2048);
+    private static readonly X509Certificate2 TestRootCert;
+    private static readonly RSA TestLeafRsa = RSA.Create(2048);
+    private static readonly X509Certificate2 TestLeafCert;
+
+    static HttpMds3MetadataServiceTests()
+    {
+        var rootReq = new CertificateRequest("CN=FIDO MDS3 Test Root", TestRootRsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        rootReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(certificateAuthority: true, hasPathLengthConstraint: false, pathLengthConstraint: 0, critical: true));
+        rootReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, critical: true));
+        TestRootCert = rootReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddYears(-5), DateTimeOffset.UtcNow.AddYears(15));
+
+        var leafReq = new CertificateRequest("CN=FIDO MDS3 Test Signer", TestLeafRsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        leafReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(certificateAuthority: false, hasPathLengthConstraint: false, pathLengthConstraint: 0, critical: true));
+        leafReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        var generator = X509SignatureGenerator.CreateForRSA(TestRootRsa, RSASignaturePadding.Pkcs1);
+        TestLeafCert = leafReq.Create(TestRootCert.SubjectName, generator, DateTimeOffset.UtcNow.AddYears(-5), DateTimeOffset.UtcNow.AddYears(15), new byte[] { 1, 2, 3 });
+
+        FidoMds3Roots.RegisterTestRoot(TestRootCert);
+    }
 
     private static string BuildMds3Jwt(object payloadObj)
     {
-        var header = Convert.ToBase64String(Encoding.UTF8.GetBytes("{\"alg\":\"none\"}")).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payloadObj))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        var signature = "";
+        var rawPayloadDict = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(payloadObj))!;
+        if (!rawPayloadDict.ContainsKey("no"))
+        {
+            rawPayloadDict["no"] = JsonSerializer.SerializeToElement(1);
+        }
+
+        if (!rawPayloadDict.ContainsKey("nextUpdate"))
+        {
+            rawPayloadDict["nextUpdate"] = JsonSerializer.SerializeToElement("2099-01-01");
+        }
+
+        var headerJson = JsonSerializer.Serialize(new
+        {
+            alg = "RS256",
+            x5c = new[] { Convert.ToBase64String(TestLeafCert.RawData), Convert.ToBase64String(TestRootCert.RawData) }
+        });
+        var header = Convert.ToBase64String(Encoding.UTF8.GetBytes(headerJson)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(rawPayloadDict))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var signingInput = Encoding.UTF8.GetBytes(header + "." + payload);
+        var signatureBytes = TestLeafRsa.SignData(signingInput, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var signature = Convert.ToBase64String(signatureBytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         return $"{header}.{payload}.{signature}";
     }
 
@@ -37,7 +78,8 @@ public sealed class HttpMds3MetadataServiceTests
         var opts = Options.Create(new Mds3Options());
         var logger = NullLogger<HttpMds3MetadataService>.Instance;
 
-        Assert.Throws<ArgumentNullException>(() => new HttpMds3MetadataService(null!, opts, logger));
+        Assert.Throws<ArgumentNullException>(() => new HttpMds3MetadataService((HttpClient)null!, opts, logger));
+        Assert.Throws<ArgumentNullException>(() => new HttpMds3MetadataService((IHttpClientFactory)null!, opts, logger));
         Assert.Throws<ArgumentNullException>(() => new HttpMds3MetadataService(http, null!, logger));
         Assert.Throws<ArgumentNullException>(() => new HttpMds3MetadataService(http, opts, null!));
     }
@@ -53,7 +95,7 @@ public sealed class HttpMds3MetadataServiceTests
         {
             legalHeader = "FIDO Alliance",
             no = 123,
-            nextUpdate = "2026-10-01",
+            nextUpdate = "2099-01-01",
             entries = new object[]
             {
                 new
@@ -387,7 +429,7 @@ public sealed class HttpMds3MetadataServiceTests
             Content = new StringContent("a.???invalid-base64???.c", Encoding.UTF8, "application/jwt")
         });
         var client = new HttpClient(handler);
-        var options = new Mds3Options();
+        var options = new Mds3Options { ValidateJwtSignature = false };
         using var service = new HttpMds3MetadataService(client, Options.Create(options), NullLogger<HttpMds3MetadataService>.Instance);
 
         var result = await service.GetMetadataAsync(Guid.NewGuid());
@@ -407,7 +449,7 @@ public sealed class HttpMds3MetadataServiceTests
             Content = new StringContent(jwt, Encoding.UTF8, "application/jwt")
         });
         var client = new HttpClient(handler);
-        var options = new Mds3Options();
+        var options = new Mds3Options { ValidateJwtSignature = false };
         using var service = new HttpMds3MetadataService(client, Options.Create(options), NullLogger<HttpMds3MetadataService>.Instance);
 
         var result = await service.GetMetadataAsync(Guid.NewGuid());

@@ -107,6 +107,34 @@ public sealed class PasswordPwnedValidatorTests
         fakeLogger.Entries[0].LogLevel.Should().Be(LogLevel.Warning);
     }
 
+    [Fact]
+    public async Task ValidateNotPwnedAsync_WithExplicitFailOpenPolicy_LogsWarningAndReturnsSuccessOnServiceOutage()
+    {
+        var fakeLogger = new EricksonLopez.Security.Testing.Logging.FakeLogger<PasswordPwnedValidator>();
+        var failingClient = new FailingHibpClient(Error.Failure("Security.ServiceUnavailable", "HIBP outage"));
+        var options = Options.Create(new HibpOptions { FailurePolicy = HibpFailurePolicy.FailOpen });
+
+        var validator = new PasswordPwnedValidator(failingClient, options, fakeLogger);
+        var result = await validator.ValidateNotPwnedAsync("CandidatePass!2026");
+
+        result.IsSuccess.Should().BeTrue();
+        fakeLogger.Count.Should().Be(1);
+        fakeLogger.Entries[0].LogLevel.Should().Be(LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task ValidateNotPwnedAsync_OversizedPassword_AlwaysFailsClosedRegardlessOfFailurePolicy()
+    {
+        var mockClient = new StrictEmptyGuardHibpClient();
+        var options = Options.Create(new HibpOptions { FailurePolicy = HibpFailurePolicy.FailOpen });
+        var validator = new PasswordPwnedValidator(mockClient, options);
+
+        var result = await validator.ValidateNotPwnedAsync(new string('A', 1025));
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Security.PayloadTooLarge");
+    }
+
     private sealed class FakeHibpClient : IHaveIBeenPwnedClient
     {
         private readonly long _breachCount;

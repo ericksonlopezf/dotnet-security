@@ -8,8 +8,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Middleware that enforces enterprise security response headers on all outgoing HTTP responses
-/// to mitigate clickjacking, MIME-sniffing, XSS, and transport downgrade attacks.
+/// Provides middleware that enforces enterprise security response headers on all outgoing HTTP responses (including error responses)
+/// to mitigate clickjacking, MIME-sniffing, XSS, CRLF response-splitting, and transport downgrade attacks.
 /// </summary>
 public sealed class SecurityHeadersMiddleware
 {
@@ -21,19 +21,22 @@ public sealed class SecurityHeadersMiddleware
     /// </summary>
     /// <param name="next">The next middleware in the pipeline.</param>
     /// <param name="options">Security headers configuration options.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="next"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="next"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Any configured header name or value contains CR (<c>\r</c>), LF (<c>\n</c>), or NUL (<c>\0</c>).</exception>
     public SecurityHeadersMiddleware(RequestDelegate next, IOptions<SecurityHeadersOptions> options)
     {
         _next = next ?? throw new ArgumentNullException(nameof(next));
         _options = options?.Value ?? new SecurityHeadersOptions();
+        ValidateOptions(_options);
     }
 
     /// <summary>
-    /// Injects the configured security headers into the response headers collection.
+    /// Injects the configured security headers into the response headers collection via <see cref="HttpResponse.OnStarting(Func{object,Task},object)"/>
+    /// and pre/post-pipeline hooks so both normal and error responses receive hardened headers.
     /// </summary>
     /// <param name="context">The HTTP context.</param>
-    /// <returns>A task representing the asynchronous pipeline operation.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="context"/> is <see langword="null"/></exception>
+    /// <returns>A <see cref="Task"/> representing the asynchronous pipeline operation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="context"/> is <see langword="null"/>.</exception>
     public async Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -62,41 +65,100 @@ public sealed class SecurityHeadersMiddleware
 
     private void ApplyHeaders(HttpContext context)
     {
+        ValidateOptions(_options);
         var headers = context.Response.Headers;
 
-        if (!string.IsNullOrEmpty(_options.ContentSecurityPolicy) && !headers.ContainsKey("Content-Security-Policy"))
+        AppendIfMissing(headers, "Content-Security-Policy", _options.ContentSecurityPolicy);
+
+        if (IsSecureRequest(context))
         {
-            headers.Append("Content-Security-Policy", _options.ContentSecurityPolicy);
+            AppendIfMissing(headers, "Strict-Transport-Security", _options.StrictTransportSecurity);
         }
 
-        if (!string.IsNullOrEmpty(_options.StrictTransportSecurity) && context.Request.IsHttps && !headers.ContainsKey("Strict-Transport-Security"))
+        AppendIfMissing(headers, "X-Content-Type-Options", _options.XContentTypeOptions);
+        AppendIfMissing(headers, "X-Frame-Options", _options.XFrameOptions);
+        AppendIfMissing(headers, "Referrer-Policy", _options.ReferrerPolicy);
+        AppendIfMissing(headers, "Permissions-Policy", _options.PermissionsPolicy);
+        AppendIfMissing(headers, "X-Permitted-Cross-Domain-Policies", _options.XPermittedCrossDomainPolicies);
+
+        foreach (var kvp in _options.CustomHeaders)
         {
-            headers.Append("Strict-Transport-Security", _options.StrictTransportSecurity);
+            AppendIfMissing(headers, kvp.Key, kvp.Value);
         }
 
-        if (!string.IsNullOrEmpty(_options.XContentTypeOptions) && !headers.ContainsKey("X-Content-Type-Options"))
+        if (_options.NoStorePathPrefixes.Count > 0 && MatchesNoStorePath(context.Request.Path.Value))
         {
-            headers.Append("X-Content-Type-Options", _options.XContentTypeOptions);
+            AppendIfMissing(headers, "Cache-Control", "no-store, no-cache, max-age=0");
+            AppendIfMissing(headers, "Pragma", "no-cache");
         }
 
-        if (!string.IsNullOrEmpty(_options.XFrameOptions) && !headers.ContainsKey("X-Frame-Options"))
+        if (_options.RemoveServerFingerprintingHeaders)
         {
-            headers.Append("X-Frame-Options", _options.XFrameOptions);
+            headers.Remove("Server");
+            headers.Remove("X-Powered-By");
+        }
+    }
+
+    private static void AppendIfMissing(IHeaderDictionary headers, string headerName, string? headerValue)
+    {
+        if (!string.IsNullOrEmpty(headerValue) && !headers.ContainsKey(headerName))
+        {
+            headers.Append(headerName, headerValue);
+        }
+    }
+
+    private static void ValidateOptions(SecurityHeadersOptions options)
+    {
+        SecurityHeadersOptions.ValidateHeaderValue(options.ContentSecurityPolicy, nameof(options.ContentSecurityPolicy));
+        SecurityHeadersOptions.ValidateHeaderValue(options.StrictTransportSecurity, nameof(options.StrictTransportSecurity));
+        SecurityHeadersOptions.ValidateHeaderValue(options.XContentTypeOptions, nameof(options.XContentTypeOptions));
+        SecurityHeadersOptions.ValidateHeaderValue(options.XFrameOptions, nameof(options.XFrameOptions));
+        SecurityHeadersOptions.ValidateHeaderValue(options.ReferrerPolicy, nameof(options.ReferrerPolicy));
+        SecurityHeadersOptions.ValidateHeaderValue(options.PermissionsPolicy, nameof(options.PermissionsPolicy));
+        SecurityHeadersOptions.ValidateHeaderValue(options.XPermittedCrossDomainPolicies, nameof(options.XPermittedCrossDomainPolicies));
+
+        foreach (var kvp in options.CustomHeaders)
+        {
+            SecurityHeadersOptions.ValidateHeaderName(kvp.Key, nameof(options.CustomHeaders));
+            SecurityHeadersOptions.ValidateHeaderValue(kvp.Value, nameof(options.CustomHeaders));
+        }
+    }
+
+    private bool IsSecureRequest(HttpContext context)
+    {
+        if (context.Request.IsHttps)
+        {
+            return true;
         }
 
-        if (!string.IsNullOrEmpty(_options.ReferrerPolicy) && !headers.ContainsKey("Referrer-Policy"))
+        if (_options.TrustXForwardedProtoForHsts &&
+            context.Request.Headers.TryGetValue("X-Forwarded-Proto", out var proto) &&
+            proto.Count == 1 &&
+            string.Equals(proto[0]?.Trim(), "https", StringComparison.OrdinalIgnoreCase))
         {
-            headers.Append("Referrer-Policy", _options.ReferrerPolicy);
+            return true;
         }
 
-        if (!string.IsNullOrEmpty(_options.PermissionsPolicy) && !headers.ContainsKey("Permissions-Policy"))
+        return false;
+    }
+
+    private bool MatchesNoStorePath(string? requestPath)
+    {
+        if (string.IsNullOrEmpty(requestPath))
         {
-            headers.Append("Permissions-Policy", _options.PermissionsPolicy);
+            return false;
         }
 
-        if (!string.IsNullOrEmpty(_options.XPermittedCrossDomainPolicies) && !headers.ContainsKey("X-Permitted-Cross-Domain-Policies"))
+        for (int i = 0; i < _options.NoStorePathPrefixes.Count; i++)
         {
-            headers.Append("X-Permitted-Cross-Domain-Policies", _options.XPermittedCrossDomainPolicies);
+            var prefix = _options.NoStorePathPrefixes[i];
+            if (!string.IsNullOrWhiteSpace(prefix) &&
+                requestPath.StartsWith(prefix.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
         }
+
+        return false;
     }
 }

@@ -15,6 +15,9 @@ using System.Threading.Tasks;
 /// <summary>
 /// Provides a configurable test double implementation of <see cref="HttpMessageHandler"/> for deterministic HTTP testing.
 /// </summary>
+/// <remarks>
+/// <c>WARNING — TEST DOUBLE ONLY (INV-24):</c> Intended exclusively for intercepting outbound HTTP calls in automated tests.
+/// </remarks>
 public sealed class TestHttpMessageHandler : HttpMessageHandler
 {
     private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _asyncHandler;
@@ -49,7 +52,7 @@ public sealed class TestHttpMessageHandler : HttpMessageHandler
     /// Initializes a new instance of the <see cref="TestHttpMessageHandler"/> class with an asynchronous handler delegate.
     /// </summary>
     /// <param name="asyncHandler">The delegate invoked on each request.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="asyncHandler"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="asyncHandler"/> is <see langword="null"/>.</exception>
     public TestHttpMessageHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> asyncHandler)
     {
         ArgumentNullException.ThrowIfNull(asyncHandler);
@@ -60,7 +63,7 @@ public sealed class TestHttpMessageHandler : HttpMessageHandler
     /// Initializes a new instance of the <see cref="TestHttpMessageHandler"/> class with a synchronous handler delegate.
     /// </summary>
     /// <param name="syncHandler">The delegate invoked on each request.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="syncHandler"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="syncHandler"/> is <see langword="null"/>.</exception>
     public TestHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> syncHandler)
     {
         ArgumentNullException.ThrowIfNull(syncHandler);
@@ -100,14 +103,21 @@ public sealed class TestHttpMessageHandler : HttpMessageHandler
     /// Initializes a new instance of the <see cref="TestHttpMessageHandler"/> class that throws a specified exception when invoked.
     /// </summary>
     /// <param name="exceptionToThrow">The exception to throw on send.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="exceptionToThrow"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="exceptionToThrow"/> is <see langword="null"/>.</exception>
     public TestHttpMessageHandler(Exception exceptionToThrow)
     {
         ArgumentNullException.ThrowIfNull(exceptionToThrow);
         _asyncHandler = (req, ct) => Task.FromException<HttpResponseMessage>(exceptionToThrow);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Records the outgoing <see cref="HttpRequestMessage"/> and invokes the configured test handler delegate asynchronously.
+    /// </summary>
+    /// <param name="request">The HTTP request message to capture and handle.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="Task{TResult}"/> representing the asynchronous test response generation.</returns>
+    /// <exception cref="ObjectDisposedException">The handler has been disposed.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="request"/> is <see langword="null"/>.</exception>
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(IsDisposed, this);
@@ -119,7 +129,10 @@ public sealed class TestHttpMessageHandler : HttpMessageHandler
         return await _asyncHandler(request, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Marks this handler as disposed and delegates cleanup to the base <see cref="HttpMessageHandler"/>.
+    /// </summary>
+    /// <param name="disposing"><see langword="true"/> to release managed and unmanaged resources; <see langword="false"/> to release only unmanaged resources.</param>
     protected override void Dispose(bool disposing)
     {
         IsDisposed = true;

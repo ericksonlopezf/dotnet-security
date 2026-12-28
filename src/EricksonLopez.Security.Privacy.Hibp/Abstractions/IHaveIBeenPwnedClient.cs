@@ -27,5 +27,6 @@ public interface IHaveIBeenPwnedClient
     /// <param name="hashPrefix">The 5-character uppercase SHA-1 prefix.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains a collection of matching hash suffixes and breach counts.</returns>
+    /// <exception cref="System.ArgumentException"><paramref name="hashPrefix"/> is <see langword="null"/>, empty, or whitespace.</exception>
     Task<Result<IReadOnlyList<PwnedPasswordEntry>>> GetRangeAsync(string hashPrefix, CancellationToken cancellationToken = default);
 }

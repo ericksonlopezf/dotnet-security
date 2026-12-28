@@ -21,8 +21,7 @@
     "ignore-methods": [
       "ConfigureAwait",
       "*SetTag*",
-      "*SetStatus*",
-      "*Record*"
+      "*SetStatus*"
     ],
     "ignore-mutations": [],
     "reporters": [

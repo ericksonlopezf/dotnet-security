@@ -8,14 +8,8 @@ using EricksonLopez.Security.Abstractions.Passwords;
 using EricksonLopez.Security.Passwords;
 using Xunit;
 
-/// <summary>
-/// Regression tests for SEC-005: LegacyPbkdf2PasswordHasher.Algorithm was incorrectly
-/// returning PasswordHashAlgorithm.Argon2id (with #pragma to silence the Obsolete warning),
-/// which misled callers into thinking the hasher was memory-hard.
-/// </summary>
 public sealed class LegacyPbkdf2HasherAlgorithmTests
 {
-    // ── SEC-005 REGRESSION TESTS ─────────────────────────────────────────────────
 
     [Fact]
     public void LegacyPbkdf2PasswordHasher_Algorithm_ReturnsPbkdf2HmacSha512_NotArgon2id()

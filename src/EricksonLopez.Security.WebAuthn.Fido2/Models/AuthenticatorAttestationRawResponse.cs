@@ -36,8 +36,8 @@ public sealed record AuthenticatorAttestationRawResponse
     /// <param name="rawId">The raw binary credential ID.</param>
     /// <param name="clientDataJson">The UTF-8 JSON bytes of clientDataJSON.</param>
     /// <param name="attestationObject">The raw CBOR-encoded bytes of attestationObject.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="rawId"/>, <paramref name="clientDataJson"/>, or <paramref name="attestationObject"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="id"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="rawId"/>, <paramref name="clientDataJson"/>, or <paramref name="attestationObject"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public AuthenticatorAttestationRawResponse(string id, byte[] rawId, byte[] clientDataJson, byte[] attestationObject)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);

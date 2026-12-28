@@ -2,12 +2,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.Security.Aws</AssemblyName>
     <RootNamespace>EricksonLopez.Security.Aws</RootNamespace>
     <PackageId>EricksonLopez.Security.Aws</PackageId>
     <Description>AWS KMS key store and Secrets Manager secret store adapters for EricksonLopez.Security.</Description>
-    <PackageTags>$(CommonPackageTags);aws;kms;secrets-manager;secretsmanager;key-management;secrets-management;native-aot</PackageTags>
+    <PackageTags>$(CommonPackageTags);aws;kms;secrets-manager;key-management;secrets-management;native-aot</PackageTags>
     <IsPackable>true</IsPackable>
   </PropertyGroup>
 

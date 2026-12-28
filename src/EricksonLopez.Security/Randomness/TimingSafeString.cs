@@ -7,8 +7,13 @@ using System.Diagnostics;
 
 /// <summary>
 /// Represents a readonly wrapper for strings that uses constant-time comparison in <see cref="Equals(TimingSafeString)"/>
-/// and <see cref="operator =="/> to prevent timing side-channel attacks on credentials, tokens, and HMACs.
+/// and <see cref="operator ==(TimingSafeString, TimingSafeString)"/> to prevent timing side-channel attacks on credentials, tokens, and HMACs.
 /// </summary>
+/// <remarks>
+/// A <see langword="default"/>(<see cref="TimingSafeString"/>) value holds a <see langword="null"/> underlying string,
+/// reports <see cref="IsEmpty"/> as <see langword="true"/> and <see cref="Length"/> as <c>0</c>, and compares equal only to
+/// another <see langword="null"/> instance.
+/// </remarks>
 [DebuggerDisplay("[TIMING-SAFE STRING]")]
 public readonly struct TimingSafeString : IEquatable<TimingSafeString>
 {
@@ -38,10 +43,10 @@ public readonly struct TimingSafeString : IEquatable<TimingSafeString>
     /// </summary>
     /// <returns>A read-only span representing the underlying characters.</returns>
     /// <remarks>
-    /// <strong>Lifetime Note (TSS-03):</strong> The returned <see cref="ReadOnlySpan{T}"/> is directly
+    /// Lifetime note (TSS-03): The returned <see cref="ReadOnlySpan{T}"/> is directly
     /// bound to the underlying <see langword="string"/> field of this <see cref="TimingSafeString"/> instance.
-    /// The span must not be stored beyond the lifetime of this instance \u2014 it will become invalid if the
-    /// instance is garbage collected. In practice, consume the span immediately within the same call scope
+    /// The span must not be stored beyond the lifetime of this instance; it becomes invalid if the
+    /// instance is garbage collected. Consume the span immediately within the same call scope
     /// and do not pass it to asynchronous continuations, background threads, or stored delegates.
     /// </remarks>
     public ReadOnlySpan<char> AsSpan() => _value.AsSpan();
@@ -54,7 +59,7 @@ public readonly struct TimingSafeString : IEquatable<TimingSafeString>
 
     /// <inheritdoc />
     /// <remarks>
-    /// <strong>Security Warning (SC-002):</strong> This method returns a standard, non-constant-time hash code
+    /// Security warning (SC-002): This method returns a standard, non-constant-time hash code
     /// derived from the underlying string. Using <see cref="TimingSafeString"/> as a key in a
     /// <see cref="System.Collections.Generic.Dictionary{TKey,TValue}"/> or
     /// <see cref="System.Collections.Generic.HashSet{T}"/> will NOT preserve constant-time properties

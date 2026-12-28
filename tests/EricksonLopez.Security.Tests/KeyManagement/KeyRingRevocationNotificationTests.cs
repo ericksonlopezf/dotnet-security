@@ -10,10 +10,6 @@ using EricksonLopez.Security.Abstractions.Primitives;
 using EricksonLopez.Security.KeyManagement;
 using Xunit;
 
-/// <summary>
-/// Regression and verification tests for SEC-LOW-001:
-/// Real-time key revocation notification and instant KeyRing cache eviction.
-/// </summary>
 public sealed class KeyRingRevocationNotificationTests
 {
     [Fact]

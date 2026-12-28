@@ -11,11 +11,13 @@ namespace EricksonLopez.Security.Mfa;
 public static class SecurityMfaServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the <see cref="ITotpService"/> implementation into the service collection.
+    /// Registers <see cref="ITotpService"/> (<see cref="TotpService"/>) and <see cref="IRecoveryCodeGenerator"/>
+    /// (<see cref="RecoveryCodeGenerator"/>) as singletons, and registers <see cref="InMemoryTotpReplayStore"/> as
+    /// <see cref="ITotpReplayStore"/> using <c>TryAddSingleton</c>.
     /// </summary>
     /// <param name="services">The service collection to configure.</param>
-    /// <returns>The same service collection instance for method chaining.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <returns>The same <paramref name="services"/> instance for method chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddSecurityMfa(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -27,12 +29,12 @@ public static class SecurityMfaServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Overrides the default in-memory TOTP replay store with a custom distributed store implementation.
+    /// Registers a custom distributed <typeparamref name="TStore"/> implementation as a singleton <see cref="ITotpReplayStore"/>.
     /// </summary>
     /// <typeparam name="TStore">The distributed store type implementing <see cref="ITotpReplayStore"/>.</typeparam>
     /// <param name="services">The service collection to configure.</param>
-    /// <returns>The same service collection instance for method chaining.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <returns>The same <paramref name="services"/> instance for method chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddDistributedTotpReplayStore<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TStore>(this IServiceCollection services)
         where TStore : class, ITotpReplayStore
     {
@@ -43,13 +45,13 @@ public static class SecurityMfaServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Overrides the default in-memory TOTP replay store with a delegate-based distributed store handler.
+    /// Registers a <see cref="DelegateTotpReplayStore"/> instance as a singleton <see cref="ITotpReplayStore"/>.
     /// </summary>
     /// <param name="services">The service collection to configure.</param>
     /// <param name="asyncHandler">The asynchronous delegate invoked to record replay keys.</param>
     /// <param name="syncHandler">Optional synchronous delegate invoked during synchronous verification.</param>
-    /// <returns>The same service collection instance for method chaining.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="asyncHandler"/> is <see langword="null"/></exception>
+    /// <returns>The same <paramref name="services"/> instance for method chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="asyncHandler"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddDistributedTotpReplayStore(
         this IServiceCollection services,
         Func<string, DateTimeOffset, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<bool>> asyncHandler,

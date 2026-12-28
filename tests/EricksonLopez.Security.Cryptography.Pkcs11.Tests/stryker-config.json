@@ -18,13 +18,10 @@
       "!**/bin/**",
       "!**/obj/**"
     ],
-    "ignore-mutations": [
-      "initializer"
-    ],
+    "ignore-mutations": [],
     "ignore-methods": [
       "*SetTag*",
       "*SetStatus*",
-      "*Record*",
       "*Counter*.Add*",
       "*Log*",
       "ConfigureAwait"

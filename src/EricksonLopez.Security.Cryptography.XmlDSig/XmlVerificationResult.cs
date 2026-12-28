@@ -35,10 +35,10 @@ public sealed class XmlVerificationResult
     /// <summary>
     /// Initializes a new instance of the <see cref="XmlVerificationResult"/> class.
     /// </summary>
-    /// <param name="isValid">A value indicating whether cryptographic signature verification succeeded</param>
-    /// <param name="signedElement">The verified XML element from the signature manifest</param>
-    /// <param name="referenceUri">The signature reference URI</param>
-    /// <param name="signingCertificate">The certificate that verified the signature</param>
+    /// <param name="isValid">A value indicating whether cryptographic signature verification succeeded.</param>
+    /// <param name="signedElement">The verified XML element from the signature manifest.</param>
+    /// <param name="referenceUri">The signature reference URI.</param>
+    /// <param name="signingCertificate">The certificate that verified the signature.</param>
     public XmlVerificationResult(
         bool isValid,
         XmlElement? signedElement,

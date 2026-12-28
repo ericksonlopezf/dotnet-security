@@ -11,9 +11,6 @@ using Xunit;
 
 public sealed class PrimitivesTests
 {
-    // ==========================================
-    // Redacted<T> Tests
-    // ==========================================
 
     [Fact]
     public void Redacted_ToString_AlwaysReturnsMask()
@@ -24,6 +21,8 @@ public sealed class PrimitivesTests
         Assert.Equal("[REDACTED]", redacted.ToString());
         Assert.True(redacted.HasValue);
         Assert.Equal(secretText, redacted.UnsafeValue);
+        var json = System.Text.Json.JsonSerializer.Serialize(redacted);
+        Assert.DoesNotContain(secretText, json, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -152,10 +151,6 @@ public sealed class PrimitivesTests
         Assert.True(rBytes1 != rBytes3);
     }
 
-    // ==========================================
-    // CryptographicKey Tests
-    // ==========================================
-
     [Fact]
     public void CryptographicKey_ConstructAndProperties_WorkAsExpected()
     {
@@ -258,11 +253,10 @@ public sealed class PrimitivesTests
         byte[] destination = new byte[4];
         var ex2 = Assert.Throws<ObjectDisposedException>(() => key.TryCopyKeyBytes(destination));
         Assert.Equal(typeof(CryptographicKey).FullName, ex2.ObjectName);
+        Assert.Throws<ObjectDisposedException>(() => _ = key.KeyLengthInBytes);
+        long epochBefore = CryptographicKey.InvalidationEpoch;
+        Assert.True(CryptographicKey.BumpInvalidationEpoch() > epochBefore);
     }
-
-    // ==========================================
-    // KeyIdentifier Tests
-    // ==========================================
 
     [Fact]
     public void KeyIdentifier_New_GeneratesUniqueIdentifiers()
@@ -333,10 +327,13 @@ public sealed class PrimitivesTests
         Assert.Equal("alpha", (string)a);
         Assert.Equal("alpha", a.ToString());
         Assert.Equal(string.Empty, def.ToString());
+        Assert.True(def.IsEmpty);
+        Assert.False(a.IsEmpty);
 
         Assert.True(a.CompareTo(b) < 0);
         Assert.True(b.CompareTo(a) > 0);
-        Assert.Equal(0, a.CompareTo(aSameCase));
+        Assert.Equal(0, a.CompareTo(aSame));
+        Assert.True(aSameCase.CompareTo(a) < 0);
 
         // Inequality comparisons
         Assert.True(a < b);
@@ -346,7 +343,7 @@ public sealed class PrimitivesTests
         Assert.False(a >= b);
         Assert.True(b > a);
         Assert.True(b >= a);
-        Assert.True(aSameCase >= a);
+        Assert.True(a >= aSameCase);
 
         // Equal comparison: < and > must be false for equal items
         Assert.False(a < aSame);
@@ -354,10 +351,6 @@ public sealed class PrimitivesTests
         Assert.True(a <= aSame);
         Assert.True(a >= aSame);
     }
-
-    // ==========================================
-    // KeyVersion Tests
-    // ==========================================
 
     [Fact]
     public void KeyVersion_Initial_IsOne()
@@ -420,10 +413,6 @@ public sealed class PrimitivesTests
         Assert.True(v1 >= v1Copy);
     }
 
-    // ==========================================
-    // Fingerprint Tests
-    // ==========================================
-
     [Fact]
     public void Fingerprint_Constructors_And_Factories_WorkCorrectly()
     {
@@ -483,10 +472,6 @@ public sealed class PrimitivesTests
         Assert.True(fpA <= fpSame);
         Assert.True(fpA >= fpSame);
     }
-
-    // ==========================================
-    // Nonce Tests
-    // ==========================================
 
     [Fact]
     public void Nonce_Constructors_And_Properties_WorkCorrectly()
@@ -568,10 +553,6 @@ public sealed class PrimitivesTests
         Assert.False(def1.Equals(n1));
     }
 
-    // ==========================================
-    // Salt Tests
-    // ==========================================
-
     [Fact]
     public void Salt_Constructors_And_Properties_WorkCorrectly()
     {
@@ -652,10 +633,6 @@ public sealed class PrimitivesTests
         Assert.False(def1.Equals(s1));
     }
 
-    // ==========================================
-    // SecurityStamp Tests
-    // ==========================================
-
     [Fact]
     public void SecurityStamp_Constructors_And_TryCreate_WorkCorrectly()
     {
@@ -687,11 +664,14 @@ public sealed class PrimitivesTests
 
         SecurityStamp def = default;
         Assert.Equal(string.Empty, def.ToString());
+        Assert.Equal(0, def.GetHashCode());
+        Assert.True(def.Equals(default));
+        Assert.False(def.Equals(stamp1));
+        Assert.False(stamp1.Equals(def));
+        Assert.True(stamp1.Equals(new SecurityStamp(stamp1.Value)));
+        Assert.False(stamp1.Equals(stamp2));
+        Assert.NotEqual(0, stamp1.GetHashCode());
     }
-
-    // ==========================================
-    // ApiKeyId Tests
-    // ==========================================
 
     [Fact]
     public void ApiKeyId_New_And_Comparisons_WorkCorrectly()
@@ -709,6 +689,8 @@ public sealed class PrimitivesTests
         Assert.Equal(a.Value, (string)a);
         Assert.Equal(a.Value, a.ToString());
         Assert.Equal(string.Empty, def.ToString());
+        Assert.True(def.IsEmpty);
+        Assert.False(a.IsEmpty);
 
         Assert.True(a.CompareTo(b) < 0);
         Assert.True(b.CompareTo(a) > 0);
@@ -735,10 +717,6 @@ public sealed class PrimitivesTests
         Assert.Throws<ArgumentException>(() => new ApiKeyId("   "));
         Assert.Throws<ArgumentException>(() => new ApiKeyId(null!));
     }
-
-    // ==========================================
-    // ApiKey Entity Tests
-    // ==========================================
 
     [Fact]
     public void ApiKey_IsActive_And_Scopes_CoverAllBranches()
@@ -822,10 +800,6 @@ public sealed class PrimitivesTests
         Assert.False(keyWithPopulatedScopes.HasScope("delete"));
     }
 
-    // ==========================================
-    // OpaqueToken Tests
-    // ==========================================
-
     [Fact]
     public void ConstructorsAndProperties_ValidTokenString_InitializesAndComputesEqualityCorrectly()
     {
@@ -865,10 +839,6 @@ public sealed class PrimitivesTests
         Assert.Throws<ArgumentException>(() => new OpaqueToken("   "));
         Assert.Throws<ArgumentException>(() => new OpaqueToken(null!));
     }
-
-    // ==========================================
-    // KeyMetadata Tests
-    // ==========================================
 
     [Fact]
     public void KeyMetadata_LifecycleState_And_Usability_CoverAllBranches()
@@ -918,10 +888,6 @@ public sealed class PrimitivesTests
         Assert.False(revokedKey.IsUsableForDecryption());
         Assert.False(destroyedKey.IsUsableForDecryption());
     }
-
-    // ==========================================
-    // Enum Members Verification
-    // ==========================================
 
     [Fact]
     public void KeyPurpose_EnumValues_MatchExpectedIntegers()

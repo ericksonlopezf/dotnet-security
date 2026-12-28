@@ -1,6 +1,6 @@
 # Troubleshooting Guide — EricksonLopez.Security
 
-> **Version**: v1.0.0  
+> **Version**: v2.0.0  
 > **Format**: Symptom → Root Cause → Resolution
 
 ---
@@ -15,7 +15,7 @@
 
 **Resolution**:
 1. **Development & Testing**: This is expected behavior with `InMemoryKeyStore`.
-2. **Production / Architecture**: Configure `AzureKeyVaultKeyStore`, `AwsKmsKeyStore`, `GoogleCloudKmsKeyStore`, or `HashiCorpVaultKeyStore`. Note: In v1.x, these adapters provide contract-compliant in-memory implementations for architectural decoupling; direct HTTP/gRPC remote KMS connectivity is scheduled for v2.x.
+2. **Production / Architecture**: Register a persistent production key store via `AddAzureKeyVaultSecurity`, `AddAwsSecurity`, `AddGoogleCloudSecurity`, `AddHashiCorpVaultSecurity`, or a custom database-backed `IKeyStore` with envelope key wrapping.
 
 ---
 
@@ -27,7 +27,7 @@
 
 **Resolution**:
 1. Verify via `IKeyStore` that the key's `Status` is `Revoked` and the revocation was intentional.
-2. If accidental, restore the key by creating a new `CryptographicKey` with `KeyStatus.Active` using the same `KeyId/Version` (only possible if the key material was backed up — not possible with in-memory store).
+2. Revocation is a terminal kill-switch (`Revoked` keys can never transition back to `Active` per key lifecycle invariant `INV-05`). Issue a new active key version via `IKeyLifecycleManager.RotateKeyAsync` or `GenerateAndActivateKeyAsync` and re-encrypt affected secrets from authoritative source data.
 3. For HSM-backed keys, use the KMS console to restore. `InMemoryKeyStore` revocations are irreversible within a process lifetime.
 
 ---
@@ -78,13 +78,13 @@ var hasher = new Argon2idPasswordHasher(
     iterations: 3,
     parallelism: Environment.ProcessorCount);
 ```
-Monitor `SecurityMeter.Argon2HashingDurationMs` histogram in production.
+Monitor `SecurityMeter.Argon2idHashingDurationMs` (`"security.passwords.argon2id.duration"`) histogram in production.
 
 ---
 
 ## Token & API Key Issues
 
-### Problem: `ApiKeyValidator` always returns `SecurityError.TokenInvalid`
+### Problem: `ApiKeyValidator` always returns `SecurityError.InvalidToken`
 
 **Symptom**: Valid raw keys fail validation.
 
@@ -171,7 +171,7 @@ Colons, dots, and hyphens are all replaced by underscores and uppercased.
 
 ### Problem: Showcase fails to compile after library update
 
-**Symptom**: Build errors in `samples/EricksonLopez.Security.Sample` after updating library.
+**Symptom**: Build errors in `samples/EricksonLopez.Security.Showcase` after updating library.
 
 **Resolution**:
 1. Check `Level2_FullConfiguration.cs` for removed/renamed types.
@@ -183,9 +183,9 @@ Colons, dots, and hyphens are all replaced by underscores and uppercased.
 
 **Symptom**: `ILLINK` or `IL2xxx` warnings when publishing with `<PublishAot>true>`.
 
-**Root Cause**: Third-party dependency (e.g., `Konscious.Security.Cryptography` for Argon2id) may have reflection usage.
+**Root Cause**: Referencing one of the three non-AOT satellite packages (`EricksonLopez.Security.Saml2`, `EricksonLopez.Security.GoogleCloud`, or `EricksonLopez.Security.OpenTelemetry`) inside a `<PublishAot>true</PublishAot>` executable (`Argon2idPasswordHasher`, `Cryptography.XmlDSig`, and `ZeroTrust.PostgreSql` ARE Native AOT compatible and verified in `tests/EricksonLopez.Security.AotSmokeTest`).
 
-**Resolution**: File an issue on the library repository. As a workaround, use `<TrimmerRootDescriptor>` for the affected assembly, or use `Pbkdf2PasswordHasher` (fully AOT-safe) as the primary hasher until the dependency is updated.
+**Resolution**: Keep `<PublishAot>true</PublishAot>` services restricted to the 19 AOT-compatible packages listed in [`docs/aot.md`](./aot.md) (for example, export telemetry via BCL `ActivityListener`/`MeterListener` or OTLP sidecars instead of referencing `EricksonLopez.Security.OpenTelemetry` in AOT binaries).
 
 ---
 

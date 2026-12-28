@@ -20,7 +20,10 @@ public interface IKeyLifecycleManager
     /// <param name="algorithmId">The algorithm identifier (e.g. "AES-256-GCM").</param>
     /// <param name="validityPeriod">Optional key expiration validity duration.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result{T}"/> containing the generated and activated <see cref="CryptographicKey"/>.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with the generated and activated <see cref="CryptographicKey"/>.
+    /// </returns>
     ValueTask<Result<CryptographicKey>> GenerateAndActivateKeyAsync(
         KeyPurpose purpose,
         string algorithmId = "AES-256-GCM",
@@ -34,7 +37,10 @@ public interface IKeyLifecycleManager
     /// <param name="purpose">The key purpose to rotate.</param>
     /// <param name="validityPeriod">Optional validity period for the new key.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result{T}"/> containing the newly active <see cref="CryptographicKey"/>.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with the newly active <see cref="CryptographicKey"/>.
+    /// </returns>
     ValueTask<Result<CryptographicKey>> RotateKeyAsync(
         KeyPurpose purpose,
         TimeSpan? validityPeriod = null,
@@ -47,7 +53,10 @@ public interface IKeyLifecycleManager
     /// <param name="version">The key version.</param>
     /// <param name="reason">The revocation reason.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result"/> indicating success or failure.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result"/> indicating success or failure.
+    /// </returns>
     ValueTask<Result> RevokeKeyAsync(
         KeyIdentifier keyId,
         KeyVersion version,

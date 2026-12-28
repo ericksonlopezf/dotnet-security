@@ -4,48 +4,16 @@ namespace EricksonLopez.Security.Cryptography;
 
 using System;
 using System.Security.Cryptography;
+using System.Text;
 using EricksonLopez.Result;
 using EricksonLopez.Security.Abstractions.Cryptography;
 using EricksonLopez.Security.Abstractions.Errors;
 
 /// <summary>
-/// Provides HKDF-enhanced AES-256-GCM authenticated encryption that derives a unique ephemeral
-/// 256-bit key for every encryption operation via HKDF-SHA512, ensuring forward-secrecy-like
-/// key isolation and replay resistance through per-operation key derivation.
+/// Provides HKDF-enhanced AES-256-GCM authenticated encryption that derives a unique per-nonce
+/// 256-bit subkey for every encryption operation via HKDF-SHA512, providing per-operation key separation
+/// within the 96-bit random nonce bound.
 /// </summary>
-/// <remarks>
-/// <strong>HKDF Parameter Semantics (HKDF-03):</strong>
-/// <para>
-/// This engine uses <see cref="HKDF"/> (RFC 5869) with SHA-512 to derive a fresh ephemeral key for
-/// each encrypt/decrypt call from the root key material:
-/// </para>
-/// <list type="bullet">
-///   <item><description>
-///     <strong>IKM (Input Key Material):</strong> The caller-provided root key (256 bits / 32 bytes).
-///     This is the secret managed by <see cref="EricksonLopez.Security.KeyManagement.KeyRing"/>.
-///   </description></item>
-///   <item><description>
-///     <strong>Salt:</strong> The per-operation nonce (96 bits / 12 bytes, generated freshly by
-///     <see cref="System.Security.Cryptography.RandomNumberGenerator.Fill"/>). Using the nonce as salt
-///     means each encryption derives a unique ephemeral key, achieving per-operation key isolation
-///     without requiring callers to manage separate derived key material.
-///   </description></item>
-///   <item><description>
-///     <strong>Info (Context Separation):</strong> The constant label <c>"EricksonLopez.Security.HKDF.AES-256-GCM.v1"</c>
-///     (UTF-8 encoded). This info label provides domain separation \u2014 the same root key used with a different
-///     <c>info</c> label (e.g., for a different algorithm or application context) will produce a
-///     completely independent derived key. This prevents cross-context key confusion.
-///   </description></item>
-///   <item><description>
-///     <strong>Output:</strong> 256-bit ephemeral AES-256 key, used for a single AES-256-GCM operation
-///     and then zeroed via <see cref="System.Security.Cryptography.CryptographicOperations.ZeroMemory"/>.
-///   </description></item>
-/// </list>
-/// <para>
-/// Forward-secrecy property: compromise of the ephemeral key does not compromise the root key or
-/// other ephemeral keys because HKDF is a one-way function.
-/// </para>
-/// </remarks>
 public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
 {
     private const int ExpectedKeyBytes = 32;   // 256 bits
@@ -53,16 +21,37 @@ public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
     private const int ExpectedTagBytes = 16;   // 128 bits
     private const string KdfInfoLabel = "EricksonLopez.Security.HKDF.AES-256-GCM.v1";
 
+    private readonly bool _requireAssociatedData;
+
     /// <summary>
     /// Gets the maximum allowed payload size in bytes (256 MiB) enforced by the engine
-    /// on Encrypt and Decrypt operations to prevent asymmetric memory exhaustion DoS attacks (GAP-01 / REM-001).
+    /// on Encrypt and Decrypt operations to prevent asymmetric memory exhaustion DoS attacks.
     /// </summary>
     public const int MaxRecommendedPayloadBytes = 256 * 1024 * 1024; // 256 MiB
 
     /// <summary>
-    /// Gets the shared singleton instance of <see cref="HkdfAesGcmEncryptionEngine"/>.
+    /// Gets the shared singleton instance of <see cref="HkdfAesGcmEncryptionEngine"/> with optional AAD.
     /// </summary>
-    public static readonly HkdfAesGcmEncryptionEngine Shared = new();
+    public static readonly HkdfAesGcmEncryptionEngine Shared = new(requireAssociatedData: false);
+
+    /// <summary>
+    /// Gets the strict shared singleton instance of <see cref="HkdfAesGcmEncryptionEngine"/> that enforces non-empty AAD on every call.
+    /// </summary>
+    public static readonly HkdfAesGcmEncryptionEngine StrictAad = new(requireAssociatedData: true);
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="HkdfAesGcmEncryptionEngine"/> class.
+    /// </summary>
+    /// <param name="requireAssociatedData">When <see langword="true"/>, empty associated data is rejected fail-closed with <c>Security.AssociatedDataMismatch</c>.</param>
+    public HkdfAesGcmEncryptionEngine(bool requireAssociatedData = false)
+    {
+        _requireAssociatedData = requireAssociatedData;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether non-empty associated data (AAD) is mandatory on all encrypt and decrypt operations.
+    /// </summary>
+    public bool RequireAssociatedData => _requireAssociatedData;
 
     /// <inheritdoc />
     public AeadAlgorithm Algorithm => AeadAlgorithm.HkdfAes256Gcm;
@@ -70,16 +59,12 @@ public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
     /// <summary>
     /// Gets a value indicating whether this engine provides true quantum resistance.
     /// </summary>
-    /// <remarks>
-    /// Evaluates to <see langword="false"/> as this is a classical HKDF-SHA512 + AES-256-GCM scheme.
-    /// True ML-KEM-768 key encapsulation will be introduced in a future release upon FIPS 140-3 validation.
-    /// </remarks>
     public static bool IsQuantumResistant => false;
 
     /// <summary>
     /// Gets the cryptographic substrate name backing this engine.
     /// </summary>
-    public static string SubstrateDescription => "HKDF-SHA512 + AES-256-GCM Ephemeral Key Isolation (ADR-025)";
+    public static string SubstrateDescription => "HKDF-SHA512 + AES-256-GCM Per-Nonce Subkey Isolation (ADR-025)";
 
     /// <inheritdoc />
     public int KeySizeBytes => ExpectedKeyBytes;
@@ -92,8 +77,8 @@ public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
 
     private static void DeriveHybridKey(ReadOnlySpan<byte> rootKey, ReadOnlySpan<byte> nonce, Span<byte> destination)
     {
-        Span<byte> info = stackalloc byte[System.Text.Encoding.UTF8.GetByteCount(KdfInfoLabel)];
-        System.Text.Encoding.UTF8.GetBytes(KdfInfoLabel, info);
+        Span<byte> info = stackalloc byte[Encoding.UTF8.GetByteCount(KdfInfoLabel)];
+        Encoding.UTF8.GetBytes(KdfInfoLabel, info);
 
         HKDF.DeriveKey(
             hashAlgorithmName: HashAlgorithmName.SHA512,
@@ -114,7 +99,11 @@ public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
             return SecurityError.InvalidKey($"HKDF AES-256-GCM requires a 256-bit (32-byte) key. Received {key.Length} bytes.");
         }
 
-        // Stryker disable once Equality,Logical : 256 MiB payload DoS defense guard boundary
+        if (_requireAssociatedData && associatedData.IsEmpty)
+        {
+            return SecurityError.AssociatedDataMismatch("Associated data (AAD) is mandatory when RequireAssociatedData is enabled.");
+        }
+
         if (plaintext.Length > MaxRecommendedPayloadBytes)
         {
             return SecurityError.PayloadTooLarge($"Plaintext payload size ({plaintext.Length} bytes) exceeds the maximum allowed payload size of {MaxRecommendedPayloadBytes} bytes.");
@@ -140,7 +129,11 @@ public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
             return SecurityError.InvalidKey($"HKDF AES-256-GCM requires a 32-byte key. Received {key.Length} bytes.");
         }
 
-        // Stryker disable once Equality,Logical : 256 MiB payload DoS defense guard boundary
+        if (_requireAssociatedData && associatedData.IsEmpty)
+        {
+            return SecurityError.AssociatedDataMismatch("Associated data (AAD) is mandatory when RequireAssociatedData is enabled.");
+        }
+
         if (plaintext.Length > MaxRecommendedPayloadBytes)
         {
             return SecurityError.PayloadTooLarge($"Plaintext payload size ({plaintext.Length} bytes) exceeds the maximum allowed payload size of {MaxRecommendedPayloadBytes} bytes.");
@@ -161,10 +154,18 @@ public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
             return SecurityError.BufferTooSmall($"Ciphertext destination buffer must be at least {plaintext.Length} bytes.");
         }
 
-        RandomNumberGenerator.Fill(nonceDestination[..ExpectedNonceBytes]);
-        var nonce = nonceDestination[..ExpectedNonceBytes];
+        var nonceSpan = nonceDestination[..ExpectedNonceBytes];
+        var cipherSpan = ciphertextDestination[..plaintext.Length];
+        var tagSpan = tagDestination[..ExpectedTagBytes];
 
-        return EncryptSpanCore(plaintext, key, nonce, ciphertextDestination, tagDestination, associatedData);
+        if (HasUnsafeEncryptOverlap(plaintext, associatedData, nonceSpan, cipherSpan, tagSpan))
+        {
+            return SecurityError.SecurityPolicyViolation("AeadBufferAliasing", "Input and output buffers must not overlap unsafely.");
+        }
+
+        RandomNumberGenerator.Fill(nonceSpan);
+
+        return EncryptSpanCore(plaintext, key, nonceSpan, cipherSpan, tagSpan, associatedData);
     }
 
     /// <inheritdoc />
@@ -184,7 +185,11 @@ public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
             return SecurityError.InvalidKey($"HKDF AES-256-GCM requires a 32-byte key. Received {key.Length} bytes.");
         }
 
-        // Stryker disable once Equality,Logical : 256 MiB payload DoS defense guard boundary
+        if (_requireAssociatedData && associatedData.IsEmpty)
+        {
+            return SecurityError.AssociatedDataMismatch("Associated data (AAD) is mandatory when RequireAssociatedData is enabled.");
+        }
+
         if (ciphertext.Length > MaxRecommendedPayloadBytes)
         {
             return SecurityError.PayloadTooLarge($"Ciphertext payload size ({ciphertext.Length} bytes) exceeds the maximum allowed payload size of {MaxRecommendedPayloadBytes} bytes.");
@@ -205,6 +210,12 @@ public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
             return SecurityError.BufferTooSmall($"Destination buffer ({plaintextDestination.Length} bytes) is smaller than ciphertext ({ciphertext.Length} bytes).");
         }
 
+        var plainSpan = plaintextDestination[..ciphertext.Length];
+        if (HasUnsafeDecryptOverlap(ciphertext, nonce, tag, associatedData, plainSpan))
+        {
+            return SecurityError.SecurityPolicyViolation("AeadBufferAliasing", "Plaintext destination buffer must not alias nonce, tag, associated data, or partially overlap ciphertext.");
+        }
+
         Span<byte> hybridKey = stackalloc byte[ExpectedKeyBytes];
         DeriveHybridKey(key, nonce, hybridKey);
 
@@ -215,7 +226,7 @@ public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
                 nonce: nonce,
                 ciphertext: ciphertext,
                 tag: tag,
-                plaintext: plaintextDestination[..ciphertext.Length],
+                plaintext: plainSpan,
                 associatedData: associatedData);
 
             bytesWritten = ciphertext.Length;
@@ -223,16 +234,276 @@ public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
         }
         catch (CryptographicException)
         {
-            // Stryker disable once Statement : Defense-in-depth zeroing of destination buffer on decryption failure
-            CryptographicOperations.ZeroMemory(plaintextDestination[..ciphertext.Length]);
-            return SecurityError.AuthenticationTagMismatch("Authentication tag verification failed. The ciphertext may have been tampered with.");
+            // Stryker disable once Statement : Defense-in-depth wiping after BCL AesGcm scrub
+            CryptographicOperations.ZeroMemory(plainSpan);
+            return SecurityError.AuthenticationTagMismatch("Authentication tag verification failed. The ciphertext or associated data may have been tampered with.");
         }
+        // Stryker disable all : Defense-in-depth wiping of ephemeral local buffer
         finally
-        // Stryker disable once Block : Ephemeral buffer cleanup in finally
         {
-            // Stryker disable once Statement : Defense-in-depth wiping of ephemeral stack hybrid key
             CryptographicOperations.ZeroMemory(hybridKey);
         }
+        // Stryker restore all
+    }
+
+    /// <summary>
+    /// Encrypts <paramref name="plaintext"/> into a packed envelope <c>[Nonce(12B) | Tag(16B) | Ciphertext(NB)]</c>
+    /// bound to mandatory non-empty <paramref name="associatedData"/>.
+    /// </summary>
+    /// <param name="plaintext">The plaintext bytes to encrypt.</param>
+    /// <param name="key">The 32-byte root encryption key.</param>
+    /// <param name="associatedData">Mandatory non-empty associated data bytes.</param>
+    /// <returns>A <see cref="Result{T}"/> containing the packed AEAD envelope bytes on success, or a typed security error.</returns>
+    public Result<byte[]> EncryptWithAssociatedData(
+        ReadOnlySpan<byte> plaintext,
+        ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> associatedData)
+    {
+        if (associatedData.IsEmpty)
+        {
+            return SecurityError.AssociatedDataMismatch("Mandatory associated data (AAD) cannot be empty.");
+        }
+
+        if (plaintext.Length > MaxRecommendedPayloadBytes)
+        {
+            return SecurityError.PayloadTooLarge($"Plaintext payload size ({plaintext.Length} bytes) exceeds the maximum allowed payload size of {MaxRecommendedPayloadBytes} bytes.");
+        }
+
+        var packed = new byte[ExpectedNonceBytes + ExpectedTagBytes + plaintext.Length];
+        var encResult = Encrypt(
+            plaintext,
+            key,
+            packed.AsSpan(0, ExpectedNonceBytes),
+            packed.AsSpan(ExpectedNonceBytes + ExpectedTagBytes, plaintext.Length),
+            packed.AsSpan(ExpectedNonceBytes, ExpectedTagBytes),
+            associatedData);
+
+        if (encResult.IsFailure)
+        {
+            return encResult.Error;
+        }
+
+        return packed;
+    }
+
+    /// <summary>
+    /// Encrypts <paramref name="plaintext"/> into a packed envelope <c>[Nonce(12B) | Tag(16B) | Ciphertext(NB)]</c>
+    /// bound to mandatory non-empty <paramref name="associatedDataContext"/>.
+    /// </summary>
+    /// <param name="plaintext">The plaintext bytes to encrypt.</param>
+    /// <param name="key">The 32-byte root encryption key.</param>
+    /// <param name="associatedDataContext">Mandatory non-empty UTF-8 context string bound as AAD.</param>
+    /// <returns>A <see cref="Result{T}"/> containing the packed AEAD envelope bytes on success, or a typed security error.</returns>
+    public Result<byte[]> EncryptWithAssociatedData(
+        ReadOnlySpan<byte> plaintext,
+        ReadOnlySpan<byte> key,
+        string? associatedDataContext)
+    {
+        if (string.IsNullOrWhiteSpace(associatedDataContext))
+        {
+            return SecurityError.AssociatedDataMismatch("Mandatory associated data context (AAD) cannot be null or whitespace.");
+        }
+
+        var aadBytes = Encoding.UTF8.GetBytes(associatedDataContext.Trim());
+        return EncryptWithAssociatedData(plaintext, key, aadBytes);
+    }
+
+    /// <summary>
+    /// Decrypts and authenticates a packed envelope <c>[Nonce(12B) | Tag(16B) | Ciphertext(NB)]</c>
+    /// bound to mandatory non-empty <paramref name="associatedData"/>.
+    /// </summary>
+    /// <param name="packedPayload">The packed AEAD envelope bytes.</param>
+    /// <param name="key">The 32-byte root encryption key.</param>
+    /// <param name="associatedData">Mandatory non-empty associated data bytes.</param>
+    /// <returns>A <see cref="Result{T}"/> containing the decrypted plaintext bytes on success, or a typed security error.</returns>
+    public Result<byte[]> DecryptWithAssociatedData(
+        ReadOnlySpan<byte> packedPayload,
+        ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> associatedData)
+    {
+        if (associatedData.IsEmpty)
+        {
+            return SecurityError.AssociatedDataMismatch("Mandatory associated data (AAD) cannot be empty.");
+        }
+
+        if (packedPayload.Length < ExpectedNonceBytes + ExpectedTagBytes)
+        {
+            return SecurityError.InvalidCiphertext("Packed AEAD payload is truncated or malformed.");
+        }
+
+        int cipherLen = packedPayload.Length - ExpectedNonceBytes - ExpectedTagBytes;
+        if (cipherLen > MaxRecommendedPayloadBytes)
+        {
+            return SecurityError.PayloadTooLarge($"Ciphertext payload size ({cipherLen} bytes) exceeds the maximum allowed payload size of {MaxRecommendedPayloadBytes} bytes.");
+        }
+
+        var plaintext = new byte[cipherLen];
+        var decResult = Decrypt(
+            ciphertext: packedPayload.Slice(ExpectedNonceBytes + ExpectedTagBytes, cipherLen),
+            key: key,
+            nonce: packedPayload.Slice(0, ExpectedNonceBytes),
+            tag: packedPayload.Slice(ExpectedNonceBytes, ExpectedTagBytes),
+            associatedData: associatedData,
+            plaintextDestination: plaintext,
+            out _);
+
+        if (decResult.IsFailure)
+        {
+            return decResult.Error;
+        }
+
+        return plaintext;
+    }
+
+    /// <summary>
+    /// Decrypts and authenticates a packed envelope <c>[Nonce(12B) | Tag(16B) | Ciphertext(NB)]</c>
+    /// bound to mandatory non-empty <paramref name="associatedDataContext"/>.
+    /// </summary>
+    /// <param name="packedPayload">The packed AEAD envelope bytes.</param>
+    /// <param name="key">The 32-byte root encryption key.</param>
+    /// <param name="associatedDataContext">Mandatory non-empty UTF-8 context string bound as AAD.</param>
+    /// <returns>A <see cref="Result{T}"/> containing the decrypted plaintext bytes on success, or a typed security error.</returns>
+    public Result<byte[]> DecryptWithAssociatedData(
+        ReadOnlySpan<byte> packedPayload,
+        ReadOnlySpan<byte> key,
+        string? associatedDataContext)
+    {
+        if (string.IsNullOrWhiteSpace(associatedDataContext))
+        {
+            return SecurityError.AssociatedDataMismatch("Mandatory associated data context (AAD) cannot be null or whitespace.");
+        }
+
+        var aadBytes = Encoding.UTF8.GetBytes(associatedDataContext.Trim());
+        return DecryptWithAssociatedData(packedPayload, key, aadBytes);
+    }
+
+    /// <summary>
+    /// Encrypts a non-empty UTF-8 string into a Base64-encoded packed AEAD envelope bound to mandatory non-empty <paramref name="associatedData"/>.
+    /// </summary>
+    /// <param name="plaintext">The non-empty UTF-8 string to encrypt.</param>
+    /// <param name="key">The 32-byte root encryption key.</param>
+    /// <param name="associatedData">Mandatory non-empty associated data bytes.</param>
+    /// <returns>A <see cref="Result{T}"/> containing the Base64 ciphertext string on success, or a typed security error.</returns>
+    public Result<string> EncryptStringWithAssociatedData(
+        string plaintext,
+        ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> associatedData)
+    {
+        if (string.IsNullOrEmpty(plaintext))
+        {
+            return SecurityError.SecurityPolicyViolation("HkdfAesGcm.Plaintext", "Plaintext string cannot be null or empty.");
+        }
+
+        var utf8 = Encoding.UTF8.GetBytes(plaintext);
+        try
+        {
+            var packedResult = EncryptWithAssociatedData(utf8, key, associatedData);
+            if (packedResult.IsFailure)
+            {
+                return packedResult.Error;
+            }
+
+            return Convert.ToBase64String(packedResult.Value);
+        }
+        // Stryker disable all : Defense-in-depth wiping of ephemeral local buffer
+        finally
+        {
+            CryptographicOperations.ZeroMemory(utf8);
+        }
+        // Stryker restore all
+    }
+
+    /// <summary>
+    /// Encrypts a non-empty UTF-8 string into a Base64-encoded packed AEAD envelope bound to mandatory non-empty <paramref name="associatedDataContext"/>.
+    /// </summary>
+    /// <param name="plaintext">The non-empty UTF-8 string to encrypt.</param>
+    /// <param name="key">The 32-byte root encryption key.</param>
+    /// <param name="associatedDataContext">Mandatory non-empty UTF-8 context string bound as AAD.</param>
+    /// <returns>A <see cref="Result{T}"/> containing the Base64 ciphertext string on success, or a typed security error.</returns>
+    public Result<string> EncryptStringWithAssociatedData(
+        string plaintext,
+        ReadOnlySpan<byte> key,
+        string? associatedDataContext)
+    {
+        if (string.IsNullOrWhiteSpace(associatedDataContext))
+        {
+            return SecurityError.AssociatedDataMismatch("Mandatory associated data context (AAD) cannot be null or whitespace.");
+        }
+
+        var aadBytes = Encoding.UTF8.GetBytes(associatedDataContext.Trim());
+        return EncryptStringWithAssociatedData(plaintext, key, aadBytes);
+    }
+
+    /// <summary>
+    /// Decrypts and authenticates a Base64-encoded packed AEAD envelope back into a UTF-8 string using mandatory non-empty <paramref name="associatedData"/>.
+    /// </summary>
+    /// <param name="ciphertextBase64">The Base64-encoded packed AEAD envelope.</param>
+    /// <param name="key">The 32-byte root encryption key.</param>
+    /// <param name="associatedData">Mandatory non-empty associated data bytes.</param>
+    /// <returns>A <see cref="Result{T}"/> containing the decrypted UTF-8 string on success, or a typed security error.</returns>
+    public Result<string> DecryptStringWithAssociatedData(
+        string ciphertextBase64,
+        ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> associatedData)
+    {
+        if (associatedData.IsEmpty)
+        {
+            return SecurityError.AssociatedDataMismatch("Mandatory associated data (AAD) cannot be empty.");
+        }
+
+        if (string.IsNullOrWhiteSpace(ciphertextBase64))
+        {
+            return SecurityError.InvalidCiphertext("Ciphertext Base64 string cannot be null or whitespace.");
+        }
+
+        byte[] packed;
+        try
+        {
+            packed = Convert.FromBase64String(ciphertextBase64);
+        }
+        catch (FormatException)
+        {
+            return SecurityError.InvalidCiphertext("Ciphertext string is not valid Base64.");
+        }
+
+        var decryptedResult = DecryptWithAssociatedData(packed, key, associatedData);
+        if (decryptedResult.IsFailure)
+        {
+            return decryptedResult.Error;
+        }
+
+        var plainBytes = decryptedResult.Value;
+        try
+        {
+            return Encoding.UTF8.GetString(plainBytes);
+        }
+        // Stryker disable all : Defense-in-depth wiping of ephemeral local buffer
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plainBytes);
+        }
+        // Stryker restore all
+    }
+
+    /// <summary>
+    /// Decrypts and authenticates a Base64-encoded packed AEAD envelope back into a UTF-8 string using mandatory non-empty <paramref name="associatedDataContext"/>.
+    /// </summary>
+    /// <param name="ciphertextBase64">The Base64-encoded packed AEAD envelope.</param>
+    /// <param name="key">The 32-byte root encryption key.</param>
+    /// <param name="associatedDataContext">Mandatory non-empty UTF-8 context string bound as AAD.</param>
+    /// <returns>A <see cref="Result{T}"/> containing the decrypted UTF-8 string on success, or a typed security error.</returns>
+    public Result<string> DecryptStringWithAssociatedData(
+        string ciphertextBase64,
+        ReadOnlySpan<byte> key,
+        string? associatedDataContext)
+    {
+        if (string.IsNullOrWhiteSpace(associatedDataContext))
+        {
+            return SecurityError.AssociatedDataMismatch("Mandatory associated data context (AAD) cannot be null or whitespace.");
+        }
+
+        var aadBytes = Encoding.UTF8.GetBytes(associatedDataContext.Trim());
+        return DecryptStringWithAssociatedData(ciphertextBase64, key, aadBytes);
     }
 
     private static Result<EncryptedData> EncryptCore(
@@ -258,20 +529,20 @@ public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
 
             return new EncryptedData(ciphertextBytes, tagBytes, nonceBytes);
         }
+        // Stryker disable all : Defense-in-depth wiping of ephemeral local buffer
         finally
-        // Stryker disable once Block : Ephemeral buffer cleanup in finally
         {
-            // Stryker disable once Statement : Defense-in-depth wiping of ephemeral stack hybrid key
             CryptographicOperations.ZeroMemory(hybridKey);
         }
+        // Stryker restore all
     }
 
     private static Result EncryptSpanCore(
         ReadOnlySpan<byte> plaintext,
         ReadOnlySpan<byte> key,
         ReadOnlySpan<byte> nonce,
-        Span<byte> ciphertextDestination,
-        Span<byte> tagDestination,
+        Span<byte> cipherSpan,
+        Span<byte> tagSpan,
         ReadOnlySpan<byte> associatedData)
     {
         Span<byte> hybridKey = stackalloc byte[ExpectedKeyBytes];
@@ -283,17 +554,64 @@ public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
             aesGcm.Encrypt(
                 nonce: nonce,
                 plaintext: plaintext,
-                ciphertext: ciphertextDestination[..plaintext.Length],
-                tag: tagDestination[..ExpectedTagBytes],
+                ciphertext: cipherSpan,
+                tag: tagSpan,
                 associatedData: associatedData);
 
             return Result.Success();
         }
+        // Stryker disable all : Defense-in-depth wiping of ephemeral local buffer
         finally
-        // Stryker disable once Block : Ephemeral buffer cleanup in finally
         {
-            // Stryker disable once Statement : Defense-in-depth wiping of ephemeral stack hybrid key
             CryptographicOperations.ZeroMemory(hybridKey);
         }
+        // Stryker restore all
+    }
+
+    private static bool HasUnsafeEncryptOverlap(
+        ReadOnlySpan<byte> plaintext,
+        ReadOnlySpan<byte> associatedData,
+        Span<byte> nonceSpan,
+        Span<byte> cipherSpan,
+        Span<byte> tagSpan)
+    {
+        if (nonceSpan.Overlaps(tagSpan) ||
+            nonceSpan.Overlaps(cipherSpan) ||
+            nonceSpan.Overlaps(plaintext) ||
+            nonceSpan.Overlaps(associatedData))
+        {
+            return true;
+        }
+
+        if (tagSpan.Overlaps(cipherSpan) ||
+            tagSpan.Overlaps(plaintext) ||
+            tagSpan.Overlaps(associatedData))
+        {
+            return true;
+        }
+
+        if (cipherSpan.Overlaps(associatedData))
+        {
+            return true;
+        }
+
+        return plaintext.Overlaps(cipherSpan, out int cipherOffset) && cipherOffset != 0;
+    }
+
+    private static bool HasUnsafeDecryptOverlap(
+        ReadOnlySpan<byte> ciphertext,
+        ReadOnlySpan<byte> nonce,
+        ReadOnlySpan<byte> tag,
+        ReadOnlySpan<byte> associatedData,
+        Span<byte> plainSpan)
+    {
+        if (plainSpan.Overlaps(nonce) ||
+            plainSpan.Overlaps(tag) ||
+            plainSpan.Overlaps(associatedData))
+        {
+            return true;
+        }
+
+        return ciphertext.Overlaps(plainSpan, out int plainOffset) && plainOffset != 0;
     }
 }

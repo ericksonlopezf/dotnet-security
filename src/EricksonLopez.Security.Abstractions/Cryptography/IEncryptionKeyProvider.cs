@@ -17,7 +17,10 @@ public interface IEncryptionKeyProvider
     /// </summary>
     /// <param name="purpose">The key purpose (defaults to Encryption).</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result{T}"/> containing the active <see cref="CryptographicKey"/>.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with the active <see cref="CryptographicKey"/>.
+    /// </returns>
     ValueTask<Result<CryptographicKey>> GetActiveEncryptionKeyAsync(
         KeyPurpose purpose = KeyPurpose.Encryption,
         CancellationToken cancellationToken = default);
@@ -28,7 +31,10 @@ public interface IEncryptionKeyProvider
     /// <param name="keyId">The key identifier.</param>
     /// <param name="version">The key version.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result{T}"/> containing the requested <see cref="CryptographicKey"/>.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with the requested <see cref="CryptographicKey"/>.
+    /// </returns>
     ValueTask<Result<CryptographicKey>> GetDecryptionKeyAsync(
         KeyIdentifier keyId,
         KeyVersion version,

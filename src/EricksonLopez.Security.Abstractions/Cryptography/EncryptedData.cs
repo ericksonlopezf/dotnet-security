@@ -10,7 +10,7 @@ using System;
 /// <param name="Ciphertext">The encrypted payload bytes.</param>
 /// <param name="Tag">The 128-bit (16-byte) AEAD authentication tag.</param>
 /// <param name="Nonce">The unique 96-bit (12-byte) initialization nonce.</param>
-public readonly record struct EncryptedData(
+public sealed record EncryptedData(
     ReadOnlyMemory<byte> Ciphertext,
     ReadOnlyMemory<byte> Tag,
     ReadOnlyMemory<byte> Nonce)

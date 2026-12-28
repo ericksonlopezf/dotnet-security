@@ -134,4 +134,47 @@ public sealed class IdentityPasswordHasherBridgeTests
         hasher.Should().NotBeNull();
         hasher.Should().BeOfType<IdentityPasswordHasherBridge<TestUser>>();
     }
+
+    [Fact]
+    public void Bridge_VerifyHashedPassword_AspNetCoreIdentityV3AndV2BinaryPayloads_VerifyAndRequestRehash()
+    {
+        var bridge = new IdentityPasswordHasherBridge<TestUser>(LegacyPbkdf2PasswordHasher.Default);
+        var user = new TestUser();
+
+        // 1. Real ASP.NET Core Identity V3 (0x01) binary payload
+        var nativeV3Hasher = new PasswordHasher<TestUser>();
+        var v3Hash = nativeV3Hasher.HashPassword(user, "NativeIdentityV3!Pass");
+        Convert.FromBase64String(v3Hash)[0].Should().Be(0x01);
+
+        bridge.VerifyHashedPassword(user, v3Hash, "NativeIdentityV3!Pass")
+            .Should().Be(PasswordVerificationResult.SuccessRehashNeeded);
+        bridge.VerifyHashedPassword(user, v3Hash, "WrongPassword!")
+            .Should().Be(PasswordVerificationResult.Failed);
+
+        // 2. Real ASP.NET Core Identity V2 (0x00: 16-byte salt + 32-byte PBKDF2-HMAC-SHA1@1000 subkey = 49 bytes)
+        byte[] salt = new byte[16];
+        System.Security.Cryptography.RandomNumberGenerator.Fill(salt);
+        byte[] subkey = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(
+            "NativeIdentityV2!Pass",
+            salt,
+            iterations: 1000,
+            System.Security.Cryptography.HashAlgorithmName.SHA1,
+            outputLength: 32);
+        byte[] v2Payload = new byte[49];
+        v2Payload[0] = 0x00;
+        Buffer.BlockCopy(salt, 0, v2Payload, 1, 16);
+        Buffer.BlockCopy(subkey, 0, v2Payload, 17, 32);
+        var v2Hash = Convert.ToBase64String(v2Payload);
+
+        bridge.VerifyHashedPassword(user, v2Hash, "NativeIdentityV2!Pass")
+            .Should().Be(PasswordVerificationResult.SuccessRehashNeeded);
+        bridge.VerifyHashedPassword(user, v2Hash, "WrongPassword!")
+            .Should().Be(PasswordVerificationResult.Failed);
+
+        // 3. Adversarial V3 payload with 2^31-1 iteration count rejected immediately without CPU DoS
+        byte[] dosPayload = Convert.FromBase64String(v3Hash);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(dosPayload.AsSpan(5, 4), int.MaxValue);
+        bridge.VerifyHashedPassword(user, Convert.ToBase64String(dosPayload), "NativeIdentityV3!Pass")
+            .Should().Be(PasswordVerificationResult.Failed);
+    }
 }

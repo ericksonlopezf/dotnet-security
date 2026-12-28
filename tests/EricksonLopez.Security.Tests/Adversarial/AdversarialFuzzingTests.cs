@@ -3,10 +3,10 @@
 using System;
 using System.Security.Cryptography;
 using AwesomeAssertions;
+using EricksonLopez.Security.Abstractions.Passwords;
 using EricksonLopez.Security.Cryptography;
 using EricksonLopez.Security.Mfa;
 using EricksonLopez.Security.Passwords;
-using EricksonLopez.Security.Abstractions.Passwords;
 using EricksonLopez.Security.Randomness;
 using Xunit;
 
@@ -93,14 +93,6 @@ public class AdversarialFuzzingTests
         }
     }
 
-    /// <summary>
-    /// TEST-03: Binary Envelope Deserializer Fuzz.
-    /// Feeds 10,000 random byte arrays of varying lengths (0 to 512 bytes) into
-    /// BinarySecurityEnvelopeSerializer.Deserialize. The serializer must NEVER crash,
-    /// throw an unhandled exception, or return a successful result for random input.
-    /// All random inputs must produce a Result.Failure.
-    /// This closes the deserialization fuzz gap identified in 10_DESERIALIZATION_AUDIT.md.
-    /// </summary>
     [Fact]
     public void BinarySecurityEnvelope_Fuzz_10000_RandomBytes_NeverCrash()
     {
@@ -142,11 +134,6 @@ public class AdversarialFuzzingTests
             "all 10,000 random byte arrays must produce a Result.Failure");
     }
 
-    /// <summary>
-    /// TEST-04: ChaCha20-Poly1305 Tamper Property Test.
-    /// Verifies that any single-bit or single-byte mutation of a ChaCha20-Poly1305 ciphertext    /// always causes decryption to fail. This closes the property test gap identified for
-    /// ChaCha20 in 14_PROPERTY_TESTING.md — previously only AES-GCM had this property verified.
-    /// </summary>
     [Fact]
     public void ChaCha20Poly1305_Fuzz_5000_MutatedCiphertexts_AlwaysFail()
     {

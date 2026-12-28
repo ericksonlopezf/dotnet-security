@@ -13,11 +13,12 @@ using EricksonLopez.Security.Azure;
 public static class AzureKeyVaultSecurityExtensions
 {
     /// <summary>
-    /// Registers Azure Key Vault key store and secret store adapters with default options.
+    /// Registers <see cref="AzureKeyVaultKeyStore"/> as <see cref="IKeyStore"/> and <see cref="AzureKeyVaultSecretStore"/>
+    /// as <see cref="ISecretStore"/> with singleton lifetimes using default options.
     /// </summary>
     /// <param name="services">The service collection to register the adapters into.</param>
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddAzureKeyVaultSecurity(
         this IServiceCollection services)
     {
@@ -25,12 +26,13 @@ public static class AzureKeyVaultSecurityExtensions
     }
 
     /// <summary>
-    /// Registers Azure Key Vault key store and secret store adapters.
+    /// Registers <see cref="AzureKeyVaultKeyStore"/> as <see cref="IKeyStore"/> and <see cref="AzureKeyVaultSecretStore"/>
+    /// as <see cref="ISecretStore"/> with singleton lifetimes.
     /// </summary>
     /// <param name="services">The service collection to register the adapters into.</param>
-    /// <param name="configure">The configuration delegate for Azure Key Vault options.</param>
+    /// <param name="configure">The configuration delegate for <see cref="AzureKeyVaultOptions"/>.</param>
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="configure"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="configure"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddAzureKeyVaultSecurity(
         this IServiceCollection services,
         Action<AzureKeyVaultOptions> configure)

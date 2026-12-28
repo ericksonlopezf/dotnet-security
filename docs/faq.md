@@ -1,6 +1,6 @@
 # FAQ — EricksonLopez.Security
 
-> **Version**: v1.0.0  
+> **Version**: v2.0.0  
 > **Format**: Frequently Asked Questions derived from the public API inventory.
 
 ---
@@ -8,10 +8,10 @@
 ## General
 
 ### Q: What is EricksonLopez.Security?
-EricksonLopez.Security is a foundational enterprise security and cryptography ecosystem for .NET 8.0/9.0/10.0. It provides Native AOT-compatible, zero-allocation cryptographic primitives, versioned binary security envelopes, multi-version key lifecycle management, password hashing (Argon2id, PBKDF2), API key lifecycle, WebAuthn Passkeys, SAML 2.0, SSRF prevention, and dynamic Attribute-Based Access Control (ABAC) under a single coherent security surface.
+EricksonLopez.Security is a foundational enterprise security and cryptography ecosystem for .NET 10.0 LTS (`net10.0`). It provides Native AOT-compatible, zero-allocation cryptographic primitives, versioned binary security envelopes, multi-version key lifecycle management, password hashing (Argon2id, PBKDF2), API key lifecycle, WebAuthn Passkeys, SAML 2.0, SSRF prevention, and dynamic Attribute-Based Access Control (ABAC) under a single coherent security surface.
 
 ### Q: Is this compatible with Native AOT?
-Yes. All core cryptographic pipelines are free of `System.Reflection`, runtime code generation, and dynamic dispatch. 17 of the 21 ecosystem packages are explicitly verified with `<IsAotCompatible>true</IsAotCompatible>` and tested via `tests/EricksonLopez.Security.AotSmokeTest`. Only 4 packages set `<IsAotCompatible>false</IsAotCompatible>` due to XML/XPath or dynamic runtime requirements (`Saml2`, `Cryptography.XmlDSig`, `OpenTelemetry`, and `Analyzers`), as documented in [`docs/aot.md`](aot.md).
+Yes. All core cryptographic pipelines are free of `System.Reflection`, runtime code generation, and dynamic dispatch. **19 of the 22 runtime packages** inherit `<IsAotCompatible>true</IsAotCompatible>` (including `Cryptography.XmlDSig` per `ADR-054` and `ZeroTrust.PostgreSql` per `ADR-052`) and are verified together under `PublishAot=true` in `tests/EricksonLopez.Security.AotSmokeTest`. Three runtime packages set `<IsAotCompatible>false</IsAotCompatible>` due to XML canonicalization, gRPC/Protobuf, or OTel SDK reflection (`Saml2`, `GoogleCloud`, and `OpenTelemetry`), and `Analyzers` runs at build time (`netstandard2.0`), as documented in [`docs/aot.md`](aot.md).
 
 ### Q: Does it depend on the OpenTelemetry SDK?
 No. `SecurityActivitySource` and `SecurityMeter` use **only BCL types** (`System.Diagnostics.ActivitySource`, `System.Diagnostics.Metrics.Meter`). The OTel SDK is an optional satellite package (`EricksonLopez.Security.OpenTelemetry`). This ensures zero dependency coupling and Native AOT safety.
@@ -32,7 +32,7 @@ Yes. Replace `InMemoryKeyStore` (the default) with your custom or cloud-backed s
 services.AddEricksonLopezSecurity();
 services.AddSingleton<IKeyStore>(sp => new CustomProductionKeyStore(connectionString));
 ```
-`IKeyLifecycleManager` automatically uses whatever `IKeyStore` is registered in DI. *(Note: The satellite packages `Azure`, `Aws`, `GoogleCloud`, and `HashiCorpVault` are in-memory stubs/doubles in v1.x per ADR-011/012/013; connect to real cloud endpoints using your cloud provider's official SDKs).*
+`IKeyLifecycleManager` automatically uses whatever `IKeyStore` is registered in DI. You can register one of the official production cloud satellite adapters (`AddAzureKeyVaultSecurity`, `AddAwsSecurity`, `AddGoogleCloudSecurity`, or `AddHashiCorpVaultSecurity`) or implement a custom database-backed `IKeyStore`. For offline unit testing, use `FakeKeyStore` from `EricksonLopez.Security.Testing`.
 
 ### Q: What happens when I rotate a key?
 `RotateKeyAsync` transitions the current active key to `KeyStatus.Retired` and generates a new active key. Retired keys remain in the store and can be used for **decryption only**. `IKeyLifecycleManager` and `KeyRing` handle multi-version decryption transparently — historical envelopes decrypt with their stored `KeyId + Version`.
@@ -52,7 +52,7 @@ Keys are bound to their purpose — using a `SecretProtection` key for `Signing`
 ## Password Hashing
 
 ### Q: Which algorithm should I use?
-`AddEricksonLopezSecurity()` registers `Pbkdf2PasswordHasher` (210,000 iterations default) as primary, with `Argon2idPasswordHasher` as an additional hasher. If your deployment requires Argon2id format hashes for new users, configure `Argon2idPasswordHasher` as the primary hasher in `CompositePasswordHasher`. In v1.x, `Argon2idPasswordHasher` uses PBKDF2-HMAC-SHA512 as its underlying substrate, reserving the format slot for v2.x native RFC 9106 migration per ADR-024.
+`AddEricksonLopezSecurity()` registers `Pbkdf2PasswordHasher` (210,000 SHA-512 iterations default) as primary, with `Argon2idPasswordHasher` and `LegacyPbkdf2PasswordHasher` as additional verifiers. `Argon2idPasswordHasher` implements genuine memory-hard RFC 9106 Argon2id (`64 MiB` memory, `3` iterations, `4` lanes via `Konscious.Security.Cryptography.Argon2` per [ADR-031](./adr/adr-031-konscious-argon2id-rfc9106-adoption.md))—promote it to `primaryHasher` in `CompositePasswordHasher` when memory-hard GPU/ASIC resistance is required.
 
 ### Q: How do I migrate from PBKDF2 to Argon2id without a maintenance window?
 Use `CompositePasswordHasher` with Argon2id as primary. Users with legacy PBKDF2 hashes receive `SuccessRehashNeeded` on verification — re-hash transparently on their next login:
@@ -81,12 +81,12 @@ Prevents accidental token leakage in structured logs, APM traces, and exception 
 ### Q: How are API keys stored securely?
 `ApiKeyGenerator.GenerateApiKey()` returns a `(rawKey, hashedKey)` pair. **Only the hash is stored** (via `IApiKeyStore`). The raw key is sent to the user **once** and never persisted.
 
-### Q: How do I add pepper to token hashing?
+### Q: How does `HmacSha256TokenHasher` protect persisted token digests?
 ```csharp
-var pepperKey = LoadFromKms(); // byte[32]
-var hasher = new HmacSha256TokenHasher(pepperKey);
+byte[] pepperKey = LoadFromKms(); // >= 32 bytes (256 bits) required
+using var hasher = new HmacSha256TokenHasher(pepperKey);
 ```
-Without pepper, plain SHA-256 is used. With pepper, HMAC-SHA256 is used — even if the database is compromised, tokens cannot be reversed without the pepper key.
+`HmacSha256TokenHasher` mandates a secret pepper key of at least 32 bytes (`256 bits`)—unkeyed SHA-256 hashing is rejected. Even if the database is compromised, token digests cannot be brute-forced offline without the KMS-protected pepper key.
 
 ---
 
@@ -106,7 +106,7 @@ A readonly string wrapper where `==` uses constant-time comparison (`ConstantTim
 ## Secrets
 
 ### Q: What URI schemes does `CompositeSecretResolver` support?
-- `raw:VALUE` — Inline plaintext value. **Dev/test only**, never production.
+- `raw:VALUE` — Disabled by default (`allowRawSecrets: false`); returns inline value only when explicitly opted in for isolated unit tests.
 - `env:VAR_NAME` — Reads from environment variable (normalized to UPPER_CASE with `_`).
 - `store:SECRET_NAME` — Delegates to the registered `ISecretStore`.
 - Fallback (no scheme) — Delegates to `ISecretStore`.
@@ -133,7 +133,7 @@ Add the satellite package:
 ```csharp
 services.AddOpenTelemetry()
     .WithTracing(b => b.AddEricksonLopezSecurityInstrumentation())
-    .WithMetrics(b => b.AddEricksonLopezSecurityMetrics());
+    .WithMetrics(b => b.AddEricksonLopezSecurityInstrumentation());
 ```
 Without the satellite, use `ActivityListener` and `MeterListener` directly from BCL.
 

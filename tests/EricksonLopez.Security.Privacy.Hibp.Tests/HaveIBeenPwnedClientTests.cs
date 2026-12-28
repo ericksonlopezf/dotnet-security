@@ -13,11 +13,11 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using EricksonLopez.Security.Privacy.Hibp.Clients;
 using EricksonLopez.Security.Privacy.Hibp.Models;
+using EricksonLopez.Security.Testing.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using EricksonLopez.Security.Testing.Http;
 using Xunit;
 
 [Trait("Category", "Integration")]
@@ -133,7 +133,7 @@ public sealed class HaveIBeenPwnedClientTests
     }
 
     [Fact]
-    public async Task GetRangeAsync_WithoutPaddingOrAgent_OmitsHeaders()
+    public async Task GetRangeAsync_EvenWhenAddPaddingDisabledInOptions_AlwaysEnforcesAddPadding_SEC_067()
     {
         var handler = new TestHttpMessageHandler("00000000000000000000000000000000000:1\r\n", HttpStatusCode.OK);
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.pwnedpasswords.com/") };
@@ -149,7 +149,7 @@ public sealed class HaveIBeenPwnedClientTests
 
         result.IsSuccess.Should().BeTrue();
         handler.LastRequestHeaders.Should().NotBeNull();
-        handler.LastRequestHeaders!.Contains("Add-Padding").Should().BeFalse();
+        handler.LastRequestHeaders!.GetValues("Add-Padding").Should().Contain("true");
     }
 
     [Theory]
@@ -226,7 +226,8 @@ public sealed class HaveIBeenPwnedClientTests
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.ServiceUnavailable");
-        result.Error.Description.Should().Contain("DNS error");
+        result.Error.Description.Should().Contain("HttpRequestException");
+        result.Error.Description.Should().NotContain("DNS error");
     }
 
     [Fact]
@@ -322,5 +323,86 @@ public sealed class HaveIBeenPwnedClientTests
         result.Value.IsPwned.Should().BeTrue();
         result.Value.BreachCount.Should().Be(123);
         result.Value.HashPrefix.Should().Be(prefix);
+    }
+
+    [Fact]
+    [SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "Testing SHA-1 calculation for HIBP range query.")]
+    public async Task GetRangeAsync_And_CheckPasswordAsync_FilterOutZeroCountPaddingDecoyLines_SEC_067()
+    {
+        const string password = "decoy_test_password_2026!";
+        var fullHex = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(password)));
+        var prefix = fullHex[..5];
+        var targetSuffix = fullHex[5..];
+
+        var responseBody =
+            $"{targetSuffix}:0\r\n" +
+            "11111111111111111111111111111111111:0\r\n" +
+            "22222222222222222222222222222222222:42\r\n";
+
+        var handler = new TestHttpMessageHandler(responseBody, HttpStatusCode.OK);
+        var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.pwnedpasswords.com/") };
+        var client = new HaveIBeenPwnedClient(httpClient, Options.Create(new HibpOptions()));
+
+        var rangeResult = await client.GetRangeAsync(prefix);
+        rangeResult.IsSuccess.Should().BeTrue();
+        rangeResult.Value.Should().HaveCount(1, "padding decoy lines with :0 must be filtered out");
+        rangeResult.Value[0].BreachCount.Should().Be(42);
+
+        var checkResult = await client.CheckPasswordAsync(password);
+        checkResult.IsSuccess.Should().BeTrue();
+        checkResult.Value.IsPwned.Should().BeFalse();
+        checkResult.Value.BreachCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task GetRangeAsync_StreamExceeding256KiB_FailsClosedWithPayloadTooLarge_SEC_067()
+    {
+        // Build a stream > 256 KiB (each line is 40 bytes -> 7,000 lines = 280,000 bytes > 262,144 bytes)
+        var sb = new StringBuilder(290_000);
+        for (var i = 0; i < 7_000; i++)
+        {
+            sb.Append(i.ToString("X35", System.Globalization.CultureInfo.InvariantCulture)).Append(":5\r\n");
+        }
+
+        var handler = new TestHttpMessageHandler(sb.ToString(), HttpStatusCode.OK);
+        var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.pwnedpasswords.com/") };
+        var client = new HaveIBeenPwnedClient(httpClient, Options.Create(new HibpOptions()));
+
+        var result = await client.GetRangeAsync("ABCDE");
+
+        result.IsFailure.Should().BeTrue("streams exceeding 256 KiB must fail closed rather than returning truncated 0-pwned results");
+        result.Error.Code.Should().Be("Security.PayloadTooLarge");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("<html><body>Proxy Maintenance</body></html>")]
+    [InlineData("TRUNCATED_WITHOUT_COLON")]
+    public async Task GetRangeAsync_AnomalousStreamWithoutValidRangeLines_FailsClosed_SEC_067(string anomalousPayload)
+    {
+        var handler = new TestHttpMessageHandler(anomalousPayload, HttpStatusCode.OK);
+        var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.pwnedpasswords.com/") };
+        var client = new HaveIBeenPwnedClient(httpClient, Options.Create(new HibpOptions()));
+
+        var result = await client.GetRangeAsync("ABCDE");
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Security.ServiceUnavailable");
+    }
+
+    [Fact]
+    public async Task CheckPasswordAsync_OversizedPassword_RejectsBeforeAllocation_And_ConstructorRejectsInsecureHttp()
+    {
+        var httpBaseClient = new HttpClient { BaseAddress = new Uri("http://api.pwnedpasswords.com/") };
+        Assert.Throws<ArgumentException>(() => new HaveIBeenPwnedClient(httpBaseClient, Options.Create(new HibpOptions())));
+
+        var handler = new TestHttpMessageHandler("00000000000000000000000000000000000:1\r\n", HttpStatusCode.OK);
+        var httpsClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.pwnedpasswords.com/") };
+        var client = new HaveIBeenPwnedClient(httpsClient, Options.Create(new HibpOptions()));
+
+        var result = await client.CheckPasswordAsync(new string('P', HaveIBeenPwnedClient.MaxPasswordLength + 1));
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Security.PayloadTooLarge");
     }
 }

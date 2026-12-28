@@ -16,12 +16,30 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <IsPackable>false</IsPackable>
     <IsTestProject>false</IsTestProject>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
     <RestoreLockedMode>false</RestoreLockedMode>
   </PropertyGroup>
 
+  <!-- All 19 IsAotCompatible=true production assemblies (SEC-124 / QG-07 / INV-15) -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\EricksonLopez.Security.Abstractions\EricksonLopez.Security.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Security\EricksonLopez.Security.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Cryptography\EricksonLopez.Security.Cryptography.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Cryptography.Pkcs11\EricksonLopez.Security.Cryptography.Pkcs11.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Cryptography.XmlDSig\EricksonLopez.Security.Cryptography.XmlDSig.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Mfa\EricksonLopez.Security.Mfa.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.ZeroTrust\EricksonLopez.Security.ZeroTrust.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.ZeroTrust.PostgreSql\EricksonLopez.Security.ZeroTrust.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Mediator\EricksonLopez.Security.Mediator.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Network\EricksonLopez.Security.Network.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Pki\EricksonLopez.Security.Pki.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Privacy.Hibp\EricksonLopez.Security.Privacy.Hibp.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.WebAuthn.Fido2\EricksonLopez.Security.WebAuthn.Fido2.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.WebAuthn.Fido2.Mds3\EricksonLopez.Security.WebAuthn.Fido2.Mds3.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.AspNetCore\EricksonLopez.Security.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Azure\EricksonLopez.Security.Azure.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Aws\EricksonLopez.Security.Aws.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.HashiCorpVault\EricksonLopez.Security.HashiCorpVault.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Security.Testing\EricksonLopez.Security.Testing.csproj" />
   </ItemGroup>
 

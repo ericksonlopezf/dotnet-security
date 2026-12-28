@@ -69,12 +69,14 @@ ehthumbs.db
 desktop.ini
 
 ## ----------------------------------------------------------------------------
-## Security — Strong Name Key (SC-009)
+## Security — Strong Name Keys (Standard 2A / SEC-027)
 ## ----------------------------------------------------------------------------
-# The private key must NEVER be committed to the repository.
-# Store it in CI secrets (e.g., STRONG_NAME_KEY_BASE64 in GitHub Actions Secrets).
-# The public key is baked into Directory.Build.props; signing is conditional on Exists().
-EricksonLopez.snk
+# Explicitly track Standard 2A repository strong-name keys (EricksonLopez.snk and EricksonLopez.public.snk)
+*.snk
+*.private.snk
+!EricksonLopez.snk
+!*.public.snk
+!EricksonLopez.public.snk
 
 ## ----------------------------------------------------------------------------
 ## Secrets & Local Environment Overrides

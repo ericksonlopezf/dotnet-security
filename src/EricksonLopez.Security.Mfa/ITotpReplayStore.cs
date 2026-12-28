@@ -15,7 +15,7 @@ public interface ITotpReplayStore
     /// </summary>
     /// <param name="key">The unique replay key (e.g. hash of secret and time-step index).</param>
     /// <param name="expiresAt">The timestamp at which this replay record expires.</param>
-    /// <returns><see langword="true"/> if the key was successfully added (not previously consumed); <see langword="false"/> if already consumed.</returns>
+    /// <returns><see langword="true"/> if the key was successfully recorded (not previously consumed); otherwise, <see langword="false"/>.</returns>
     bool TryAdd(string key, DateTimeOffset expiresAt);
 
     /// <summary>
@@ -24,6 +24,10 @@ public interface ITotpReplayStore
     /// <param name="key">The unique replay key (e.g. hash of secret and time-step index).</param>
     /// <param name="expiresAt">The timestamp at which this replay record expires.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns><see langword="true"/> if the key was successfully added (not previously consumed); <see langword="false"/> if already consumed.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result is <see langword="true"/> if the key was successfully recorded (not previously consumed);
+    /// otherwise, <see langword="false"/>.
+    /// </returns>
     ValueTask<bool> TryAddAsync(string key, DateTimeOffset expiresAt, CancellationToken cancellationToken = default);
 }

@@ -36,9 +36,9 @@ public sealed record PublicKeyCredentialUserEntity
     /// <param name="name">The user's account identifier (e.g., username or email address).</param>
     /// <param name="displayName">The user's friendly display name.</param>
     /// <param name="icon">The optional icon URL for the user entity.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="id"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> length is 0 or greater than 64 bytes</exception>
-    /// <exception cref="ArgumentException"><paramref name="name"/> or <paramref name="displayName"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> length is 0 or greater than 64 bytes.</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> or <paramref name="displayName"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public PublicKeyCredentialUserEntity(byte[] id, string name, string displayName, string? icon = null)
     {
         ArgumentNullException.ThrowIfNull(id);

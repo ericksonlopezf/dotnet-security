@@ -2,18 +2,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.Security.Cryptography.XmlDSig</AssemblyName>
     <RootNamespace>EricksonLopez.Security.Cryptography.XmlDSig</RootNamespace>
     <PackageId>EricksonLopez.Security.Cryptography.XmlDSig</PackageId>
-    <Description>Canonical W3C XML Digital Signature (XMLDSig) and X.509 certificate verification engine for .NET. Supports enveloped signatures, RSA-SHA256, C14N canonicalization, and fiscal compliance standards (e-CF / DGII).</Description>
-    <PackageTags>$(CommonPackageTags);xmldsig;xml-signature;digital-signature;c14n;enveloped-signature;x509;rsa-sha256;e-cf;fiscal</PackageTags>
+    <Description>Native AOT-compatible W3C XML Digital Signature (XMLDSig) and Canonical XML (C14N 1.0, C14N 1.1, Exclusive C14N) signing and X.509 verification engine for .NET.</Description>
+    <PackageTags>$(CommonPackageTags);xmldsig;xml-signature;digital-signature;c14n;enveloped-signature;x509;rsa-sha256;ecdsa;compliance;native-aot</PackageTags>
     <IsPackable>true</IsPackable>
-    <IsAotCompatible>false</IsAotCompatible>
+    <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="System.Security.Cryptography.Xml" />
     <PackageReference Include="EricksonLopez.Result" />
   </ItemGroup>
 

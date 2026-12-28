@@ -10,9 +10,6 @@ using Xunit;
 
 public sealed class PolicyTests
 {
-    // ==========================================
-    // PasswordPolicy Tests
-    // ==========================================
 
     [Fact]
     public void PasswordPolicy_DefaultAndNist_Configurations_AreCorrect()
@@ -113,36 +110,40 @@ public sealed class PolicyTests
         // Limit: 2 consecutive chars allowed, 3 disallowed
         var policy = new PasswordPolicy(MinimumLength: 6, MaxConsecutiveRepeatedChars: 2);
 
-        // 3 consecutive identical chars -> failure
+        // 3 consecutive identical chars -> failure without leaking character
         var failRes = policy.Validate("Abcdeeef!1");
         Assert.True(failRes.IsFailure);
-        Assert.Contains("more than 2 consecutive repeated characters ('e')", failRes.Error.Description);
+        Assert.Contains("more than 2 consecutive repeated characters.", failRes.Error.Description);
+        Assert.DoesNotContain("'e'", failRes.Error.Description, StringComparison.Ordinal);
 
         // 2 consecutive 'e's then reset with 'f', then 2 'g's -> success
         var passRes = policy.Validate("Abcdeefgg!1");
         Assert.True(passRes.IsSuccess);
 
-        // First character null character test (i == 0 check)
+        // First character check (i == 0 check)
         var policyNoSpecialReq = new PasswordPolicy(MinimumLength: 2, RequireDigit: false, RequireUppercase: false, RequireLowercase: false, RequireNonAlphanumeric: false, MaxConsecutiveRepeatedChars: 1);
         var twoCharsDifferent = policyNoSpecialReq.Validate("ab");
         Assert.True(twoCharsDifferent.IsSuccess);
         var twoCharsSame = policyNoSpecialReq.Validate("aa");
         Assert.True(twoCharsSame.IsFailure);
-        Assert.Contains("more than 1 consecutive repeated characters ('a')", twoCharsSame.Error.Description);
+        Assert.Contains("more than 1 consecutive repeated characters.", twoCharsSame.Error.Description);
+        Assert.DoesNotContain("'a'", twoCharsSame.Error.Description, StringComparison.Ordinal);
 
-        // Starting with \0 must not increment consecutive count at i=0
-        var nullPrefixPass = policyNoSpecialReq.Validate("\0ab");
-        Assert.True(nullPrefixPass.IsSuccess);
+        // Null character '\0' in candidate password must fail closed (ANTI-17)
+        var nullCharFail = policyNoSpecialReq.Validate("\0ab");
+        Assert.True(nullCharFail.IsFailure);
+        Assert.Contains("null characters", nullCharFail.Error.Description, StringComparison.OrdinalIgnoreCase);
+
+        // Invalid policy configuration bounds must fail closed
+        Assert.True(new PasswordPolicy(MinimumLength: 0).Validate("ValidPass!123").IsFailure);
+        Assert.True(new PasswordPolicy(MinimumLength: 20, MaximumLength: 10).Validate("ValidPass!12345678901").IsFailure);
+        Assert.True(new PasswordPolicy(MaxConsecutiveRepeatedChars: -1).Validate("ValidPass!123").IsFailure);
 
         // MaxConsecutiveRepeatedChars = 0 disables consecutive check
         var disabledPolicy = new PasswordPolicy(MinimumLength: 6, MaxConsecutiveRepeatedChars: 0);
         var disabledRes = disabledPolicy.Validate("Abcdeeeeee!1");
         Assert.True(disabledRes.IsSuccess);
     }
-
-    // ==========================================
-    // KeyRotationPolicy Tests
-    // ==========================================
 
     [Fact]
     public void Validate_KeyMetadataUnderVariousAgesAndStatuses_ValidatesExpectedResult()
@@ -192,10 +193,6 @@ public sealed class PolicyTests
         var retiredKey = oldKey with { Status = KeyStatus.Retired };
         Assert.True(policy.Validate(retiredKey).IsSuccess);
     }
-
-    // ==========================================
-    // ApiKeyPolicy Tests
-    // ==========================================
 
     [Fact]
     public void Validate_ApiKeyUnderVariousLifetimesAndConfigs_ValidatesExpectedResult()
@@ -250,10 +247,6 @@ public sealed class PolicyTests
         Assert.True(policyNoMaxLife.Validate(longKey).IsSuccess);
     }
 
-    // ==========================================
-    // TokenPolicy Tests
-    // ==========================================
-
     [Fact]
     public void Validate_OpaqueTokenUnderVariousLengths_ValidatesExpectedResult()
     {
@@ -273,12 +266,12 @@ public sealed class PolicyTests
         var shortToken = new OpaqueToken("short-token-12345"); // 17 chars
         var shortRes = policy.Validate(shortToken);
         Assert.True(shortRes.IsFailure);
-        Assert.Contains("less than required minimum length (32)", shortRes.Error.Description);
+        Assert.Contains("less than required minimum length (32 bytes)", shortRes.Error.Description);
 
-        // Exact boundary: Length == 32 (must pass!)
-        // If mutated to target.Length <= MinimumByteLength, it fails
-        var exactToken = new OpaqueToken("12345678901234567890123456789012"); // exactly 32 chars
-        Assert.Equal(32, exactToken.Length);
+        // Exact boundary: 32 bytes entropy (64 hex chars = 32 bytes) (must pass!)
+        // If mutated to estimatedBytes <= MinimumByteLength, it fails
+        var exactToken = new OpaqueToken(new string('a', 64)); // exactly 32 bytes entropy
+        Assert.Equal(64, exactToken.Length);
         Assert.True(policy.Validate(exactToken).IsSuccess);
 
         // Valid length token (> 32 chars)

@@ -1,7 +1,7 @@
 # Getting Started — EricksonLopez.Security
 
-> **Version**: v1.0.0  
-> **Target Frameworks**: .NET 8.0 | .NET 9.0 | .NET 10.0  
+> **Version**: v2.0.0  
+> **Target Frameworks**: .NET 10.0 LTS (`net10.0`) | `netstandard2.0` (`EricksonLopez.Security.Analyzers`)  
 > **Audience**: Software Architects, Security Engineers, and Backend Developers building high-performance, compliant .NET services.
 
 ---
@@ -25,7 +25,7 @@
 
 ## 2. Package Ecosystem Matrix
 
-The ecosystem comprises 21 specialized NuGet packages. Choose the packages suited to your deployment scenario:
+The ecosystem comprises 23 specialized NuGet packages. Choose the packages suited to your deployment scenario:
 
 ```
                                   ┌──────────────────────────────┐
@@ -45,7 +45,7 @@ The ecosystem comprises 21 specialized NuGet packages. Choose the packages suite
 |---|---|
 | **Core Encryption & Passwords** | `EricksonLopez.Security`, `EricksonLopez.Security.Abstractions` |
 | **ASP.NET Core Web APIs** | `EricksonLopez.Security.AspNetCore`, `EricksonLopez.Security.Network` |
-| **Zero Trust Authorization** | `EricksonLopez.Security.ZeroTrust` |
+| **Zero Trust Authorization & Mediator** | `EricksonLopez.Security.ZeroTrust`, `EricksonLopez.Security.ZeroTrust.PostgreSql`, `EricksonLopez.Security.Mediator` |
 | **Multi-Factor & Passwordless** | `EricksonLopez.Security.Mfa`, `EricksonLopez.Security.WebAuthn.Fido2` |
 | **Enterprise Federation** | `EricksonLopez.Security.Saml2`, `EricksonLopez.Security.Cryptography.XmlDSig` |
 | **Cloud Key & Secret Storage** | `EricksonLopez.Security.Azure`, `Aws`, `HashiCorpVault`, `GoogleCloud` |
@@ -132,14 +132,14 @@ var keyManager = app.Services.GetRequiredService<IKeyLifecycleManager>();
 
 // 1. Generate and activate an initial key for SecretProtection
 var createResult = await keyManager.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection);
-var activeKey = createResult.Value;
+using var activeKey = createResult.Value;
 Console.WriteLine($"Active Key ID: {activeKey.Metadata.KeyId}, Version: {activeKey.Metadata.Version}");
 
 // 2. Scheduled or triggered key rotation:
 // - Retires the existing key (allowing it to decrypt past data)
 // - Generates a new active key for future encryptions
 var rotateResult = await keyManager.RotateKeyAsync(KeyPurpose.SecretProtection);
-var newKey = rotateResult.Value;
+using var newKey = rotateResult.Value;
 Console.WriteLine($"Rotated to new Version: {newKey.Metadata.Version}");
 
 // 3. Emergency revocation (e.g. key compromise):
@@ -366,4 +366,4 @@ Before deploying applications using `EricksonLopez.Security` to production, veri
 - **[Cookbook](./cookbook.md)**: 15 practical recipes for production scenarios.
 - **[Architecture Guide](./architecture.md)**: Deep dive into the clean hexagonal architecture and security invariants.
 - **[Public API Reference](./api-reference.md)**: Full API specifications in Microsoft Learn format.
-- **[Interactive Showcase](../samples/EricksonLopez.Security.Sample/README.md)**: Run the 12-level executable specification on your local machine.
+- **[Interactive Showcase](../samples/EricksonLopez.Security.Showcase/README.md)**: Run the 12-level executable specification on your local machine.

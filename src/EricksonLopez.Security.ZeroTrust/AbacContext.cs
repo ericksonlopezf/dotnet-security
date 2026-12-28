@@ -19,7 +19,7 @@ public sealed class AbacContext
     /// <param name="name">The name of the attribute.</param>
     /// <param name="value">The attribute value.</param>
     /// <returns>This context instance for fluent chaining.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="category"/>, <paramref name="name"/>, or <paramref name="value"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="category"/>, <paramref name="name"/>, or <paramref name="value"/> is <see langword="null"/>.</exception>
     public AbacContext Set(string category, string name, object value)
     {
         ArgumentNullException.ThrowIfNull(category);
@@ -68,8 +68,8 @@ public sealed class AbacContext
     /// <param name="category">The category name.</param>
     /// <param name="name">The attribute name.</param>
     /// <returns>The attribute value cast to <typeparamref name="T"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="category"/> or <paramref name="name"/> is <see langword="null"/></exception>
-    /// <exception cref="KeyNotFoundException">The requested attribute was not found in the context</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="category"/> or <paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="KeyNotFoundException">The requested attribute was not found in the context.</exception>
     public T Get<T>(string category, string name)
     {
         if (TryGet<T>(category, name, out var value) && value is not null)
@@ -88,7 +88,7 @@ public sealed class AbacContext
     /// <param name="name">The attribute name.</param>
     /// <param name="value">When the operation completes, contains the value associated with the specified attribute if found; otherwise, the default value.</param>
     /// <returns><see langword="true"/> if the attribute was found and matches type; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="category"/> or <paramref name="name"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="category"/> or <paramref name="name"/> is <see langword="null"/>.</exception>
     public bool TryGet<T>(string category, string name, out T? value)
     {
         ArgumentNullException.ThrowIfNull(category);
@@ -110,5 +110,11 @@ public sealed class AbacContext
     /// <param name="category">The category of the attribute to locate.</param>
     /// <param name="name">The name of the attribute to locate.</param>
     /// <returns><see langword="true"/> if the attribute exists; otherwise, <see langword="false"/>.</returns>
-    public bool Has(string category, string name) => _attributes.ContainsKey((category, name));
+    /// <exception cref="ArgumentNullException"><paramref name="category"/> or <paramref name="name"/> is <see langword="null"/>.</exception>
+    public bool Has(string category, string name)
+    {
+        ArgumentNullException.ThrowIfNull(category);
+        ArgumentNullException.ThrowIfNull(name);
+        return _attributes.ContainsKey((category, name));
+    }
 }

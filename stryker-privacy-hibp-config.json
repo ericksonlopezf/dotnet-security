@@ -20,11 +20,7 @@
     },
     "ignore-methods": [
       "ConfigureAwait",
-      "*Log*",
-      "*ZeroMemory*",
-      "*ArrayPool*",
-      "*Rent*",
-      "*Return*"
+      "*Log*"
     ],
     "ignore-mutations": [],
     "reporters": [

@@ -84,7 +84,7 @@ public sealed class WebAuthnAuthenticationCeremonyTests
         var authDataBuffer = new byte[37];
         var rpIdHash = SHA256.HashData(Encoding.UTF8.GetBytes("localhost"));
         Buffer.BlockCopy(rpIdHash, 0, authDataBuffer, 0, 32);
-        authDataBuffer[32] = (byte)(AuthenticatorDataFlags.UserPresent | AuthenticatorDataFlags.UserVerified | AuthenticatorDataFlags.BackupState);
+        authDataBuffer[32] = (byte)(AuthenticatorDataFlags.UserPresent | AuthenticatorDataFlags.UserVerified | AuthenticatorDataFlags.BackupEligibility | AuthenticatorDataFlags.BackupState);
         BinaryPrimitives.WriteUInt32BigEndian(authDataBuffer.AsSpan(33, 4), 5);
 
         var signedPayload = new byte[authDataBuffer.Length + clientDataHash.Length];

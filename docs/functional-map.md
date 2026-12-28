@@ -1,428 +1,124 @@
-# Functional Map — EricksonLopez.Security
+# Functional Map — EricksonLopez.Security (Archetype II)
 
-> **Phase**: PHASE 2 — FUNCTIONAL MAP  
-> Describes how all components discovered in Phase 1 interact with each other.
-
----
-
-## 1. Entry Point: DI Configuration
-
-```
-Application Host
-    └─> AddEricksonLopezSecurity()
-           ├─> AddSecurityCore()         [CSPRNG, ConstantTimeComparer, AES-GCM, BinarySerializer]
-           ├─> AddKeyManagement()        [InMemoryKeyStore, KeyRing, IKeyLifecycleManager, IKeyRevocationNotifier]
-           ├─> AddPasswordSecurity()     [Pbkdf2, Argon2id, LegacyPbkdf2, CompositePasswordHasher, ISimplePasswordHasher]
-           ├─> AddTokenSecurity()        [OpaqueTokenGenerator, HmacSha256TokenHasher, ApiKeyGenerator, ApiKeyValidator, InMemoryApiKeyStore]
-           └─> AddSecretProtection()     [AesGcmSecretProtector, EnvironmentSecretStore, CompositeSecretResolver]
-```
+> **Architectural Archetype**: **Archetype II — Mediation, Cross-Cutting State, Security, Resilience & Data**  
+> **Scope**: All **23 `src/` packages** (`net10.0` runtime + `netstandard2.0` Roslyn Analyzers)  
+> **Source of Truth**: [api-inventory.md](./api-inventory.md)
 
 ---
 
-## 2. Key Management Flow
+## 1. Archetype II Six-Stage End-to-End Pipeline
 
-```
-IKeyLifecycleManager.GenerateAndActivateKeyAsync(KeyPurpose)
-    ├─> CryptographicRandom.Shared.Fill(keyMaterial[32])
-    ├─> CryptographicKey { Metadata, KeyMaterial: Secret<byte[]> }
-    ├─> IKeyStore.SaveAsync(CryptographicKey)
-    └─> KeyRing.InvalidateActiveKey(purpose) / InvalidateCache()
-
-IKeyLifecycleManager.RotateKeyAsync(KeyPurpose)
-    ├─> Retire active key (KeyStatus.Retired)
-    ├─> Generate new key material
-    └─> Emit KeyRotatedEvent
-
-IKeyLifecycleManager.RevokeKeyAsync(KeyIdentifier, KeyVersion, reason)
-    ├─> Update KeyStatus to Revoked in IKeyStore
-    ├─> IKeyRevocationNotifier.NotifyRevokedAsync(keyId, version, purpose)
-    │       └─> InProcessKeyRevocationNotifier / Distributed Broadcaster
-    │               ├─> KeyRing.InvalidateKey(keyId, version) [ZeroMemory & cache eviction]
-    │               └─> KeyRing.InvalidateActiveKey(purpose) [ZeroMemory & cache eviction]
-    ├─> Emit KeyRevokedEvent
-    └─> Metric: security.key.revocations counter
-```
-
----
-
-## 3. Encryption Flow (AEAD)
-
-```
-ISecretProtector.ProtectAsync(plaintext, KeyPurpose, AAD)
-    ├─> IEncryptionKeyProvider.GetActiveKeyAsync(purpose)
-    ├─> IAuthenticatedEncryptionEngine.Encrypt(plaintext, key, aad)
-    │       ├─> CryptographicRandom.Fill(nonce[12])
-    │       ├─> AES-256-GCM / ChaCha20-Poly1305 / HkdfAesGcm
-    │       └─> EncryptedData { Ciphertext, Nonce, Tag }
-    ├─> SecurityEnvelope { KeyId, Version, Algorithm, Ciphertext, Nonce, Tag, AAD }
-    └─> BinarySecurityEnvelopeSerializer.Serialize(envelope) → byte[]
-
-ISecretProtector.UnprotectAsync(protectedData, expectedAAD)
-    ├─> BinarySecurityEnvelopeSerializer.Deserialize(bytes)
-    ├─> IKeyStore.GetByIdAsync(keyId, version)
-    ├─> Guard: KeyStatus == Revoked → SecurityError.KeyRevoked
-    ├─> IAuthenticatedEncryptionEngine.Decrypt(...) [authentication tag verification]
-    └─> plaintext
-```
-
----
-
-## 4. Password Flow
-
-```
-IPasswordHasher.HashPassword(ReadOnlySpan<char> password)
-    └─> CompositePasswordHasher (primary: Pbkdf2 or Argon2id)
-            ├─> Argon2idPasswordHasher.HashPassword(password)
-            │       ├─> CryptographicRandom.Fill(salt[16])
-            │       └─> MCF: "$argon2id$v=19$m=65536,t=3,p=4$..."
-            └─> Pbkdf2PasswordHasher.HashPassword(password)
-                    ├─> CryptographicRandom.Fill(salt[16])
-                    └─> MCF: "$pbkdf2-sha512$i=210000$..."
-
-IPasswordHasher.VerifyPassword(password, storedHash)
-    └─> CompositePasswordHasher
-            ├─> Inspect MCF prefix → route to matching hasher:
-            │       ├─> "$argon2id$"                  → Argon2idPasswordHasher
-            │       ├─> "$pbkdf2-sha512$"             → Pbkdf2PasswordHasher
-            │       └─> "$legacy-pbkdf2$" / "$pbkdf2$" → LegacyPbkdf2PasswordHasher
-            ├─> VerifyPassword constant-time
-            └─> Failed | Success | SuccessRehashNeeded
-```
-
----
-
-## 5. Token and API Key Flow
-
-```
-ITokenGenerator.GenerateToken(byteLength)
-    ├─> CryptographicRandom.GetBytes(byteLength)
-    └─> OpaqueToken { Value, ToString()="[REDACTED]" }
-
-IApiKeyGenerator.GenerateApiKey(ApiKeyPolicy)
-    ├─> CryptographicRandom.GetHexString(byteLength) → rawKey
-    ├─> ITokenHasher.HashToken(rawKey)               → hashedKey
-    └─> (rawKey, hashedKey) pair
-
-IApiKeyValidator.ValidateApiKeyAsync(plaintextApiKey)
-    ├─> IApiKeyStore.FindByPrefixAsync(displayPrefix)
-    ├─> ITokenHasher.HashToken(plaintextApiKey)
-    ├─> ConstantTimeComparer.FixedTimeEquals(computed, stored)
-    ├─> Guard: ApiKey.IsActive() == false → SecurityError.TokenInvalid
-    └─> Result<ApiKey>
-```
-
----
-
-## 6. Secret Resolution Flow
-
-```
-ISecretResolver.ResolveAsync(secretReference)
-    └─> CompositeSecretResolver
-            ├─> "raw:VALUE"         → Redacted<string>(VALUE)
-            ├─> "env:VAR_NAME"      → EnvironmentSecretStore.GetSecretAsync(VAR_NAME)
-            └─> "store:SECRET_NAME" → ISecretStore.GetSecretAsync(SECRET_NAME)
-                                          [Azure KV / AWS SM / HashiCorp Vault / Google Cloud SM / EnvironmentSecretStore]
-```
-
----
-
-## 7. Zero Trust ABAC Flow
-
-```
-AbacPolicyEngine.Evaluate(AbacContext, AbacPolicy[])
-    ├─> For each AbacPolicy → For each AbacRule:
-    │       ├─> Evaluate SubjectConditions
-    │       ├─> Evaluate ResourceConditions
-    │       ├─> Evaluate ActionConditions
-    │       └─> Effect: Permit | Deny
-    ├─> CombiningAlgorithm:
-    │       ├─> DenyOverrides: ANY Deny → Deny
-    │       ├─> PermitOverrides: ANY Permit → Permit
-    │       └─> FirstApplicable: First matching rule wins
-    └─> AbacDecision { Status, IsPermitted, Reason }
-```
-
----
-
-## 8. Observability Flow
-
-```
-SecurityActivitySource.Instance.StartActivity(EncryptOperation)
-    ├─> Tag: security.algorithm, security.key.version, security.result
-    └─> Exported via: ActivityListener (BCL) | OTel SDK
-
-SecurityMeter.EncryptTotal.Add(1, tags)
-SecurityMeter.Argon2HashingDurationMs.Record(ms)
-    └─> Exported via: MeterListener (BCL) | OTel SDK
-```
-
----
-
-## 9. Error States
-
-```
-All operations return: Result<T> (from EricksonLopez.Result)
-
-SecurityError.KeyNotFound                → Key not found in IKeyStore
-SecurityError.KeyRevoked                 → Key revoked (KeyStatus.Revoked)
-SecurityError.KeyExpired                 → Key expired (ExpiresAtUtc < UtcNow)
-SecurityError.KeyPurposeMismatch         → Attempted operation purpose mismatch
-SecurityError.EncryptionFailed           → Error in AEAD encryption
-SecurityError.DecryptionFailed           → Error in AEAD decryption
-SecurityError.AuthenticationTagMismatch  → Authentication tag verification failed (tampered payload/AAD)
-SecurityError.InvalidCiphertext          → Invalid or malformed ciphertext
-SecurityError.InvalidNonce               → Nonce size mismatch (expected 12 bytes for standard AEAD)
-SecurityError.BufferTooSmall             → Destination buffer capacity insufficient for cryptographic output
-SecurityError.InvalidKey                 → Invalid cryptographic key material
-SecurityError.SecretNotFound             → Env var / store secret not found
-SecurityError.SecurityPolicyViolation    → Password/token policy violation
-SecurityError.TokenExpired               → Token TTL exceeded
-```
-
----
-
-## 10. Mermaid Diagram — Layer Dependency Graph
+Every enterprise request and security control across `EricksonLopez.Security` follows the deterministic Archetype II six-stage lifecycle:
 
 ```mermaid
-graph TD
-    App[Application] --> DI[AddEricksonLopezSecurity]
-    DI --> KM[AddKeyManagement]
-    DI --> PW[AddPasswordSecurity]
-    DI --> TK[AddTokenSecurity]
-    DI --> SP[AddSecretProtection]
-
-    KM --> KStore["IKeyStore (InMemory/Azure/AWS/Vault)"]
-    KM --> KRing[KeyRing]
-    KM --> KLife[IKeyLifecycleManager]
-
-    KLife -->|GenerateAndActivate| KStore
-    KLife -->|Rotate/Revoke| KStore
-
-    SP -->|ProtectAsync| Encrypt[IAuthenticatedEncryptionEngine]
-    SP -->|UnprotectAsync| Decrypt[IAuthenticatedEncryptionEngine]
-    Encrypt --> KRing
-    Decrypt --> KStore
-
-    PW --> Composite[CompositePasswordHasher]
-    Composite --> Argon2[Argon2idPasswordHasher]
-    Composite --> Pbkdf2[Pbkdf2PasswordHasher]
-    Composite --> LegacyPbkdf2[LegacyPbkdf2PasswordHasher]
-
-    TK --> TGen[OpaqueTokenGenerator]
-    TK --> THash[HmacSha256TokenHasher]
-    TK --> AKGen[ApiKeyGenerator]
-    TK --> AKVal[ApiKeyValidator]
-    AKVal --> THash
-    AKVal --> AKStore[InMemoryApiKeyStore]
-
-    Diag[SecurityActivitySource] -->|Activity spans| OTel[OpenTelemetry SDK]
-    Meter[SecurityMeter] -->|Metrics| OTel
-    OTelExt[SecurityOpenTelemetryExtensions] -->|AddEricksonLopezSecurityInstrumentation| OTel
+flowchart LR
+    S1["Stage 1: Entry & Context Resolution (ASP.NET Core / Mediator / CLI)"] --> S2["Stage 2: Pipeline Interception & ABAC / Zero-Trust Guard"]
+    S2 --> S3["Stage 3: Resource Acquisition & Lease / Replay Guard (KeyRing / DPoP jti / Maker-Checker)"]
+    S3 --> S4["Stage 4: Core Cryptographic Execution & High-Throughput Storage (AEAD / KMS / HSM / PostgreSQL)"]
+    S4 --> S5["Stage 5: Structured Telemetry, Redacted Audit & Result&lt;T&gt; Wrapping"]
+    S5 --> S6["Stage 6: Deterministic Release, ZeroMemory Scrubbing & Cache Eviction"]
 ```
 
 ---
 
-## 11. ASP.NET Core Integration Flow
+## 2. The 5 Formal Invariant Axes
 
-```
-AddSecurityAspNetCore(configureHeaders, configureApiKeyAuth)
-    ├── Registers: SecurityHeadersOptions (IOptions)
-    ├── Registers: ApiKeyAuthenticationOptions (IOptions)
-    ├── Registers: IRequestSecurityContext → RequestSecurityContext (scoped)
-    └── Registers: IHttpContextAccessor (singleton)
+### Axis (a): Caller Preconditions
 
-Middleware Pipeline:
-app.UseSecurityHeaders()
-    └── SecurityHeadersMiddleware → Sets CSP, HSTS, X-Frame-Options, Permissions-Policy, Referrer-Policy
+| Subsystem | Mandatory Caller Preconditions | Reject Behavior on Violation |
+|---|---|---|
+| **AEAD Encryption (`ISecretProtector`, `AesGcmEncryptionEngine`, `ChaCha20Poly1305EncryptionEngine`, `HkdfAesGcmEncryptionEngine`)** | 256-bit key material (`32` bytes), unique 96-bit `Nonce` (`12` bytes), explicit `KeyPurpose`, non-empty `AuthenticatedContext` when strict AAD is enabled | `Result.Failure(SecurityError.InvalidKey / InvalidNonce)` or `Result<byte[]>.Failure(...)` |
+| **Versioned Secrets (`VersionedAesGcmSecretProtector`)** | Registered master keys indexed `1..65535`, monotonic `MinimumDecryptionKeyVersion`, matching `purpose` and `AuthenticatedContext` | `Result.Failure(SecurityError.KeyVersionMismatch)` on rollback attempts |
+| **Passwords (`Pbkdf2PasswordHasher`, `Argon2idPasswordHasher`, `BoundedPasswordHasher`)** | Minimum bounded iteration/memory parameters (`>= 210,000` PBKDF2-SHA512 or RFC 9106 Argon2id), non-null UTF-8 password buffer | Throws `ArgumentOutOfRangeException` on invalid construction; returns `PasswordVerificationResult.Failed` at verification time |
+| **Zero-Trust Authorization (`AbacPolicyEngine`, `ZeroTrustAuthorizationBehavior<TRequest,TResponse>`, `ZeroTrustAuthorizationHandler`)** | Explicit non-conflicting attributes (never `[AllowAnonymousRequest]` combined with `[RequirePermission]`/`[RequirePlane]`), non-empty `SecurityPlane != None`, authenticated principal when non-anonymous | Fail-closed `Error.Forbidden("Authorization.ConflictingPolicy")` or `Error.Unauthorized` |
+| **Network SSRF (`SafeSocketsHttpHandler`, `SafeDnsResolver`, `TenantIpAccessEvaluator`)** | HTTPS URI scheme by default, non-loopback/non-RFC1918/non-link-local resolved DNS address (`169.254.169.254` blocked) | `HttpRequestException` / `IpAccessDecision.DeniedByMatchingRule` |
+| **Maker-Checker & Service Credentials (`MakerCheckerGrantValidator`, `ServiceCredentialEvaluator`)** | `ApproverId != ActorId` (`MakerId != CheckerId`), matched `CompanyId`, `TargetResourceId`, SHA-256 payload digest, active CIDR match | `Result<VerifiedApprovalGrant>.Failure(...)` |
+| **Compile-Time Guardrails (`EricksonLopez.Security.Analyzers`)** | `Redacted<T>` around logged secrets, `using` scope on `SecretBuffer`/`CryptographicKey`, constant-time comparers, approved password algorithms, externalized key configuration | Compiler Diagnostics `ELS0001`..`ELS0005` (`TreatWarningsAsErrors`) |
 
-app.UseApiKeyAuthentication()
-    └── ApiKeyAuthenticationMiddleware
-            ├── Extract key from HeaderName (default: "X-Api-Key") or QueryParameterName
-            ├── IApiKeyValidator.ValidateApiKeyAsync(plaintextKey)
-            │       ├── IApiKeyStore.GetByIdAsync(ApiKeyId)
-            │       ├── Guard: IsActive() == false → SecurityError.TokenInvalid
-            │       └── ConstantTimeComparer.FixedTimeEquals(candidateHash, storedHash)
-            └── On success: IRequestSecurityContext.ApiKey = resolved ApiKey
+### Axis (b): Atomicity and Consistency Boundary
 
-IRequestSecurityContext properties:
-    .IsAuthenticated    → HttpContext.User.Identity.IsAuthenticated
-    .ActorId            → ClaimTypes.NameIdentifier claim value
-    .HasScope(scope)    → Checks "scope" claim
-    .ApiKey             → ApiKey entity resolved by middleware (null if no API key auth)
-    .Principal          → HttpContext.User (ClaimsPrincipal)
-```
+- **Cryptographic Sealing Boundary**: Encryption (`Protect` / `ProtectAsync`) atomically couples ciphertext, 12-byte CSPRNG nonce, 16-byte GCM/Poly1305 authentication tag, `KeyIdentifier`, `KeyVersion`, and canonical AAD inside `BinarySecurityEnvelopeSerializer`. Partial envelopes fail checksum/header validation (`SecurityError.InvalidCiphertext`).
+- **Key Rotation Boundary**: `IKeyLifecycleManager.RotateKeyAsync(KeyPurpose)` generates the new `Active` key version before retiring the prior version (`KeyStatus.Retired`), preserving uninterrupted decryption of historical ciphertexts while immediately switching all new writes to the new version.
+- **Anti-Replay Single-Use Atomicity**: `IDPoPReplayStore.TryAcquireJtiAsync`, `ITotpReplayStore.TryAddAsync`, `IMakerCheckerReplayStore.TryConsumeGrantAsync`, and `IDistributedDPoPReplayBackend.TryStoreIfNotExistsAsync` enforce single-use consumption before returning valid authorization verdicts.
+- **Revocation Persistence Boundary (`PostgreSqlTokenRevocationStore`)**: Token/principal revocations commit directly via `NpgsqlDataSource` parameterized SQL (`ZeroTrustPostgreSqlOptions`), ensuring immediate cross-node visibility and fail-closed rejection (`Result.Failure`) if PostgreSQL is unreachable.
 
----
+### Axis (c): Failure Model (`Result`/`Error` vs Contract Exceptions)
 
-## 12. Identity Bridge Flow (ASP.NET Core Identity)
+| Failure Class | Mechanism | Representative Contracts |
+|---|---|---|
+| **Expected Security & Domain Failures** | Functional `EricksonLopez.Result` (`Result` / `Result<T>`) with strongly-typed `SecurityError` | `SecurityError.AuthenticationTagMismatch`, `KeyNotFound`, `KeyRevoked`, `KeyExpired`, `KeyVersionMismatch`, `KeyPurposeMismatch`, `InvalidCiphertext`, `InvalidToken`, `TokenExpired`, `TokenRevoked`, `SecretNotFound`, `UnsupportedAlgorithm`, `ClientIpRejected`, `ClientIpNotAllowed` |
+| **Invalid Configuration & Structural Guards** | Synchronous `ArgumentNullException`, `ArgumentOutOfRangeException`, `InvalidOperationException`, `NotSupportedException` (HSM non-importable hardware keys) | `Options` constructors, `Pkcs11SessionRsa.ImportParameters`, `SecretBuffer.FromSpan` empty bounds |
+| **Compile-Time Invariant Violations** | Roslyn `DiagnosticAnalyzer` compile errors (`Release -warnaserror`) | `ELS0001` (Non-Constant-Time), `ELS0002` (Undisposed `SecretBuffer`), `ELS0003` (Hardcoded Secret), `ELS0004` (Weak Password/PRNG), `ELS0005` (Logging Raw Secret) |
 
-```
-AddEricksonLopezIdentityPasswordHasher<TUser>()
-    └── Replaces Identity's IPasswordHasher<TUser> with IdentityPasswordHasherBridge<TUser>
+### Axis (d): Temporal Semantics
 
-IdentityPasswordHasherBridge<TUser>.HashPassword(user, password)
-    └── IPasswordHasher.HashPassword(password.AsSpan())
-            └── CompositePasswordHasher (routes to primary: Argon2id or PBKDF2)
+- **Key Lifecycle Grace Windows**: `KeyRotationPolicy.GracePeriod` permits `KeyStatus.Retired` keys to decrypt archival envelopes while `EmergencyRevokeAsync` sets `KeyStatus.Revoked` and broadcasts `IKeyRevocationNotifier.NotifyRevokedAsync` immediately.
+- **Anti-Rollback Versioning**: `VersionedAesGcmSecretProtector.SetMinimumDecryptionKeyVersion(minVersion)` permanently blocks older envelope key versions after migration cutover.
+- **DPoP & Replay Windows**: `DPoPValidationOptions.MaxProofAge` and `ClockSkew` bound `iat` proof freshness; `ReplayCacheTtl` retains consumed `jti` entries across the validity window; `MakerCheckerGrantValidator` enforces short-lived TTL expiration on dual-control grants.
+- **Permission Cache Coherence**: `GenerationalPermissionCache` uses tiered expiration (`L1Ttl`, `L2Ttl`, `EpochTtl`) plus instantaneous generation epoch invalidation (`InvalidatePrincipalAsync`, `InvalidateTenantAsync`, `InvalidateLocalGeneration`, `CryptographicKey.BumpInvalidationEpoch`).
+- **MFA & Federation Skew**: `TotpOptions.AllowedDriftSteps` bounds RFC 6238 step tolerance; `Saml2Options.AllowedClockSkew` & `IdpInitiatedSsoMaxAssertionAge`, plus `OcspRequestOptions` / `CrlCheckOptions` freshness bounds prevent stale assertion or CRL acceptance.
 
-IdentityPasswordHasherBridge<TUser>.VerifyHashedPassword(user, hashedPassword, providedPassword)
-    └── IPasswordHasher.VerifyPassword(providedPassword.AsSpan(), hashedPassword)
-            └── Returns: Microsoft.AspNetCore.Identity.PasswordVerificationResult
-                         (Success, SuccessRehashNeeded, Failed)
-```
+### Axis (e): Safety and Liveness Guarantees under Concurrency & Partitions
+
+- **Fail-Closed Partition Behavior**: Outages in L2 cache (`DistributedCacheFailClosedTokenDenyList`), backing snapshot stores (`GenerationalPermissionCache`), PostgreSQL revocation stores (`PostgreSqlTokenRevocationStore`), or offline PKI OCSP/CRL responders deterministically fail closed (`PermissionSnapshot.Deny` or `Result.Failure`), never fail open.
+- **Stampede & CPU Starvation Protection**: `BoundedPasswordHasher` limits concurrent Argon2id/PBKDF2 hashes with a bounded `SemaphoreSlim` (`MaxConcurrency`, `AcquisitionTimeout`) to prevent thread-pool starvation; `ConcurrentTokenRefreshHttpHandler` coalesces concurrent 401 refresh storms via single-flight coordination (`MaxConcurrentWaiters`).
+- **Zero-Allocation Hot Paths & Memory Hygiene**: `AesGcmEncryptionEngine` and `ChaCha20Poly1305EncryptionEngine` avoid heap allocations via span overloads and thread-local cleanup (`PurgeCurrentThreadCache`); `SecretBuffer`, `CryptographicKey`, and `ProtectedSecret` scrub sensitive RAM via `CryptographicOperations.ZeroMemory` inside deterministic `Dispose()`.
 
 ---
 
-## 13. HIBP k-Anonymity Flow
+## 3. Exact Per-Transition Contracts
 
-```
-AddHaveIBeenPwned(configureOptions)
-    ├── Registers: IHaveIBeenPwnedClient (HttpClient-backed, singleton)
-    └── Registers: IPasswordPwnedValidator (scoped)
-
-IHaveIBeenPwnedClient.CheckPasswordAsync(password)
-    ├── SHA-1 hash of password
-    ├── Extract first 5 chars as hashPrefix (k-anonymity)
-    ├── GET https://api.pwnedpasswords.com/range/{hashPrefix}
-    ├── Parse response entries
-    └── PwnedPasswordCheckResult { HashPrefix, BreachCount, IsPwned: BreachCount > 0 }
-
-IPasswordPwnedValidator.ValidateNotPwnedAsync(password)
-    └── CheckPasswordAsync() → if BreachCount > HibpOptions.MaxAllowedBreachCount
-            └── Result.Failure(SecurityError.SecurityPolicyViolation("HIBP", ...))
-```
+| Transition | Input Type | Responsible Component | Observable Effect / State Mutation | Output Type |
+|---|---|---|---|---|
+| **Stage 1 -> Stage 2** | `HttpContext` / Mediator `TRequest` | `ApiKeyAuthenticationHandler`, `RequestSecurityContext`, `ZeroTrustAuthorizationBehavior<TRequest,TResponse>` | Parses credentials, verifies `ApiKey` hash, validates DPoP `jkt`/`ath`, extracts `SecurityPlane` & `AAL` | `ClaimsPrincipal` / `IZeroTrustSecurityContext` |
+| **Stage 2 -> Stage 3** | `AbacContext` / `PermissionScopeKey` / `zero-trust token` | `AbacPolicyEngine`, `GenerationalPermissionCache`, `PostgreSqlTokenRevocationStore`, `MakerCheckerGrantValidator` | Evaluates Deny-Overrides ABAC rules, checks revocation DB/deny list, claims single-use grant or DPoP `jti` | `AbacDecision` / `PermissionSnapshot` / `Result<VerifiedApprovalGrant>` |
+| **Stage 3 -> Stage 4** | `KeyPurpose` + `ReadOnlySpan<byte>` + `AuthenticatedContext` | `KeyRing`, `IEncryptionKeyProvider`, `RsaKeyEnvelopeProtector`, `IKmsKeyWrappingProvider`, `Pkcs11SessionManager` | Fetches active key from L1 cache or Cloud KMS/HSM (`Azure`, `Aws`, `GoogleCloud`, `HashiCorpVault`, `Pkcs11`), checks revocation status | `Result<CryptographicKey>` / `Result<byte[]>` |
+| **Stage 4 -> Stage 5** | Plaintext / Signed Payload / Digest | `AesGcmSecretProtector`, `VersionedAesGcmSecretProtector`, `XmlDigitalSignatureService`, `Saml2Service`, `WebAuthnCeremonyService` | Seals AEAD envelope or validates XML/SAML/FIDO2 cryptographic ceremony, wraps secrets in `Redacted<T>`, emits `Activity` + `Meter` | `Result<byte[]>` / `Result<VersionedSecretEnvelope>` / `Result<Saml2AuthenticationResult>` |
+| **Stage 5 -> Stage 6** | Disposable Secret & Key Handles | `SecretBuffer`, `ProtectedSecret`, `CryptographicKey`, `IKeyRevocationNotifier` | Calls `CryptographicOperations.ZeroMemory`, broadcasts cluster invalidation, flushes thread-local cipher caches | Scrubbed RAM + invalidated L1 entries |
 
 ---
 
-## 14. Mermaid Diagram — Full System (Including Extensions)
+## 4. Runtime Sequence & Fail-Closed Lifecycle Diagrams
 
-```mermaid
-graph TD
-    App[Application Host] --> Core[AddEricksonLopezSecurity]
-    App --> AspNet["AddSecurityAspNetCore()"]
-    App --> Hibp["AddHaveIBeenPwned()"]
-    App --> Cloud["AddAzure/Aws/Vault/GoogleCloudSecurity()"]
-
-    Core --> KM["Key Management<br/>IKeyLifecycleManager / IKeyRing"]
-    Core --> PW["Password Security<br/>Argon2id / PBKDF2 / Composite"]
-    Core --> TK["Token Security<br/>ITokenGenerator / IApiKeyGenerator"]
-    Core --> SP["Secret Protection<br/>ISecretProtector / ISecretResolver"]
-    Cloud --> KM
-    Cloud --> SP
-
-    AspNet --> Headers["SecurityHeadersMiddleware"]
-    AspNet --> ApiKeyMW["ApiKeyAuthenticationMiddleware"]
-    AspNet --> Ctx["IRequestSecurityContext"]
-    AspNet --> Bridge["IdentityPasswordHasherBridge<TUser>"]
-
-    ApiKeyMW --> AKVal["IApiKeyValidator"]
-    AKVal --> TK
-
-    Hibp --> HibpClient["IHaveIBeenPwnedClient"]
-    Hibp --> PwnedVal["IPasswordPwnedValidator"]
-    PwnedVal --> HibpClient
-
-    Diag["SecurityActivitySource"] --> OTel["OpenTelemetry SDK"]
-    Meter["SecurityMeter"] --> OTel
-    OTelExt["SecurityOpenTelemetryExtensions"] --> OTel
-```
-
----
-
-## 15. Mermaid Diagram — Real-Time Key Revocation & Cache Eviction Sequence
+### 4.1 Zero-Trust Request & Cryptographic Protection Sequence
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Admin as Security Officer / PDP
-    participant KLM as KeyLifecycleManager
-    participant Store as IKeyStore
-    participant Notifier as IKeyRevocationNotifier
-    participant KR as KeyRing Cache
-    participant SP as ISecretProtector
+    actor Client as Caller / HTTP Client
+    participant Med as "ZeroTrustAuthorizationBehavior<TRequest,TResponse>"
+    participant Pg as PostgreSqlTokenRevocationStore
+    participant Cache as GenerationalPermissionCache
+    participant Sec as "AesGcmSecretProtector / KeyRing"
 
-    Admin->>KLM: RevokeKeyAsync(KeyId, Version, Reason)
-    KLM->>Store: UpdateStatusAsync(KeyId, Version, KeyStatus.Revoked)
-    Store-->>KLM: Success
-    KLM->>Notifier: NotifyRevokedAsync(KeyId, Version, Purpose)
-    Notifier->>KR: InvalidateKey(KeyId, Version) & InvalidateActiveKey(Purpose)
-    Note over KR: ZeroMemory scrubbing & cache eviction
-    KLM-->>Admin: Result.Success()
-
-    Note over Admin,SP: Next attempt to decrypt with revoked key fails immediately
-    Admin->>SP: UnprotectAsync(ciphertext)
-    SP->>Store: GetByIdAsync(KeyId, Version)
-    Store-->>SP: Key (Status=Revoked)
-    SP-->>Admin: Result.Failure(SecurityError.KeyRevoked)
+    Client->>Med: "Handle(request, next, cancellationToken)"
+    Med->>Pg: "IsTokenRevokedAsync(jti, cancellationToken)"
+    alt Token Revoked or PostgreSQL Unavailable
+        Pg-->>Med: "Result<bool>.Success(true) or Result.Failure(...)"
+        Med-->>Client: "TResponse Failure (Fail-Closed)"
+    else Active & Valid
+        Med->>Cache: "GetEffectiveSnapshotAsync(scopeKey)"
+        Cache-->>Med: "PermissionSnapshot (L1/L2 Epoch-Checked)"
+        Med->>Sec: "ProtectAsync(plaintext, KeyPurpose.SecretProtection, aad)"
+        Sec-->>Med: "Result<byte[]>.Success(sealedEnvelope)"
+        Med-->>Client: "Result<TResponse>.Success"
+    end
 ```
 
----
+### 4.2 Dual-Control Maker-Checker & Key Lifecycle State Machine
 
-## 16. DNS-Level SSRF Prevention Flow (`ISafeDnsResolver` / `SafeDnsResolver`)
+```mermaid
+stateDiagram-v2
+    [*] --> Active: "GenerateAndActivateKeyAsync()"
+    Active --> Retired: "RotateKeyAsync()"
+    Active --> Revoked: "RevokeKeyAsync(reason)"
+    Retired --> Revoked: "RevokeKeyAsync(reason)"
+    Retired --> Destroyed: "Dispose() + ZeroMemory"
+    Revoked --> Destroyed: "Dispose() + ZeroMemory"
 
+    state DualControlGrant {
+        [*] --> Issued: "IssueGrant(approver != actor)"
+        Issued --> Consumed: "ValidateAsync() + TryConsumeGrantAsync()"
+        Issued --> Rejected: "Replay / Expired / Payload Mismatch"
+    }
 ```
-ISafeDnsResolver.ResolveAndValidateAsync(host, ct)
-    ├─> Parse host:
-    │       ├─> Raw IP literal → validate directly against blocked ranges
-    │       └─> Hostname → Dns.GetHostAddressesAsync(host) [or injected dnsLookup delegate]
-    ├─> For each resolved IPAddress:
-    │       ├─> Check: hostname in cloud metadata blocklist
-    │       │       (169.254.169.254, metadata.google.internal, metadata.azure.com, ...)
-    │       ├─> Check: ambiguous octal format (e.g. 010.0.0.1 → blocked)
-    │       ├─> Check: IpAddressRange.Contains(ip)
-    │       │       ├─> Loopback (127.0.0.0/8, ::1)
-    │       │       ├─> Link-local (169.254.0.0/16)
-    │       │       ├─> RFC 1918 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16)
-    │       │       └─> Custom ranges in SsrfProtectionOptions.BlockedRanges
-    │       └─> Any blocked → Result.Failure(SecurityError.SecurityPolicyViolation)
-    └─> All safe → Result.Success(IPAddress[])
-
-SafeDnsResolver injection:
-    SafeDnsResolver(
-        options: SsrfProtectionOptions?,  // blocked/allowed ranges
-        dnsLookup: Func<string, CancellationToken, Task<IPAddress[]>>?  // injectable for testing
-    )
-```
-
-**Integration with `SafeSocketsHttpHandler`**:
-```
-SafeSocketsHttpHandler(options, dnsResolver)
-    ├─> On ConnectCallback → validate IPAddress at TCP connect time
-    └─> Optionally call ISafeDnsResolver for pre-validation at hostname stage
-```
-
----
-
-## 17. Cryptographic Context Binding (`AuthenticatedContext`)
-
-```
-AuthenticatedContext — Strongly-typed AAD for AEAD
-    ├─> AuthenticatedContext.Empty                   → no AAD (backward compat)
-    ├─> AuthenticatedContext.ForTenant(tenantId)     → UTF-8("tenant:<tenantId>")
-    └─> AuthenticatedContext.FromBytes(span)         → raw byte binding
-
-Integration with ISecretProtector:
-    protector.ProtectAsync(plaintext, purpose, expectedAssociatedData: ctx)
-        └─> AES-256-GCM(plaintext, key, nonce, aad=ctx.Span)
-                └─> SecurityEnvelope { AssociatedData = ctx.Span }
-
-    protector.UnprotectAsync(envelope, expectedAssociatedData: wrongCtx)
-        └─> AES-256-GCM.Decrypt(tag mismatch if ctx differs)
-                └─> SecurityError.AuthenticationTagMismatch
-```
-
----
-
-## 18. Cache TTL & `KeyRingOptions` Lifecycle Note
-
-```
-KeyRing(store, options: KeyRingOptions, notifier)
-    ├─> options.CacheTtl = TimeSpan.FromSeconds(30) [default]
-    │       ├─> Key material cached for 30s after first IKeyStore.GetByIdAsync()
-    │       ├─> Reduce to 0 for air-gapped / HSM-only environments (no caching)
-    │       └─> Increase to 300s for high-throughput services (fewer store reads)
-    └─> On KeyRevocationNotifier signal:
-            └─> InvalidateKey(id, version) — ZeroMemory + remove from cache
-                regardless of CacheTtl
-```
-
-> **Synchronization stamp v1.1.1**: Added §16 SafeDnsResolver flow, §17 AuthenticatedContext binding, §18 KeyRingOptions lifecycle. Functional map now covers all v1.1.1 API inventory entries.

@@ -8,40 +8,47 @@ namespace EricksonLopez.Security.Aws;
 public sealed class AwsSecurityOptions
 {
     /// <summary>
-    /// Gets or sets the AWS region (e.g. "us-east-1").
+    /// Gets or sets the AWS region system name.
     /// </summary>
+    /// <value>An AWS region identifier such as <c>"us-east-1"</c>. The default value is <c>"us-east-1"</c>.</value>
     public string Region { get; set; } = "us-east-1";
 
     /// <summary>
-    /// Gets or sets the default AWS KMS Master Key ID or ARN.
+    /// Gets or sets the default AWS KMS customer managed key ID or ARN used for envelope encryption.
     /// </summary>
+    /// <value>The KMS key identifier or ARN, or <see langword="null"/> if not configured. The default value is <see langword="null"/>.</value>
     public string? KmsKeyId { get; set; }
 
     /// <summary>
-    /// Gets or sets an optional secret prefix for namespace isolation (e.g. "prod/").
+    /// Gets or sets an optional secret name prefix for namespace isolation in AWS Secrets Manager.
     /// </summary>
+    /// <value>A prefix prepended to normalized secret names (such as <c>"prod/"</c>). The default value is <see cref="string.Empty"/>.</value>
     public string SecretPrefix { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets a value indicating whether to allow running the in-memory development stub.
-    /// Default is <see langword="false"/> to prevent accidental stub usage in production.
+    /// Gets or sets optional explicit AWS credentials for SDK client construction.
     /// </summary>
-    public bool EnableDevelopmentInMemoryStub { get; set; }
-
-    /// <summary>
-    /// Gets or sets optional custom AWS credentials. If not specified, standard AWS credential resolution is used.
-    /// </summary>
+    /// <value>
+    /// Custom AWS credentials, or <see langword="null"/> to use the default AWS SDK credential resolution chain.
+    /// The default value is <see langword="null"/>.
+    /// </value>
     public Amazon.Runtime.AWSCredentials? Credentials { get; set; }
 
     /// <summary>
     /// Gets or sets an explicit pre-configured <see cref="Amazon.SecretsManager.IAmazonSecretsManager"/> instance.
-    /// When set, this instance takes precedence over creating a new client.
     /// </summary>
+    /// <value>
+    /// A caller-managed Secrets Manager client that takes precedence over creating a new client, or <see langword="null"/>.
+    /// The default value is <see langword="null"/>.
+    /// </value>
     public Amazon.SecretsManager.IAmazonSecretsManager? SecretsManagerClient { get; set; }
 
     /// <summary>
     /// Gets or sets an explicit pre-configured <see cref="Amazon.KeyManagementService.IAmazonKeyManagementService"/> instance.
-    /// When set, this instance takes precedence over creating a new client.
     /// </summary>
+    /// <value>
+    /// A caller-managed KMS client that takes precedence over creating a new client, or <see langword="null"/>.
+    /// The default value is <see langword="null"/>.
+    /// </value>
     public Amazon.KeyManagementService.IAmazonKeyManagementService? KmsClient { get; set; }
 }

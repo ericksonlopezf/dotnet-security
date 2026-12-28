@@ -1,96 +1,54 @@
-# Level 02: Password Security & Multi-Version Key Lifecycle
+# Level 02: Complete Configuration, Envelopes, Policies & Native AOT
 
-## 1. Password Hashing with Auto-Rehash Detection
-
-`EricksonLopez.Security` provides `IPasswordHasher` and `CompositePasswordHasher` for automated password hash verification and algorithm upgrades:
-
-```csharp
-using EricksonLopez.Security.Abstractions.Passwords;
-using Microsoft.Extensions.DependencyInjection;
-
-var hasher = serviceProvider.GetRequiredService<IPasswordHasher>();
-
-// Hash password
-string hash = hasher.HashPassword("SecurePassword2026!");
-
-// Verify password
-PasswordVerificationResult verification = hasher.VerifyPassword("SecurePassword2026!", hash);
-
-if (verification == PasswordVerificationResult.Success)
-{
-    Console.WriteLine("Authentication successful.");
-}
-else if (verification == PasswordVerificationResult.SuccessRehashNeeded)
-{
-    // Re-hash with latest parameters/algorithm and update database
-    string upgradedHash = hasher.HashPassword("SecurePassword2026!");
-    UpdateUserHash(upgradedHash);
-}
-```
+> **Showcase Level**: Level 2  
+> **Source Code**: [`samples/EricksonLopez.Security.Showcase/Levels/Level2_FullConfiguration.cs`](../../samples/EricksonLopez.Security.Showcase/Levels/Level2_FullConfiguration.cs)  
+> **Packages**: `EricksonLopez.Security`, `EricksonLopez.Security.Abstractions`, `EricksonLopez.Security.Cryptography`, `EricksonLopez.Security.AspNetCore`
 
 ---
 
-## 2. Multi-Version Key Lifecycle Management
+## 1. Policies, Value Objects & Enumerations
 
-Keys advance through strict lifecycle states:
-1. **Active**: Used for both encryption and decryption.
-2. **Retired**: Used only for decryption of existing data; never used for new encryptions.
-3. **Revoked / Compromised**: Blocked from further use.
-4. **Destroyed**: Cryptographically purged from storage.
-
-```csharp
-var lifecycle = serviceProvider.GetRequiredService<IKeyLifecycleManager>();
-
-// 1. Generate new active encryption key
-var keyResult = await lifecycle.GenerateAndActivateKeyAsync(KeyPurpose.Encryption);
-var activeKey = keyResult.Value;
-
-// 2. Rotate keys (retires existing active key and generates a new active version)
-var rotateResult = await lifecycle.RotateKeyAsync(activeKey.Metadata.KeyId);
-
-// 3. Historical decryption works transparently
-var keyRing = serviceProvider.GetRequiredService<IKeyRing>();
-var historicalKey = await keyRing.GetKeyAsync(activeKey.Metadata.KeyId, activeKey.Metadata.Version);
-```
+`Level 2` validates enterprise configuration models (`PasswordPolicy`, `KeyRotationPolicy`, `ApiKeyPolicy`, `TokenPolicy`), domain value objects (`KeyIdentifier`, `Nonce`, `Salt`, `SecurityStamp`, `PasswordHash`, `Fingerprint`), wire-format codecs (`SecurityPlane`, `AuthenticationAssuranceLevel`), and `ApiKey` CIDR enforcement (`AllowedCidrs`).
 
 ---
 
-## 3. Direct AEAD Ciphers & HKDF Ephemeral Subkey Derivation
-
-The library offers hardware-accelerated and software-fallback AEAD cipher engines:
+## 2. Direct AEAD Engines, Blind Indexing & Versioned Secrets
 
 ```csharp
+using System;
+using System.Security.Cryptography;
 using EricksonLopez.Security.Abstractions.Cryptography;
+using EricksonLopez.Security.Abstractions.Secrets;
 using EricksonLopez.Security.Cryptography;
+using EricksonLopez.Security.Cryptography.Encryption;
+using EricksonLopez.Security.Secrets;
 
-// 1. Hardware AES-256-GCM
-var aesEngine = AesGcmEncryptionEngine.Shared;
+byte[] material = RandomNumberGenerator.GetBytes(32);
+byte[] plaintext = "Payload requiring AEAD authenticated encryption."u8.ToArray();
+byte[] aad = "TenantId=org_acme_corp_01"u8.ToArray();
 
-// 2. ChaCha20-Poly1305 (RFC 8439)
-var chachaEngine = ChaCha20Poly1305EncryptionEngine.Shared;
+var aesEnc = AesGcmEncryptionEngine.Shared.Encrypt(plaintext, material, aad).Value;
+AesGcmEncryptionEngine.PurgeCurrentThreadCache();
 
-// 3. HKDF-AES-256-GCM (Ephemeral Subkey Derivation per message)
-var hkdfEngine = HkdfAesGcmEncryptionEngine.Shared;
-// Derives unique subkey using HKDF-SHA256 with domain context:
-var encResult = hkdfEngine.Encrypt(plaintextBytes, masterKeySecret, associatedData);
+var chachaEnc = ChaCha20Poly1305EncryptionEngine.Shared.Encrypt(plaintext, material, aad).Value;
+ChaCha20Poly1305EncryptionEngine.PurgeCurrentThreadCache();
+
+// VersionedAesGcmSecretProtector with anti-rollback enforcement
+var vOpts = new VersionedSecretProtectorOptions();
+vOpts.AddMasterKeyFromBytes(1, RandomNumberGenerator.GetBytes(32));
+using var vProtector = new VersionedAesGcmSecretProtector(vOpts);
+
+var aadCtx = AuthenticatedContext.ForPurpose("showcase", "pii", ("tenant", "t-42"));
+var env1 = vProtector.Protect(plaintext, "pii", aadCtx).Value;
+vProtector.RotateMasterKey(2, RandomNumberGenerator.GetBytes(32), purgeRetiredKeys: false);
+vProtector.SetMinimumDecryptionKeyVersion(2);
+bool antiRollbackRejectedV1 = vProtector.Unprotect(env1.Ciphertext, "pii", aadCtx).IsFailure;
 ```
 
 ---
 
-## 4. Cryptographic Domain Error Factories
+## 3. Native AOT Serialization (`SecurityShowcaseJsonContext`) & Memory Hygiene
 
-Pre-fabricated error instances avoid allocation while enforcing strict domain contracts:
-
-```csharp
-using EricksonLopez.Security.Abstractions.Errors;
-
-// Rejects invalid nonce lengths (< 12 bytes)
-// SecurityError.InvalidNonce accepts an optional string details description
-var invalidNonce = SecurityError.InvalidNonce("Nonce must be exactly 12 bytes; received 8 bytes.");
-// code: "Security.InvalidNonce"
-
-// Rejects undersized destination buffers
-var bufferTooSmall = SecurityError.BufferTooSmall("Destination buffer is 32 bytes; 64 bytes required.");
-// code: "Security.BufferTooSmall"
-```
-
+- `SecretBuffer.CreateRandom`, `SecretBuffer.FromUtf8`, `SecretBuffer.GetWritableSpan()`, and `TimingSafeString` guarantee deterministic memory scrubbing (`ELS0002`).
+- `SecurityShowcaseJsonContext` (`[JsonSerializable]`) + `NullByteSanitizingStringJsonConverter` execute reflection-free Native AOT JSON round-trips.
+- `CryptographicRandom.Shared`, `ConstantTimeComparer.Shared`, `ISimplePasswordHasher`, and `ISecretProtector` AAD binding (`AuthenticatedContext.FromBytes` / `ForTenant`) are verified end-to-end.

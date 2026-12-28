@@ -69,7 +69,7 @@ public sealed record AuthenticatorData
     /// <param name="rawBytes">The raw binary bytes of the authenticator data.</param>
     /// <param name="attestedCredentialData">The optional attested credential data.</param>
     /// <param name="extensionData">The optional raw extension data bytes.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="rpIdHash"/> or <paramref name="rawBytes"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="rpIdHash"/> or <paramref name="rawBytes"/> is <see langword="null"/>.</exception>
     public AuthenticatorData(
         byte[] rpIdHash,
         AuthenticatorDataFlags flags,

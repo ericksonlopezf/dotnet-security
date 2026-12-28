@@ -19,7 +19,6 @@
       "break": 95
     },
     "ignore-methods": [
-      "*Record*",
       "*SetTag*",
       "*SetStatus*"
     ],

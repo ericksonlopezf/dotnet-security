@@ -11,8 +11,8 @@ using EricksonLopez.Security.Abstractions.Primitives;
 /// <summary>
 /// Defines policy rules governing automated cryptographic key rotation schedules, grace periods, and algorithms.
 /// </summary>
-/// <param name="RotationInterval">Maximum duration a key remains active before requiring rotation (defaults to 90 days).</param>
-/// <param name="RetirementGracePeriod">Duration a retired key remains available for legacy decryption before archival (defaults to 365 days).</param>
+/// <param name="RotationInterval">Maximum duration a key remains active before requiring rotation (<see cref="Default"/> uses 90 days).</param>
+/// <param name="RetirementGracePeriod">Duration a retired key remains available for legacy decryption before archival (<see cref="Default"/> uses 365 days).</param>
 /// <param name="PreferredAlgorithm">The preferred AEAD algorithm for newly generated keys.</param>
 public sealed record KeyRotationPolicy(
     TimeSpan RotationInterval,

@@ -2,31 +2,39 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
-    <Description>NetArchTest architecture rules and boundary enforcement tests for EricksonLopez.Security.</Description>
+    <TargetFramework>net10.0</TargetFramework>
+    <Description>BCL System.Reflection architecture rules and boundary enforcement tests across all 23 EricksonLopez.Security production assemblies.</Description>
+    <NoWarn>$(NoWarn);CS8002</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\EricksonLopez.Security.Abstractions\EricksonLopez.Security.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Security\EricksonLopez.Security.csproj" />
-    <ProjectReference Include="..\..\src\EricksonLopez.Security.AspNetCore\EricksonLopez.Security.AspNetCore.csproj" />
-    <ProjectReference Include="..\..\src\EricksonLopez.Security.Testing\EricksonLopez.Security.Testing.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Security.Cryptography\EricksonLopez.Security.Cryptography.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Cryptography.Pkcs11\EricksonLopez.Security.Cryptography.Pkcs11.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Cryptography.XmlDSig\EricksonLopez.Security.Cryptography.XmlDSig.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Security.Mfa\EricksonLopez.Security.Mfa.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Security.ZeroTrust\EricksonLopez.Security.ZeroTrust.csproj" />
-    <ProjectReference Include="..\..\src\EricksonLopez.Security.Pki\EricksonLopez.Security.Pki.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.ZeroTrust.PostgreSql\EricksonLopez.Security.ZeroTrust.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Mediator\EricksonLopez.Security.Mediator.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Security.Network\EricksonLopez.Security.Network.csproj" />
-
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Pki\EricksonLopez.Security.Pki.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Privacy.Hibp\EricksonLopez.Security.Privacy.Hibp.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Security.Saml2\EricksonLopez.Security.Saml2.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Security.WebAuthn.Fido2\EricksonLopez.Security.WebAuthn.Fido2.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Security.WebAuthn.Fido2.Mds3\EricksonLopez.Security.WebAuthn.Fido2.Mds3.csproj" />
-    <ProjectReference Include="..\..\src\EricksonLopez.Security.Cryptography.XmlDSig\EricksonLopez.Security.Cryptography.XmlDSig.csproj" />
-    <ProjectReference Include="..\..\src\EricksonLopez.Security.Cryptography.Pkcs11\EricksonLopez.Security.Cryptography.Pkcs11.csproj" />
-    <ProjectReference Include="..\..\src\EricksonLopez.Security.Privacy.Hibp\EricksonLopez.Security.Privacy.Hibp.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.AspNetCore\EricksonLopez.Security.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Azure\EricksonLopez.Security.Azure.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Aws\EricksonLopez.Security.Aws.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.GoogleCloud\EricksonLopez.Security.GoogleCloud.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.HashiCorpVault\EricksonLopez.Security.HashiCorpVault.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Security.OpenTelemetry\EricksonLopez.Security.OpenTelemetry.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Testing\EricksonLopez.Security.Testing.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Security.Analyzers\EricksonLopez.Security.Analyzers.csproj" />
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">
@@ -34,7 +42,6 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="AwesomeAssertions" />
-    <PackageReference Include="NetArchTest.Rules" />
   </ItemGroup>
 
   <ItemGroup>

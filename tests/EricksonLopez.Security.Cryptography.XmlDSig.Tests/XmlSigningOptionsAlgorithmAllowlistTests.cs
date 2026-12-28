@@ -8,13 +8,8 @@ using System.Security.Cryptography.Xml;
 using AwesomeAssertions;
 using Xunit;
 
-/// <summary>
-/// Regression tests for XML-003 and XML-004: XmlSigningOptions must reject
-/// disallowed/weak algorithm URIs to prevent weak algorithm selection attacks.
-/// </summary>
 public sealed class XmlSigningOptionsAlgorithmAllowlistTests
 {
-    // ── XML-003: CanonicalizationMethod Allowlist ──────────────────────────────
 
     [Fact]
     public void CanonicalizationMethod_DefaultC14N_IsValid()
@@ -52,8 +47,6 @@ public sealed class XmlSigningOptionsAlgorithmAllowlistTests
             .WithMessage($"Canonicalization method '{uri}' is not in the list of approved algorithms. Use one of: {string.Join(", ", XmlSigningOptions.AllowedCanonicalizationMethods)}*");
     }
 
-    // ── XML-004: SignatureMethod Allowlist ─────────────────────────────────────
-
     [Fact]
     public void SignatureMethod_DefaultRsaSha256_IsValid()
     {
@@ -65,6 +58,9 @@ public sealed class XmlSigningOptionsAlgorithmAllowlistTests
     [InlineData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha256")] // RSA-SHA256
     [InlineData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha384")] // RSA-SHA384
     [InlineData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha512")] // RSA-SHA512
+    [InlineData("http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256")] // ECDSA-SHA256
+    [InlineData("http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384")] // ECDSA-SHA384
+    [InlineData("http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512")] // ECDSA-SHA512
     public void SignatureMethod_AllowedValues_DoNotThrow(string uri)
     {
         var options = new XmlSigningOptions();
@@ -99,8 +95,6 @@ public sealed class XmlSigningOptionsAlgorithmAllowlistTests
             because: "RSA-SHA1 produces weak signatures that can be forged with chosen-prefix attacks and must be explicitly rejected");
     }
 
-    // ── DigestMethod Allowlist ─────────────────────────────────────────────────
-
     [Fact]
     public void DigestMethod_DefaultSha256_IsValid()
     {
@@ -132,8 +126,6 @@ public sealed class XmlSigningOptionsAlgorithmAllowlistTests
             because: $"'{uri}' is a weak or unknown digest and must be rejected")
             .WithMessage($"Digest method '{uri}' is not in the list of approved algorithms. Use one of: {string.Join(", ", XmlSigningOptions.AllowedDigestMethods)}*");
     }
-
-    // ── Immutable Defaults ─────────────────────────────────────────────────────
 
     [Fact]
     public void XmlSigningOptions_Defaults_AreSecure()
@@ -171,9 +163,9 @@ public sealed class XmlSigningOptionsAlgorithmAllowlistTests
             "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
             "http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments",
             "http://www.w3.org/2001/10/xml-exc-c14n#",
-            "http://www.w3.org/2001/10/xml-exc-c14n#WithComments",
-            "http://www.w3.org/2000/09/xmldsig#base64"
+            "http://www.w3.org/2001/10/xml-exc-c14n#WithComments"
         ]);
+        options.AllowedTransformAlgorithms.Should().NotContain("http://www.w3.org/2000/09/xmldsig#base64");
         options.AllowedTransformAlgorithms.Should().NotContain("");
     }
 }

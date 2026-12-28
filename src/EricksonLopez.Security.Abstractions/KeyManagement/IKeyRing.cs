@@ -47,7 +47,10 @@ public interface IKeyRing
     /// </summary>
     /// <param name="purpose">The key purpose.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result{T}"/> containing the active <see cref="CryptographicKey"/>.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with the active <see cref="CryptographicKey"/>.
+    /// </returns>
     ValueTask<Result<CryptographicKey>> GetActiveKeyAsync(KeyPurpose purpose, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -56,7 +59,10 @@ public interface IKeyRing
     /// <param name="keyId">The key identifier.</param>
     /// <param name="version">The key version.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result{T}"/> containing the requested <see cref="CryptographicKey"/>.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with the requested <see cref="CryptographicKey"/>.
+    /// </returns>
     ValueTask<Result<CryptographicKey>> GetKeyAsync(KeyIdentifier keyId, KeyVersion version, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -64,7 +70,10 @@ public interface IKeyRing
     /// </summary>
     /// <param name="purpose">Optional purpose filter.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a result with a list of key metadata records.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with a list of key metadata records.
+    /// </returns>
     ValueTask<Result<IReadOnlyList<KeyMetadata>>> ListMetadataAsync(KeyPurpose? purpose = null, CancellationToken cancellationToken = default);
 
     /// <summary>

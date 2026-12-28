@@ -15,6 +15,7 @@ public interface ISaml2XswValidator
     /// element consumed by the business logic, rejecting any malicious signature wrapping or element injection.
     /// </summary>
     /// <param name="document">The XML document containing the SAML response.</param>
-    /// <returns>A result containing the validated canonical assertion XML element on success.</returns>
+    /// <returns>A <see cref="Result{TValue}"/> containing the validated canonical assertion XML element on success.</returns>
+    /// <exception cref="System.ArgumentNullException"><paramref name="document"/> is <see langword="null"/>.</exception>
     Result<XmlElement> ValidateAndExtractAssertion(XmlDocument document);
 }

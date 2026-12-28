@@ -19,7 +19,7 @@ public sealed class DelegateTotpReplayStore : ITotpReplayStore
     /// Initializes a new instance of the <see cref="DelegateTotpReplayStore"/> class with an asynchronous delegate handler.
     /// </summary>
     /// <param name="asyncHandler">The asynchronous delegate invoked to record replay keys.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="asyncHandler"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="asyncHandler"/> is <see langword="null"/>.</exception>
     public DelegateTotpReplayStore(Func<string, DateTimeOffset, CancellationToken, ValueTask<bool>> asyncHandler)
         : this(asyncHandler, null)
     {
@@ -30,7 +30,7 @@ public sealed class DelegateTotpReplayStore : ITotpReplayStore
     /// </summary>
     /// <param name="asyncHandler">The asynchronous delegate invoked to record replay keys.</param>
     /// <param name="syncHandler">Optional synchronous delegate invoked during synchronous verification.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="asyncHandler"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="asyncHandler"/> is <see langword="null"/>.</exception>
     public DelegateTotpReplayStore(
         Func<string, DateTimeOffset, CancellationToken, ValueTask<bool>> asyncHandler,
         Func<string, DateTimeOffset, bool>? syncHandler)

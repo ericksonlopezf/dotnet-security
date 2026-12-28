@@ -43,7 +43,8 @@ public sealed class AbacPolicy
     /// <param name="combiningAlgorithm">The algorithm for resolving conflicting rule evaluation outcomes.</param>
     /// <param name="target">The optional predicate determining whether this policy applies to an evaluation context.</param>
     /// <param name="description">The optional human-readable description of the policy.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="policyId"/> or <paramref name="rules"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="policyId"/> or <paramref name="rules"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="rules"/> contains a <see langword="null"/> element.</exception>
     public AbacPolicy(
         string policyId,
         IReadOnlyList<AbacRule> rules,
@@ -54,8 +55,14 @@ public sealed class AbacPolicy
         ArgumentNullException.ThrowIfNull(policyId);
         ArgumentNullException.ThrowIfNull(rules);
 
+        var copiedRules = new AbacRule[rules.Count];
+        for (int i = 0; i < rules.Count; i++)
+        {
+            copiedRules[i] = rules[i] ?? throw new ArgumentException("Policy rules collection cannot contain null elements.", nameof(rules));
+        }
+
         PolicyId = policyId;
-        Rules = rules;
+        Rules = Array.AsReadOnly(copiedRules);
         CombiningAlgorithm = combiningAlgorithm;
         Target = target;
         Description = description;
@@ -66,7 +73,7 @@ public sealed class AbacPolicy
     /// </summary>
     /// <param name="context">The attribute context to evaluate against the policy target.</param>
     /// <returns><see langword="true"/> if the policy target matches or is undefined; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="context"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="context"/> is <see langword="null"/>.</exception>
     public bool AppliesTo(AbacContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

@@ -2,12 +2,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.Security.Testing</AssemblyName>
     <RootNamespace>EricksonLopez.Security.Testing</RootNamespace>
     <PackageId>EricksonLopez.Security.Testing</PackageId>
     <Description>Testing utilities, deterministic cryptographic doubles, fake key stores, and test assertions for EricksonLopez.Security.</Description>
-    <PackageTags>$(CommonPackageTags);testing;test-doubles;fakes;mocks;assertions;cryptography-testing</PackageTags>
+    <PackageTags>$(CommonPackageTags);testing;test-doubles;fakes;assertions;cryptography-testing</PackageTags>
     <IsPackable>true</IsPackable>
   </PropertyGroup>
 

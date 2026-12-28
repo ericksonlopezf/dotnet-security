@@ -16,5 +16,8 @@ public interface ISaml2ClaimsMapper
     /// <param name="assertion">The validated SAML 2.0 assertion.</param>
     /// <param name="options">The SAML 2.0 options.</param>
     /// <returns>A new <see cref="ClaimsPrincipal"/> populated with standard claims.</returns>
+    /// <exception cref="System.ArgumentNullException">
+    /// <paramref name="assertion"/> or <paramref name="options"/> is <see langword="null"/>.
+    /// </exception>
     ClaimsPrincipal MapToPrincipal(Saml2Assertion assertion, Saml2Options options);
 }

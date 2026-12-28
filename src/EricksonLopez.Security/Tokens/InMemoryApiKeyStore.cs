@@ -29,6 +29,11 @@ public sealed class InMemoryApiKeyStore : IApiKeyStore
     /// <inheritdoc />
     public ValueTask<Result<ApiKey>> GetByIdAsync(ApiKeyId keyId, CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<Result<ApiKey>>(cancellationToken);
+        }
+
         if (_keys.TryGetValue(keyId.Value, out var key))
         {
             return ValueTask.FromResult<Result<ApiKey>>(key);
@@ -40,6 +45,11 @@ public sealed class InMemoryApiKeyStore : IApiKeyStore
     /// <inheritdoc />
     public ValueTask<Result> SaveAsync(ApiKey apiKey, CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<Result>(cancellationToken);
+        }
+
         ArgumentNullException.ThrowIfNull(apiKey);
 
         _keys[apiKey.Id.Value] = apiKey;
@@ -49,6 +59,11 @@ public sealed class InMemoryApiKeyStore : IApiKeyStore
     /// <inheritdoc />
     public ValueTask<Result> RevokeAsync(ApiKeyId keyId, CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<Result>(cancellationToken);
+        }
+
         if (_keys.TryGetValue(keyId.Value, out var key))
         {
             _keys[keyId.Value] = key with { RevokedAtUtc = DateTimeOffset.UtcNow };

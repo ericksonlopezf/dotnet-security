@@ -12,10 +12,10 @@
 
 | Concern | ASP.NET Identity `PasswordHasher<T>` | EricksonLopez.Security |
 |---|---|---|
-| **Algorithm** (v3 default) | PBKDF2-HMAC-SHA256 with 100,000 iterations | PBKDF2-HMAC-SHA512 with 210,000 iterations + Argon2id ($argon2id$ MCF format, forward-compatible per [ADR-024](./adr/adr-024-argon2id-hasher-implementation-strategy.md)) |
+| **Algorithm** (v3 default) | PBKDF2-HMAC-SHA256 with 100,000 iterations | PBKDF2-HMAC-SHA512 with 210,000 iterations + genuine RFC 9106 Argon2id (`$argon2id$` MCF format per [ADR-031](./adr/adr-031-konscious-argon2id-rfc9106-adoption.md)) |
 | **OWASP 2024 compliance** | ⚠️ SHA256 at 100k is below current recommendation (SHA512 at 210k or Argon2id) | ✅ Both algorithms meet or exceed OWASP 2024 minimum requirements |
 | **Algorithm agility** | ❌ Changing algorithm requires code changes + forced password reset | ✅ `CompositePasswordHasher` detects algorithm from MCF hash prefix and auto-rehashes transparently |
-| **Memory-hard hashing** | ❌ PBKDF2 is not memory-hard — susceptible to GPU/ASIC attacks | ⚠️ RFC 9106 MCF format ready; v1.x uses PBKDF2-SHA512 substrate (210,000 rounds); full native C-binding memory hardness scheduled for v2.0 per [ADR-024](./adr/adr-024-argon2id-hasher-implementation-strategy.md) |
+| **Memory-hard hashing** | ❌ PBKDF2 is not memory-hard — susceptible to GPU/ASIC attacks | ✅ Genuine memory-hard RFC 9106 Argon2id (`64 MiB` memory, `3` iterations, `4` lanes via `Konscious.Security.Cryptography.Argon2` per [ADR-031](./adr/adr-031-konscious-argon2id-rfc9106-adoption.md)) |
 | **Native AOT** | ❌ `PasswordHasher<T>` uses generic type constraints incompatible with AOT trimming in some scenarios | ✅ Zero reflection in core |
 | **Hash format** | Proprietary binary format (4-byte header + salt + subkey) | Modular Crypt Format (MCF) — human-readable, interoperable, tool-compatible |
 | **Error handling** | Returns `PasswordVerificationResult` enum (same as EL.Security) | Returns `PasswordVerificationResult` (compatible enum) |
@@ -132,38 +132,39 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
 **After (EricksonLopez.Security `PasswordPolicy`):**
 
 ```csharp
-builder.Services.AddEricksonLopezSecurity(options =>
-{
-    options.PasswordPolicy = new PasswordPolicy(
-        minimumLength: 12,
-        requireDigit: true,
-        requireUppercase: true,
-        requireLowercase: true,
-        requireNonAlphanumeric: true);
-});
+builder.Services.AddSingleton(new PasswordPolicy(
+    MinimumLength: 12,
+    RequireDigit: true,
+    RequireUppercase: true,
+    RequireLowercase: true,
+    RequireNonAlphanumeric: true));
 
 // Validate before hashing
 var policy = serviceProvider.GetRequiredService<PasswordPolicy>();
-var validationResult = policy.Validate(newPassword);
+var validationResult = policy.Validate(newPassword.AsSpan());
 if (validationResult.IsFailure)
-    return BadRequest(validationResult.Error.Message);
+    return BadRequest(validationResult.Error.Description);
 ```
 
-### Step 5 — (Optional) Enable Argon2id for New Hashes
+### Step 5 — (Optional) Enable Argon2id as Primary Hasher for New Hashes
 
-By default, `CompositePasswordHasher` uses PBKDF2-SHA512. To enable Argon2id for new hashes (recommended for highest security):
+By default, `AddEricksonLopezSecurity()` registers `Pbkdf2PasswordHasher` (`210,000` SHA-512 iterations) as primary. To promote memory-hard `Argon2idPasswordHasher` as primary for new hashes:
 
 ```csharp
-builder.Services.AddEricksonLopezSecurity(options =>
-{
-    options.DefaultPasswordHashingAlgorithm = PasswordHashingAlgorithm.Argon2id;
-    options.Argon2Options = new Argon2Options
-    {
-        MemorySizeKb = 65536,   // 64 MB
-        Iterations = 3,
-        DegreeOfParallelism = 1
-    };
-});
+using EricksonLopez.Security.Abstractions.Passwords;
+using EricksonLopez.Security.Passwords;
+
+var argon2Primary = new Argon2idPasswordHasher(
+    memorySizeKb: 65536, // 64 MiB
+    iterations: 3,
+    parallelism: 4);
+
+var composite = new CompositePasswordHasher(
+    primaryHasher: argon2Primary,
+    additionalHashers: [Pbkdf2PasswordHasher.Default, LegacyPbkdf2PasswordHasher.Default]);
+
+builder.Services.AddSingleton<IPasswordHasher>(composite);
+builder.Services.AddSingleton<ISimplePasswordHasher>(composite);
 ```
 
 Existing PBKDF2 hashes will continue to verify correctly and be upgraded to Argon2id on next login.
@@ -213,9 +214,8 @@ await foreach (var user in _userRepo.StreamUsersWithLegacyHashes(batchSize: 1000
 
 ## Checklist
 
-- [ ] Install `EricksonLopez.Security` package.
-- [ ] Create `ElSecurityPasswordHasherBridge<TUser>` adapter class.
-- [ ] Register bridge in DI, overriding Identity's `IPasswordHasher<TUser>`.
+- [ ] Install `EricksonLopez.Security` and `EricksonLopez.Security.AspNetCore` packages.
+- [ ] Register `builder.Services.AddEricksonLopezIdentityPasswordHasher<ApplicationUser>()` in DI (replaces Identity's `IPasswordHasher<TUser>`).
 - [ ] Add rehash handling in login flow (check `SuccessRehashNeeded`, update stored hash).
 - [ ] Configure `PasswordPolicy` with same or stricter requirements than Identity.
 - [ ] (Optional) Enable Argon2id as default algorithm for new hashes.
@@ -246,7 +246,7 @@ A: No. The bridge adapter handles legacy Identity hashes transparently. Users re
 A: Yes. If you manage user persistence yourself, inject `IPasswordHasher` directly. Identity is optional.
 
 **Q: What if I'm using BCrypt (BCrypt.Net) instead of Identity?**  
-A: Same approach — MCF format means `CompositePasswordHasher` can detect `$2a$` BCrypt prefixes if you add a `BCryptPasswordHasher` adapter. File a GitHub issue to request built-in BCrypt detection in the composite dispatcher.
+A: `CompositePasswordHasher.NeedsRehash()` includes built-in BCrypt `$2a$`, `$2b$`, and `$2y$` prefix detection so BCrypt hashes are flagged for transparent upgrade when paired with a BCrypt verification adapter.
 
 **Q: What algorithm does the bridge use for new hashes?**  
 A: PBKDF2-SHA512 (210,000 iterations) by default, or Argon2id if configured. Both are stronger than Identity's default PBKDF2-SHA256 (100,000 iterations).

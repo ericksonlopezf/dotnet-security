@@ -1,100 +1,46 @@
-# Level 01: Authenticated Encryption & Binary Security Envelopes
+# Level 01: Quick Start — AEAD Encryption, Password Hashing & Tokens
 
-## 1. AEAD Encryption Engine (AES-256-GCM)
+> **Showcase Level**: Level 1  
+> **Source Code**: [`samples/EricksonLopez.Security.Showcase/Levels/Level1_QuickStart.cs`](../../samples/EricksonLopez.Security.Showcase/Levels/Level1_QuickStart.cs)  
+> **Packages**: `EricksonLopez.Security`, `EricksonLopez.Security.Abstractions`
 
-`EricksonLopez.Security` enforces authenticated encryption via `IAuthenticatedEncryptionEngine`. Every encryption operation produces a ciphertext accompanied by a cryptographic authentication tag:
+---
+
+## 1. Minimum Functional Configuration
+
+`AddEricksonLopezSecurity()` wires all core cryptographic engines, key lifecycle managers, default password hashers (`Pbkdf2PasswordHasher` with 210,000 SHA-512 rounds + `Argon2idPasswordHasher`), token generators, and `ISecretProtector`:
 
 ```csharp
+using System;
 using System.Text;
-using EricksonLopez.Security.Abstractions.Cryptography;
-using EricksonLopez.Security.Cryptography;
-
-// 1. Initialize engine
-IAuthenticatedEncryptionEngine engine = new AesGcmEncryptionEngine();
-
-// 2. Prepare 256-bit key, plaintext, and associated data (AAD)
-byte[] key = new byte[32];
-System.Security.Cryptography.RandomNumberGenerator.Fill(key);
-
-byte[] plaintext = Encoding.UTF8.GetBytes("Confidential Patient Record");
-byte[] associatedData = Encoding.UTF8.GetBytes("tenant-42:hospital-system");
-
-// 3. Encrypt payload
-var encryptResult = engine.Encrypt(plaintext, key, associatedData);
-
-if (encryptResult.IsSuccess)
-{
-    EncryptedData encrypted = encryptResult.Value;
-    Console.WriteLine($"Nonce: {Convert.ToHexString(encrypted.Nonce.Span)}");
-    Console.WriteLine($"Tag: {Convert.ToHexString(encrypted.Tag.Span)}");
-}
-```
-
----
-
-## 2. Decryption & Tag Verification
-
-During decryption, any bit-flip in ciphertext or alteration of associated data triggers an instantaneous tag mismatch failure without throwing unhandled exceptions:
-
-```csharp
-var decryptedBuffer = new byte[plaintext.Length];
-
-var decryptResult = engine.Decrypt(
-    ciphertext: encrypted.Ciphertext.Span,
-    key: key,
-    nonce: encrypted.Nonce.Span,
-    tag: encrypted.Tag.Span,
-    associatedData: associatedData,
-    plaintextDestination: decryptedBuffer,
-    out int bytesWritten);
-
-if (decryptResult.IsSuccess)
-{
-    string decryptedText = Encoding.UTF8.GetString(decryptedBuffer.AsSpan(0, bytesWritten));
-    Console.WriteLine($"Decrypted: {decryptedText}");
-}
-else
-{
-    Console.Error.WriteLine($"Decryption rejected: {decryptResult.Error.Description}");
-}
-```
-
----
-
-## 3. High-Level Secret Protector & Binary Envelope
-
-For application-level persistence, `ISecretProtector` serializes data into a self-describing binary envelope containing the key ID, version, algorithm identifier, nonce, tag, and ciphertext:
-
-```csharp
-using EricksonLopez.Security.Abstractions.Cryptography;
+using EricksonLopez.Security.Abstractions.KeyManagement;
+using EricksonLopez.Security.Abstractions.Passwords;
+using EricksonLopez.Security.Abstractions.Primitives;
 using EricksonLopez.Security.Abstractions.Secrets;
+using EricksonLopez.Security.Abstractions.Tokens;
+using EricksonLopez.Security.Randomness;
+using Microsoft.Extensions.DependencyInjection;
 
-ISecretProtector protector = serviceProvider.GetRequiredService<ISecretProtector>();
+var services = new ServiceCollection();
+services.AddEricksonLopezSecurity();
+await using var provider = services.BuildServiceProvider();
 
-// Protect data with typed tenant context binding (AuthenticatedContext is a strongly-typed AAD struct)
-var tenantCtx = AuthenticatedContext.ForTenant("tenant-42");
-var protectedBytes = await protector.ProtectAsync(
-    secret: plaintext,
-    purpose: KeyPurpose.SecretProtection,
-    expectedAssociatedData: tenantCtx);
+var keyLifecycle = provider.GetRequiredService<IKeyLifecycleManager>();
+var secretProtector = provider.GetRequiredService<ISecretProtector>();
+var hasher = provider.GetRequiredService<IPasswordHasher>();
+var tokenGenerator = provider.GetRequiredService<ITokenGenerator>();
 
-if (protectedBytes.IsFailure)
-{
-    Console.Error.WriteLine($"Protection failed: {protectedBytes.Error.Description}");
-    return;
-}
+using var key = (await keyLifecycle.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection)).Value;
 
-// Unprotect data — same tenant context required for authentication tag verification
-var unprotectResult = await protector.UnprotectAsync(
-    protectedData: protectedBytes.Value,
-    expectedAssociatedData: tenantCtx);
+byte[] plaintext = Encoding.UTF8.GetBytes("TaxId=demo-" + CryptographicRandom.Shared.GetHexString(6));
+var encrypted = (await secretProtector.ProtectAsync(plaintext, KeyPurpose.SecretProtection)).Value;
+var decrypted = (await secretProtector.UnprotectAsync(encrypted)).Value;
 
-if (unprotectResult.IsSuccess)
-{
-    Console.WriteLine($"Decrypted: {System.Text.Encoding.UTF8.GetString(unprotectResult.Value)}");
-}
-else
-{
-    Console.Error.WriteLine($"Decryption failed: {unprotectResult.Error.Description}");
-}
+var credential = "DemoPass!" + CryptographicRandom.Shared.GetUrlSafeString(16);
+string digest = hasher.HashPassword(credential.AsSpan());
+var verified = hasher.VerifyPassword(credential.AsSpan(), digest);
+bool needsRehash = hasher.NeedsRehash(digest);
+
+var opaque = tokenGenerator.GenerateToken(32);
+Console.WriteLine($"Decrypted={decrypted.Length}b, Verify={verified}, NeedsRehash={needsRehash}, Token={new Redacted<OpaqueToken>(opaque)}");
 ```

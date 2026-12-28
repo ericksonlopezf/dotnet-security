@@ -9,6 +9,9 @@ using System.Text;
 /// <summary>
 /// Provides a fluent builder for constructing valid or tampered SAML 2.0 XML responses and assertions for deterministic testing.
 /// </summary>
+/// <remarks>
+/// <c>WARNING — TEST DOUBLE ONLY (INV-24):</c> Constructs unescaped/synthetic SAML test payloads including adversarial fixtures; never use in production.
+/// </remarks>
 public sealed class SamlTestMessageBuilder
 {
     private string _responseId = "_resp_" + Guid.NewGuid().ToString("N");

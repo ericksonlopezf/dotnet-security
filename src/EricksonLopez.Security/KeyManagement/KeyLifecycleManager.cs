@@ -5,8 +5,8 @@ namespace EricksonLopez.Security.KeyManagement;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.Result;
@@ -18,7 +18,8 @@ using EricksonLopez.Security.Diagnostics;
 using EricksonLopez.Security.Memory;
 
 /// <summary>
-/// Orchestrates cryptographic key generation, rotation, retirement, and revocation workflows.
+/// Orchestrates cryptographic key generation, rotation, retirement, and revocation workflows
+/// with non-cancellable local revocation containment and immediate <see cref="KeyRing"/> active-key cache invalidation.
 /// </summary>
 public sealed class KeyLifecycleManager : IKeyLifecycleManager, IDisposable
 {
@@ -26,8 +27,12 @@ public sealed class KeyLifecycleManager : IKeyLifecycleManager, IDisposable
     private readonly Action<ISecurityEvent>? _eventPublisher;
     private readonly bool _failOnAuditFailure;
     private readonly IKeyRevocationNotifier? _revocationNotifier;
+    private readonly IKeyRing? _keyRing;
+    private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<KeyPurpose, SemaphoreSlim> _purposeSemaphores = new();
+
     internal int PurposeSemaphoresCount => _purposeSemaphores.Count;
+    internal bool FailOnAuditFailure => _failOnAuditFailure;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="KeyLifecycleManager"/> class.
@@ -38,16 +43,17 @@ public sealed class KeyLifecycleManager : IKeyLifecycleManager, IDisposable
     /// Indicates whether event publisher exceptions should fail the operation (<see langword="true"/>, fail-stop for regulated environments)
     /// or be handled in degraded mode with diagnostic activity logging (<see langword="false"/>, default).
     /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="keyStore"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="keyStore"/> is <see langword="null"/>.</exception>
     public KeyLifecycleManager(
         IKeyStore keyStore,
         Action<ISecurityEvent>? eventPublisher = null,
-        bool failOnAuditFailure = false) : this(keyStore, eventPublisher, failOnAuditFailure, null)
+        bool failOnAuditFailure = false)
+        : this(keyStore, eventPublisher, failOnAuditFailure, null, null, null)
     {
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="KeyLifecycleManager"/> class with a revocation notifier.
+    /// Initializes a new instance of the <see cref="KeyLifecycleManager"/> class with a revocation notifier, optional key ring, and optional time provider.
     /// </summary>
     /// <param name="keyStore">The key storage repository.</param>
     /// <param name="eventPublisher">Optional security event dispatcher delegate.</param>
@@ -56,20 +62,24 @@ public sealed class KeyLifecycleManager : IKeyLifecycleManager, IDisposable
     /// or be handled in degraded mode with diagnostic activity logging (<see langword="false"/>, default).
     /// </param>
     /// <param name="revocationNotifier">Optional key revocation notifier for real-time cache invalidation.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="keyStore"/> is <see langword="null"/></exception>
+    /// <param name="keyRing">Optional key ring instance for direct active-key cache eviction on rotation.</param>
+    /// <param name="timeProvider">Optional <see cref="TimeProvider"/> (defaults to <see cref="TimeProvider.System"/>).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="keyStore"/> is <see langword="null"/>.</exception>
     public KeyLifecycleManager(
         IKeyStore keyStore,
         Action<ISecurityEvent>? eventPublisher,
         bool failOnAuditFailure,
-        IKeyRevocationNotifier? revocationNotifier)
+        IKeyRevocationNotifier? revocationNotifier,
+        IKeyRing? keyRing = null,
+        TimeProvider? timeProvider = null)
     {
         _keyStore = keyStore ?? throw new ArgumentNullException(nameof(keyStore));
         _eventPublisher = eventPublisher;
         _failOnAuditFailure = failOnAuditFailure;
         _revocationNotifier = revocationNotifier;
+        _keyRing = keyRing;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
-
-    internal bool FailOnAuditFailure => _failOnAuditFailure;
 
     /// <inheritdoc />
     public async ValueTask<Result<CryptographicKey>> GenerateAndActivateKeyAsync(
@@ -83,16 +93,36 @@ public sealed class KeyLifecycleManager : IKeyLifecycleManager, IDisposable
         await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var keyId = KeyIdentifier.Prefixed(purpose.ToString().ToLowerInvariant());
-            var now = DateTimeOffset.UtcNow;
-            var expiresAt = validityPeriod.HasValue ? now.Add(validityPeriod.Value) : (DateTimeOffset?)null;
-
-            // KM-006 (resolved): always derive the new version from the highest existing version for this
-            // purpose so that re-generating after a revocation does not collide with KeyVersion.Initial.
             var allKeysResult = await _keyStore.ListMetadataAsync(purpose, cancellationToken).ConfigureAwait(false);
-            var highest = allKeysResult.IsSuccess
-                ? allKeysResult.Value.Where(k => k.Purpose == purpose).MaxBy(k => k.Version.Value)
-                : null;
+            if (allKeysResult.IsFailure)
+            {
+                return allKeysResult.Error;
+            }
+
+            var now = _timeProvider.GetUtcNow();
+            KeyMetadata? highest = null;
+            foreach (var existing in allKeysResult.Value)
+            {
+                if (existing.Purpose != purpose)
+                {
+                    continue;
+                }
+
+                if (existing.Status == KeyStatus.Active && (!existing.ExpiresAtUtc.HasValue || existing.ExpiresAtUtc.Value > now))
+                {
+                    return SecurityError.SecurityPolicyViolation(
+                        "KeyLifecycle.ActiveKeyExists",
+                        $"An active key already exists for purpose '{purpose}' ('{existing.KeyId}:{existing.Version}'). Use RotateKeyAsync to rotate active keys.");
+                }
+
+                if (highest is null || existing.Version.Value > highest.Version.Value)
+                {
+                    highest = existing;
+                }
+            }
+
+            var keyId = KeyIdentifier.Prefixed(purpose.ToString().ToLowerInvariant());
+            var expiresAt = validityPeriod.HasValue ? now.Add(validityPeriod.Value) : (DateTimeOffset?)null;
             var version = highest is not null ? highest.Version.Next() : KeyVersion.Initial;
 
             var metadata = new KeyMetadata(
@@ -114,11 +144,13 @@ public sealed class KeyLifecycleManager : IKeyLifecycleManager, IDisposable
                 return saveResult.Error;
             }
 
+            _keyRing?.InvalidateActiveKey(purpose);
+            KeyRing.NotifyStoreActiveKeyChanged(_keyStore, purpose);
+
             return key;
         }
         finally
         {
-            // Stryker disable once Statement : Semaphore release in finally
             semaphore.Release();
         }
     }
@@ -171,7 +203,7 @@ public sealed class KeyLifecycleManager : IKeyLifecycleManager, IDisposable
                 newVersion = KeyVersion.Initial;
             }
 
-            var now = DateTimeOffset.UtcNow;
+            var now = _timeProvider.GetUtcNow();
             var expiresAt = validityPeriod.HasValue ? now.Add(validityPeriod.Value) : (DateTimeOffset?)null;
 
             var newMetadata = new KeyMetadata(
@@ -193,61 +225,64 @@ public sealed class KeyLifecycleManager : IKeyLifecycleManager, IDisposable
                 return saveResult.Error;
             }
 
-            // KLM-03 (resolved): Retire ALL active keys for this purpose, not just the highest-version one.
-            // Prior partial rotations may have left multiple Active keys. Retiring only the highest-version key
-            // would leave stale Active keys that could be returned by GetActiveKeyAsync under load.
-            // We retire all active keys atomically before activating the new one. If any retirement fails,
-            // the new key is rolled back to Revoked to prevent split-brain dual-active state.
-            foreach (var activeKey in activeKeys)
+            // When fail-stop auditing is required, publish the audit event before retiring existing active keys
+            // so an audit outage rolls back newKey cleanly without violating the irreversible Active -> Retired transition.
+            if (_failOnAuditFailure && _eventPublisher is not null)
             {
-                var updateStatusResult = await _keyStore.UpdateStatusAsync(
-                    activeKey.KeyId, activeKey.Version, KeyStatus.Retired, cancellationToken).ConfigureAwait(false);
-
-                if (updateStatusResult.IsFailure)
+                try
                 {
-                    // SEC-008: Transactional rollback — revoke the new key so no dual-active state persists.
-                    await _keyStore.UpdateStatusAsync(keyId, newVersion, KeyStatus.Revoked, cancellationToken).ConfigureAwait(false);
-                    // Stryker disable once Statement : Resource disposal on rollback
-                    newKey.Dispose();
-                    return updateStatusResult.Error;
+                    _eventPublisher.Invoke(KeyRotatedEvent.Create(keyId, previousVersion, newVersion, purpose));
                 }
-            }
-
-            try
-            {
-                _eventPublisher?.Invoke(KeyRotatedEvent.Create(keyId, previousVersion, newVersion, purpose));
-            }
-            catch (Exception ex)
-            {
-                // Stryker disable once String : Diagnostic activity name
-                using var activity = SecurityActivitySource.Instance.StartActivity("KeyLifecycleEventFailed");
-                activity?.SetStatus(System.Diagnostics.ActivityStatusCode.Error, ex.Message);
-                if (_failOnAuditFailure)
+                catch (Exception ex)
                 {
-                    // FINDING-NEW-07 + KLM-03: Transactional rollback on audit publication failure.
-                    // Restore ALL previously active keys (not just the highest-version one) to Active,
-                    // consistent with the retire-all semantics introduced by KLM-03.
-                    foreach (var activeKey in activeKeys)
-                    {
-                        await _keyStore.UpdateStatusAsync(activeKey.KeyId, activeKey.Version, KeyStatus.Active, cancellationToken).ConfigureAwait(false);
-                    }
-
-                    await _keyStore.UpdateStatusAsync(keyId, newVersion, KeyStatus.Revoked, cancellationToken).ConfigureAwait(false);
-                    // Stryker disable once Statement : Resource disposal on rollback
+                    using var activity = SecurityActivitySource.Instance.StartActivity("KeyLifecycleEventFailed");
+                    activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                    await _keyStore.UpdateStatusAsync(keyId, newVersion, KeyStatus.Revoked, CancellationToken.None).ConfigureAwait(false);
                     newKey.Dispose();
                     return SecurityError.AuditFailed($"Audit event publication failed: {ex.Message}");
                 }
             }
 
-            SecurityMeter.KeyRotationsTotal.Add(
-                1,
-                new KeyValuePair<string, object?>("security.key.version", newVersion.Value));
+            foreach (var activeKey in activeKeys)
+            {
+                var updateStatusResult = await _keyStore.UpdateStatusAsync(
+                    activeKey.KeyId,
+                    activeKey.Version,
+                    KeyStatus.Retired,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (updateStatusResult.IsFailure)
+                {
+                    await _keyStore.UpdateStatusAsync(keyId, newVersion, KeyStatus.Revoked, CancellationToken.None).ConfigureAwait(false);
+                    newKey.Dispose();
+                    return updateStatusResult.Error;
+                }
+            }
+
+            // Immediately evict retired active keys from all attached KeyRings so new encryptions never serve a Retired key (SEC-025).
+            _keyRing?.InvalidateActiveKey(purpose);
+            KeyRing.NotifyStoreActiveKeyChanged(_keyStore, purpose);
+
+            if (!_failOnAuditFailure && _eventPublisher is not null)
+            {
+                try
+                {
+                    _eventPublisher.Invoke(KeyRotatedEvent.Create(keyId, previousVersion, newVersion, purpose));
+                }
+                catch (Exception ex)
+                {
+                    using var activity = SecurityActivitySource.Instance.StartActivity("KeyLifecycleEventFailed");
+                    activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                }
+            }
+
+            // Omit high-cardinality security.key.version tag from metrics counter; retain bounded enum purpose tag.
+            SecurityMeter.KeyRotationsTotal.Add(1, new KeyValuePair<string, object?>("security.key.purpose", purpose.ToString()));
 
             return newKey;
         }
         finally
         {
-            // Stryker disable once Statement : Semaphore release in finally
             semaphore.Release();
         }
     }
@@ -263,13 +298,11 @@ public sealed class KeyLifecycleManager : IKeyLifecycleManager, IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
         var keyResult = await _keyStore.GetKeyAsync(keyId, version, cancellationToken).ConfigureAwait(false);
-        var previousStatus = KeyStatus.Active;
         var purpose = KeyPurpose.Encryption;
         if (keyResult.IsSuccess)
         {
             using (keyResult.Value)
             {
-                previousStatus = keyResult.Value.Metadata.Status;
                 purpose = keyResult.Value.Metadata.Purpose;
             }
         }
@@ -279,9 +312,27 @@ public sealed class KeyLifecycleManager : IKeyLifecycleManager, IDisposable
         {
             SecurityMeter.KeyRevocationsTotal.Add(
                 1,
-                new KeyValuePair<string, object?>("security.key.version", version.Value),
                 new KeyValuePair<string, object?>("security.result", "failed"));
             return updateResult;
+        }
+
+        // (SEC-027): Once persistent revocation commits, local in-memory cache eviction MUST be non-cancellable
+        // so a cancelled caller CancellationToken can NEVER leave a revoked key alive in KeyRing cache.
+        _keyRing?.InvalidateKey(keyId, version);
+        _keyRing?.InvalidateActiveKey(purpose);
+        KeyRing.NotifyStoreKeyRevoked(_keyStore, keyId, version, purpose);
+
+        if (_revocationNotifier is not null)
+        {
+            try
+            {
+                await _revocationNotifier.NotifyRevokedAsync(keyId, version, purpose, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                using var activity = SecurityActivitySource.Instance.StartActivity("KeyRevocationNotificationFailed");
+                activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            }
         }
 
         try
@@ -290,41 +341,35 @@ public sealed class KeyLifecycleManager : IKeyLifecycleManager, IDisposable
         }
         catch (Exception ex)
         {
-            // Stryker disable once String : Diagnostic activity name
             using var activity = SecurityActivitySource.Instance.StartActivity("KeyLifecycleEventFailed");
-            activity?.SetStatus(System.Diagnostics.ActivityStatusCode.Error, ex.Message);
+            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             if (_failOnAuditFailure)
             {
-                // FINDING-NEW-07: Transactional rollback of status update
-                await _keyStore.UpdateStatusAsync(keyId, version, previousStatus, cancellationToken).ConfigureAwait(false);
                 return SecurityError.AuditFailed($"Audit event publication failed: {ex.Message}");
             }
         }
 
-        if (_revocationNotifier != null)
-        {
-            await _revocationNotifier.NotifyRevokedAsync(keyId, version, purpose, cancellationToken).ConfigureAwait(false);
-        }
-
         SecurityMeter.KeyRevocationsTotal.Add(
             1,
-            new KeyValuePair<string, object?>("security.key.version", version.Value),
             new KeyValuePair<string, object?>("security.result", "success"));
 
         return Result.Success();
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Disposes all internal per-purpose synchronization semaphores and clears the semaphore registry.
+    /// </summary>
+    /// <remarks>
+    /// Calling this method multiple times is safe and idempotent.
+    /// </remarks>
     public void Dispose()
     {
-        // Stryker disable once Block : Disposal of cached semaphores
         foreach (var semaphore in _purposeSemaphores.Values)
         {
-            // Stryker disable once Statement : Resource cleanup on Dispose
             semaphore.Dispose();
         }
+
         _purposeSemaphores.Clear();
-        // Stryker disable once Statement : Finalizer suppression for sealed IDisposable
         GC.SuppressFinalize(this);
     }
 }

@@ -13,11 +13,12 @@ using EricksonLopez.Security.Aws;
 public static class AwsSecurityExtensions
 {
     /// <summary>
-    /// Registers AWS KMS key store and AWS Secrets Manager secret store adapters with default options.
+    /// Registers <see cref="AwsKmsKeyStore"/> as <see cref="IKeyStore"/> and <see cref="AwsSecretsManagerSecretStore"/>
+    /// as <see cref="ISecretStore"/> with singleton lifetimes using default options.
     /// </summary>
     /// <param name="services">The service collection to register the adapters into.</param>
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddAwsSecurity(
         this IServiceCollection services)
     {
@@ -25,12 +26,13 @@ public static class AwsSecurityExtensions
     }
 
     /// <summary>
-    /// Registers AWS KMS key store and AWS Secrets Manager secret store adapters.
+    /// Registers <see cref="AwsKmsKeyStore"/> as <see cref="IKeyStore"/> and <see cref="AwsSecretsManagerSecretStore"/>
+    /// as <see cref="ISecretStore"/> with singleton lifetimes.
     /// </summary>
     /// <param name="services">The service collection to register the adapters into.</param>
-    /// <param name="configure">The configuration delegate for AWS security options.</param>
+    /// <param name="configure">The configuration delegate for <see cref="AwsSecurityOptions"/>.</param>
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="configure"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="configure"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddAwsSecurity(
         this IServiceCollection services,
         Action<AwsSecurityOptions> configure)

@@ -130,9 +130,9 @@ public sealed class BinarySecurityEnvelopeSerializerTests
         Assert.True(resShort.IsFailure);
         Assert.Equal("Security.InvalidCiphertext", resShort.Error.Code);
 
-        // 2. Unsupported format version (!= 1)
+        // 2. Unsupported format version (!= 1 and != 2)
         var invalidVersionPayload = new byte[50];
-        invalidVersionPayload[0] = 2; // unknown format version
+        invalidVersionPayload[0] = 99; // unknown format version
         var resVer = serializer.Deserialize(invalidVersionPayload);
         Assert.True(resVer.IsFailure);
         Assert.Contains("Unsupported envelope format version", resVer.Error.Description);
@@ -522,5 +522,57 @@ public sealed class BinarySecurityEnvelopeSerializerTests
         Assert.True(res.IsFailure);
         Assert.Equal("Security.InvalidCiphertext", res.Error.Code);
         Assert.Equal("Malformed envelope: Payload contains 3 unconsumed trailing bytes.", res.Error.Description);
+    }
+
+    [Fact]
+    public void BinarySerializer_EnforcesMaxAssociatedData64KiB_StrictUtf8KeyId_AndFormatVersion2_SEC014_SEC017()
+    {
+        var serializer = BinarySecurityEnvelopeSerializer.Shared;
+        var keyId = new KeyIdentifier("env-key-v2");
+
+        // FormatVersion = 2 roundtrip
+        var v2Envelope = new SecurityEnvelope(
+            FormatVersion: 2,
+            Algorithm: AeadAlgorithm.Aes256Gcm,
+            KeyId: keyId,
+            KeyVersion: new KeyVersion(2),
+            Nonce: new byte[12],
+            Tag: new byte[16],
+            Ciphertext: new byte[8],
+            AssociatedData: new byte[16]);
+
+        byte[] v2Bytes = serializer.Serialize(v2Envelope);
+        var v2Restored = serializer.Deserialize(v2Bytes);
+        Assert.True(v2Restored.IsSuccess);
+        Assert.Equal(2, v2Restored.Value.FormatVersion);
+
+        // AssociatedData > 64 KiB rejected on TrySerialize and Deserialize with Security.PayloadTooLarge
+        var oversizedAadEnv = v2Envelope with { AssociatedData = new byte[BinarySecurityEnvelopeSerializer.MaxAssociatedDataBytes + 1] };
+        Assert.False(serializer.TrySerialize(oversizedAadEnv, new byte[100_000], out _));
+
+        byte[] forgedAadBytes = (byte[])v2Bytes.Clone();
+        int keyIdLen = Encoding.UTF8.GetByteCount(keyId.Value);
+        int aadLenOffset = 4 + keyIdLen + 4 + 12 + 16;
+        BinaryPrimitives.WriteInt32LittleEndian(forgedAadBytes.AsSpan(aadLenOffset), BinarySecurityEnvelopeSerializer.MaxAssociatedDataBytes + 1);
+        var forgedAadRes = serializer.Deserialize(forgedAadBytes);
+        Assert.True(forgedAadRes.IsFailure);
+        Assert.Equal("Security.PayloadTooLarge", forgedAadRes.Error.Code);
+
+        // Malformed UTF-8 bytes in KeyId rejected instead of emitting U+FFFD
+        byte[] badUtf8Bytes = (byte[])v2Bytes.Clone();
+        badUtf8Bytes[4] = 0xFF;
+        badUtf8Bytes[5] = 0xFE;
+        var badUtf8Res = serializer.Deserialize(badUtf8Bytes);
+        Assert.True(badUtf8Res.IsFailure);
+        Assert.Equal("Security.InvalidCiphertext", badUtf8Res.Error.Code);
+
+        // Traversal sequence in KeyId rejected
+        string traversalId = "../vault/master";
+        var traversalEnv = v2Envelope with { KeyId = new KeyIdentifier("placeholder1234") };
+        byte[] traversalBytes = serializer.Serialize(traversalEnv);
+        Encoding.ASCII.GetBytes(traversalId).CopyTo(traversalBytes.AsSpan(4, traversalId.Length));
+        var traversalRes = serializer.Deserialize(traversalBytes);
+        Assert.True(traversalRes.IsFailure);
+        Assert.Equal("Security.InvalidCiphertext", traversalRes.Error.Code);
     }
 }

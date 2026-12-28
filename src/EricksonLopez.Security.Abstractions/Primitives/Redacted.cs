@@ -5,16 +5,21 @@ namespace EricksonLopez.Security.Abstractions.Primitives;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 
 /// <summary>
 /// Represents a memory-safe, allocation-conscious wrapper for sensitive data that prevents accidental leakage
 /// in logs, exception messages, telemetry traces, and debugger tooltips.
 /// </summary>
+/// <remarks>
+/// <c>default(Redacted&lt;T&gt;)</c> holds no value (<see cref="HasValue"/> is <see langword="false"/> and
+/// <see cref="UnsafeValue"/> is <see langword="default"/>).
+/// </remarks>
 /// <typeparam name="T">The type of the sensitive value.</typeparam>
 [DebuggerDisplay("[REDACTED]")]
 public readonly struct Redacted<T> : IEquatable<Redacted<T>>
 {
-    private const string s_defaultMask = "[REDACTED]";
+    private const string DefaultMask = "[REDACTED]";
     private readonly T? _value;
     private readonly bool _hasValue;
 
@@ -37,15 +42,16 @@ public readonly struct Redacted<T> : IEquatable<Redacted<T>>
     /// Gets the underlying sensitive value for explicitly authorized operations.
     /// </summary>
     /// <remarks>
-    /// Restricts access strictly to cryptographic and validation boundaries.
+    /// Restricts access strictly to cryptographic and validation boundaries. Excluded from JSON serialization to prevent accidental leakage.
     /// </remarks>
+    [JsonIgnore]
     public T? UnsafeValue => _value;
 
     /// <summary>
     /// Returns the constant redaction marker <c>[REDACTED]</c> to prevent accidental leakage when logged or printed.
     /// </summary>
     /// <returns>A redacted string constant.</returns>
-    public override string ToString() => s_defaultMask;
+    public override string ToString() => DefaultMask;
 
     /// <inheritdoc />
     public bool Equals(Redacted<T> other)

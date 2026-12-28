@@ -14,6 +14,6 @@ public interface ISecretBuffer : ISecret
     /// Gets a read-only span over the secret buffer for zero-allocation access.
     /// Access should be bounded by a <see langword="scoped"/> or <see langword="using"/> block.
     /// </summary>
-    /// <exception cref="ObjectDisposedException">The buffer has been disposed</exception>
+    /// <exception cref="ObjectDisposedException">The buffer has been disposed.</exception>
     ReadOnlySpan<byte> Span { get; }
 }

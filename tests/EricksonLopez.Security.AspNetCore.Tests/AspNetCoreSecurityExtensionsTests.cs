@@ -4,6 +4,7 @@ namespace EricksonLopez.Security.AspNetCore.Tests;
 
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using AwesomeAssertions;
 using EricksonLopez.Security.AspNetCore.Authentication;
 using EricksonLopez.Security.AspNetCore.Context;

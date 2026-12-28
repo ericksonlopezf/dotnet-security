@@ -8,6 +8,9 @@ using System.Diagnostics.CodeAnalysis;
 /// <summary>
 /// Defines bit flags for the WebAuthn Authenticator Data byte.
 /// </summary>
+/// <remarks>
+/// Enumeration values may be combined using bitwise OR operations. <see cref="None"/> (<c>0</c>) indicates that no flags are set.
+/// </remarks>
 [Flags]
 [SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "Standard W3C WebAuthn specification nomenclature.")]
 public enum AuthenticatorDataFlags : byte

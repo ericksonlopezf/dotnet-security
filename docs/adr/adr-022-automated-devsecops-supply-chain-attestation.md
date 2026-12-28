@@ -27,7 +27,7 @@ Distributing cryptographic libraries introduces unique supply chain and quality 
 
 ## Decision
 
-We establish an automated DevSecOps and supply chain security framework across all 21 packages, enforced through GitHub Actions pipelines and repository configuration artifacts:
+We establish an automated DevSecOps and supply chain security framework across all 23 packages, enforced through GitHub Actions pipelines and repository configuration artifacts:
 
 ### 1. Cryptographic Build Provenance via Sigstore Attestation
 - In `.github/workflows/publish.yml`, all package artifacts (`.nupkg`) are attested using GitHub Artifact Attestations powered by Sigstore (`actions/attest-build-provenance@v1`).
@@ -38,7 +38,7 @@ We establish an automated DevSecOps and supply chain security framework across a
 - Eliminates static `NUGET_API_KEY` secrets, granting short-lived, repository-scoped authorization exclusively during approved release job runs.
 
 ### 3. Strong Name Signing
-- All assemblies are cryptographically signed with the official project key (`EricksonLopez.snk`) during compilation (`<SignAssembly>true</SignAssembly>`).
+- All assemblies are strong-name signed (`<SignAssembly>true</SignAssembly>`): PR and CI builds use `<PublicSign>true</PublicSign>` against committed `EricksonLopez.public.snk`, while the private key (`SNK_KEY`) is decoded exclusively inside the protected release job of `publish.yml`.
 - Public key:
   ```text
   0024000004800000940000000602000000240000525341310004000001000100655c867cb6d2e3a8d53e10d858994a49ea6b428de6e1e2eec19c71f0409345a7bf1649e9208282982347d90153f237f1aef003468e4a913598faa0b96815de53ede401790587fef88c7869884cdbf4372e74a44facf7dd6995e9b832285f8c548f531e1886d6712632139b617cd4f13988021b7cc32b5c3af18f52e19ae2a6cc
@@ -48,21 +48,21 @@ We establish an automated DevSecOps and supply chain security framework across a
 
 ```mermaid
 flowchart LR
-    Commit([Code Push / PR]) --> Restore[Restore CPM]
-    Restore --> Build[Build TreatWarningsAsErrors]
-    Build --> Tests[551 Automated Tests\nCoverlet >= 95%]
-    Tests --> Arch[NetArchTest Rules]
-    Arch --> AOT[Native AOT Smoke Test]
-    AOT --> Stryker[Stryker Mutation Gate\nBreak Threshold: 95%]
-    Stryker --> Attest[Sigstore Attestation]
-    Attest --> Publish[OIDC Trusted Publish]
+    Commit(["Code Push / PR"]) --> Restore["Restore CPM"]
+    Restore --> Build["Build TreatWarningsAsErrors"]
+    Build --> Tests["Automated Tests and Coverlet >= 95%"]
+    Tests --> Arch["BCL System.Reflection Architecture Rules"]
+    Arch --> AOT["Native AOT Smoke Test"]
+    AOT --> Stryker["Stryker Mutation Gate - Break Threshold: 95%"]
+    Stryker --> Attest["Sigstore Attestation"]
+    Attest --> Publish["OIDC Trusted Publish"]
 ```
 
 1. **Compilation Guardrails**: `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, `<WarningLevel>5</WarningLevel>`, and `<EnableTrimAnalyzer>true</EnableTrimAnalyzer>`.
-2. **Automated Test Matrix**: 551 test methods covering unit, integration, and security invariants across multi-targeting runtimes (`net8.0`, `net9.0`, `net10.0`) on Ubuntu and Windows.
-3. **Architecture Governance (NetArchTest)**: Automated validation ensuring `EricksonLopez.Security.Abstractions` maintains zero internal or external implementation dependencies.
-4. **Native AOT Smoke Test**: Dedicated executable (`tests/EricksonLopez.Security.AotSmokeTest`) compiled self-contained in CI to ensure zero runtime reflection or trimming regressions.
-5. **Mutation Testing Gate (Stryker.NET)**: Configured across all functional packages via dedicated configuration files (`stryker-*.json`) executing as a 19-job parallel matrix with a mandatory **break threshold of 95%** and consolidated quality gate reporting.
+2. **Automated Test Matrix**: Comprehensive test methods covering unit, integration, and security invariants on `.NET 10.0 LTS` (`net10.0`) across Ubuntu and Windows.
+3. **Architecture Governance (BCL `System.Reflection`)**: Zero-dependency automated validation across all 23 production assemblies ensuring `EricksonLopez.Security.Abstractions` depends strictly on BCL + `EricksonLopez.Result` and domain/cloud boundaries remain isolated.
+4. **Native AOT Smoke Test**: Dedicated executable (`tests/EricksonLopez.Security.AotSmokeTest`) referencing and runtime-verifying all 19 `IsAotCompatible=true` assemblies under self-contained `PublishAot=true` compilation in CI.
+5. **Mutation Testing Gate (Stryker.NET)**: Configured across all 22 functional production packages via canonical root configuration files (`stryker*-config.json`) executing with `concurrency: 2` and a mandatory **break threshold of 95%** (`low: 98`, `high: 100`).
 6. **Automated Dependency Maintenance**: Weekly Dependabot scans (`.github/dependabot.yml`) for NuGet packages and GitHub Actions.
 
 ---

@@ -1,41 +1,53 @@
-# Level 00: Architectural Introduction & Security Mental Model
+# Level 00: Conceptual Foundations & Cryptographic Invariants
 
-## 1. Overview & Problem Statement
-
-Building enterprise cryptographic systems requires uncompromising defense-in-depth. Common vulnerabilities in modern .NET security architectures stem from:
-- **Insecure Cipher Modes**: Legacy use of CBC mode without authentication tag validation, vulnerable to padding oracle attacks.
-- **Timing Side-Channels**: String or array comparisons using standard `==` or `SequenceEqual`, enabling remote byte-by-byte timing attacks.
-- **RAM Credential Exfiltration**: Secrets left in managed heap memory indefinitely until garbage collection, vulnerable to core dumps and process memory scraping.
-- **Key Stagnation & Hardcoded Secrets**: Lack of multi-version key rotation and automated key lifecycle state machines.
-
-`EricksonLopez.Security` eliminates these vulnerabilities through architectural constraints:
-- **AEAD By Design**: Exclusively uses authenticated encryption with associated data (**AES-256-GCM** and **ChaCha20-Poly1305**).
-- **Constant-Time Execution**: All comparisons of hashes, MACs, signatures, and tokens use `CryptographicOperations.FixedTimeEquals`.
-- **Automatic Memory Scrubbing**: Sensitive types implement `IDisposable` and immediately wipe key buffers via `CryptographicOperations.ZeroMemory`.
-- **Native AOT Compatible**: Strict trimming annotations with zero reflection in core paths.
+> **Showcase Level**: Level 0  
+> **Source Code**: [`samples/EricksonLopez.Security.Showcase/Levels/Level0_Conceptual.cs`](../../samples/EricksonLopez.Security.Showcase/Levels/Level0_Conceptual.cs)  
+> **Packages**: `EricksonLopez.Security.Abstractions`, `EricksonLopez.Security.Cryptography`
 
 ---
 
-## 2. Layered Architecture Flow
+## 1. Overview & Problem Statement
 
-```mermaid
-graph TD
-    App[Application Request / Controller / Minimal API] --> Auth[Zero Trust ABAC / API Key Filter]
-    Auth --> Envelope[Binary Security Envelope Formatter]
-    Envelope --> KeyRing[Multi-Version Key Ring & Key Lifecycle]
-    KeyRing --> Engine[AEAD Engine: AES-256-GCM / ChaCha20-Poly1305]
-    Engine --> Scrub[Span-First Buffer + ZeroMemory on Disposal]
-    KeyRing -.-> CloudAdapters["Key Store: Azure KV / AWS KMS / HashiCorp Vault (Stubs)"]
+Building enterprise cryptographic systems requires defense-in-depth enforced at the type and compiler boundary:
+- **No Unauthenticated Ciphers**: Exposes exclusively AEAD (**AES-256-GCM** and **ChaCha20-Poly1305**).
+- **Zero Accidental Log Leakage (`ELS0005`)**: `Redacted<T>` formats as `[REDACTED]` in logs, traces, and `ToString()`.
+- **Timing Side-Channel Resistance (`ELS0001`)**: Equality over secrets runs via `ConstantTimeComparer` (`CryptographicOperations.FixedTimeEquals`).
+- **Native AOT & Span-First Execution**: Zero runtime reflection across 19 runtime assemblies plus `netstandard2.0` Roslyn analyzers (`EricksonLopez.Security.Analyzers`).
+
+---
+
+## 2. Demonstrated Invariants (`Level0_Conceptual.cs`)
+
+```csharp
+using System;
+using System.Security.Cryptography;
+using EricksonLopez.Security.Abstractions.Primitives;
+using EricksonLopez.Security.Cryptography;
+using EricksonLopez.Security.Randomness;
+
+var sampleText = "Demo-PII-" + CryptographicRandom.Shared.GetHexString(8);
+var sensitivePii = new Redacted<string>(sampleText);
+Console.WriteLine($"Redacted<T>.ToString(): '{sensitivePii}'");
+
+if (!ConstantTimeComparer.Equals(sensitivePii.UnsafeValue, sampleText))
+{
+    throw new InvalidOperationException("Redacted<T> authorized boundary check failed.");
+}
+
+var nonce = new Nonce(RandomNumberGenerator.GetBytes(12));
+var salt = new Salt(RandomNumberGenerator.GetBytes(16));
+var securityStamp = SecurityStamp.New();
+Console.WriteLine($"Nonce={new Redacted<Nonce>(nonce)}, Salt={new Redacted<Salt>(salt)}, Stamp={securityStamp.Value}");
 ```
 
 ---
 
 ## 3. Architecture Comparison Matrix
 
-| Capability | Standard .NET Data Protection | Third-Party Crypto Libs | EricksonLopez.Security |
-| :--- | :--- | :--- | :--- |
-| **Cipher Policy** | Configurable (defaults to AES-CBC+HMAC) | Often exposes insecure modes | **Strict AEAD Only (AES-GCM / ChaCha20)** |
-| **Key Lifecycle** | XML key repository auto-rotation | Manual key management | **State Machine (Active -> Retired -> Revoked -> Destroyed)** |
-| **Memory Scrubbing** | Relies on GC | Variable | **Deterministic `CryptographicOperations.ZeroMemory`** |
-| **Native AOT Trimming** | Partial | Often reflection heavy | **100% Verified with Native AOT Smoke Tests** |
-| **Error Handling** | Throws `CryptographicException` | Throws exceptions | **Functional `Result<T>` with Structured Taxonomy** |
+| Capability | Standard DataProtection | Third-Party Crypto Wrappers | EricksonLopez.Security |
+|---|---|---|---|
+| **Cipher Policy** | Configurable (defaults may use CBC+HMAC) | Variable | **Strict AEAD Only (`AES-256-GCM` / `ChaCha20-Poly1305` / `HKDF-AES-GCM`)** |
+| **Key Lifecycle** | XML key store auto-rotation | Manual | **Explicit State Machine (`Active` -> `Retired` -> `Revoked` -> `Destroyed`)** |
+| **Memory Scrubbing** | Relies on GC | Variable | **Deterministic `CryptographicOperations.ZeroMemory` (`SecretBuffer` + `ELS0002`)** |
+| **Native AOT Trimming** | Partial | Reflection-heavy | **19 Runtime Assemblies Verified via `AotSmokeTest`** |
+| **Error Handling** | Exception-driven | Exception-driven | **Functional `Result` / `Result<T>` with `SecurityError`** |

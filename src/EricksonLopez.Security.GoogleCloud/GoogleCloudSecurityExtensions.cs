@@ -13,11 +13,13 @@ using EricksonLopez.Security.GoogleCloud;
 public static class GoogleCloudSecurityExtensions
 {
     /// <summary>
-    /// Registers Google Cloud KMS and Secret Manager adapters with default options.
+    /// Registers <see cref="GoogleCloudKmsKeyStore"/> as <see cref="IKeyStore"/>, <see cref="GoogleCloudSecretManagerStore"/>
+    /// as <see cref="ISecretStore"/>, and <see cref="GoogleCloudKmsKeyWrappingProvider"/> as <see cref="IKmsKeyWrappingProvider"/>
+    /// with singleton lifetimes using default options.
     /// </summary>
     /// <param name="services">The service collection to register the adapters into.</param>
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddGoogleCloudSecurity(
         this IServiceCollection services)
     {
@@ -25,12 +27,14 @@ public static class GoogleCloudSecurityExtensions
     }
 
     /// <summary>
-    /// Registers Google Cloud KMS and Secret Manager adapters.
+    /// Registers <see cref="GoogleCloudKmsKeyStore"/> as <see cref="IKeyStore"/>, <see cref="GoogleCloudSecretManagerStore"/>
+    /// as <see cref="ISecretStore"/>, and <see cref="GoogleCloudKmsKeyWrappingProvider"/> as <see cref="IKmsKeyWrappingProvider"/>
+    /// with singleton lifetimes.
     /// </summary>
     /// <param name="services">The service collection to register the adapters into.</param>
-    /// <param name="configure">The configuration delegate for Google Cloud security options.</param>
+    /// <param name="configure">The configuration delegate for <see cref="GoogleCloudSecurityOptions"/>.</param>
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="configure"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="configure"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddGoogleCloudSecurity(
         this IServiceCollection services,
         Action<GoogleCloudSecurityOptions> configure)
@@ -41,7 +45,31 @@ public static class GoogleCloudSecurityExtensions
         services.Configure(configure);
         services.AddSingleton<IKeyStore, GoogleCloudKmsKeyStore>();
         services.AddSingleton<ISecretStore, GoogleCloudSecretManagerStore>();
+        services.AddSingleton<IKmsKeyWrappingProvider, GoogleCloudKmsKeyWrappingProvider>();
 
+        return services;
+    }
+
+    /// <summary>
+    /// Registers <see cref="GoogleCloudKmsKeyWrappingProvider"/> as the singleton <see cref="IKmsKeyWrappingProvider"/>.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">Optional configuration delegate for <see cref="GoogleCloudSecurityOptions"/>.</param>
+    /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
+    public static IServiceCollection AddGoogleCloudKmsKeyWrapping(
+        this IServiceCollection services,
+        Action<GoogleCloudSecurityOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddOptions();
+        if (configure is not null)
+        {
+            services.Configure(configure);
+        }
+
+        services.AddSingleton<IKmsKeyWrappingProvider, GoogleCloudKmsKeyWrappingProvider>();
         return services;
     }
 }

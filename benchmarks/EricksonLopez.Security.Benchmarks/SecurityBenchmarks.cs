@@ -17,18 +17,29 @@ using EricksonLopez.Security.Passwords;
 using EricksonLopez.Security.Randomness;
 using EricksonLopez.Security.Tokens;
 
-/// <summary>
-/// Performance and memory allocation benchmarks for EricksonLopez.Security core cryptographic primitives.
-/// </summary>
 [MemoryDiagnoser]
 [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "BenchmarkDotNet requires instance benchmark methods.")]
-public class SecurityBenchmarks
+public class SecurityBenchmarks : IDisposable
 {
     private byte[] _key = null!;
-    private byte[] _nonce = null!;
     private byte[] _plaintext = null!;
-    private byte[] _ciphertext = null!;
-    private byte[] _tag = null!;
+
+    private byte[] _encryptNonce = null!;
+    private byte[] _encryptCiphertext = null!;
+    private byte[] _encryptTag = null!;
+
+    private byte[] _decryptNonce = null!;
+    private byte[] _decryptCiphertext = null!;
+    private byte[] _decryptTag = null!;
+
+    private byte[] _chachaEncryptNonce = null!;
+    private byte[] _chachaEncryptCiphertext = null!;
+    private byte[] _chachaEncryptTag = null!;
+
+    private byte[] _chachaDecryptNonce = null!;
+    private byte[] _chachaDecryptCiphertext = null!;
+    private byte[] _chachaDecryptTag = null!;
+
     private byte[] _decryptedBuffer = null!;
     private string _password = null!;
     private string _token = null!;
@@ -38,6 +49,7 @@ public class SecurityBenchmarks
     private Pbkdf2PasswordHasher _productionPbkdf2 = null!;
     private LegacyPbkdf2PasswordHasher _legacyPbkdf2 = null!;
     private CompositePasswordHasher _compositeHasher = null!;
+    private HmacSha256TokenHasher _tokenHasher = null!;
     private string _legacyPbkdf2Hash = null!;
     private SecurityEnvelope _envelope = null!;
     private byte[] _serializedEnvelope = null!;
@@ -47,16 +59,32 @@ public class SecurityBenchmarks
     public void Setup()
     {
         _key = new byte[32];
-        _nonce = new byte[12];
         RandomNumberGenerator.Fill(_key);
-        RandomNumberGenerator.Fill(_nonce);
 
         _plaintext = Encoding.UTF8.GetBytes("Realistic JSON confidential payload with 128 bytes of data to benchmark throughput.");
-        _ciphertext = new byte[_plaintext.Length];
-        _tag = new byte[16];
         _decryptedBuffer = new byte[_plaintext.Length];
 
-        AesGcmEncryptionEngine.Shared.Encrypt(_plaintext, _key, _nonce, _ciphertext, _tag);
+        _encryptNonce = new byte[12];
+        _encryptCiphertext = new byte[_plaintext.Length];
+        _encryptTag = new byte[16];
+
+        _decryptNonce = new byte[12];
+        _decryptCiphertext = new byte[_plaintext.Length];
+        _decryptTag = new byte[16];
+
+        _chachaEncryptNonce = new byte[12];
+        _chachaEncryptCiphertext = new byte[_plaintext.Length];
+        _chachaEncryptTag = new byte[16];
+
+        _chachaDecryptNonce = new byte[12];
+        _chachaDecryptCiphertext = new byte[_plaintext.Length];
+        _chachaDecryptTag = new byte[16];
+
+        AesGcmEncryptionEngine.Shared.Encrypt(_plaintext, _key, _decryptNonce, _decryptCiphertext, _decryptTag);
+        AesGcmEncryptionEngine.Shared.Decrypt(_decryptCiphertext, _key, _decryptNonce, _decryptTag, ReadOnlySpan<byte>.Empty, _decryptedBuffer, out _);
+
+        ChaCha20Poly1305EncryptionEngine.Shared.Encrypt(_plaintext, _key, _chachaDecryptNonce, _chachaDecryptCiphertext, _chachaDecryptTag);
+        ChaCha20Poly1305EncryptionEngine.Shared.Decrypt(_chachaDecryptCiphertext, _key, _chachaDecryptNonce, _chachaDecryptTag, ReadOnlySpan<byte>.Empty, _decryptedBuffer, out _);
 
         _password = "Password123!Secure";
         _token = "user-refresh-token-session-9876543210";
@@ -67,50 +95,69 @@ public class SecurityBenchmarks
         Array.Copy(_leftBytes, _rightBytes, 32);
 
         _fastPbkdf2 = new Pbkdf2PasswordHasher(iterations: 10_000);
-        // HARD-003: Production-realistic hasher using the actual 600,000 iteration default
-        _productionPbkdf2 = new Pbkdf2PasswordHasher(iterations: 600_000);
-        // Fast parameters suitable for benchmark iterations while exercising real legacy algorithms
+        _productionPbkdf2 = new Pbkdf2PasswordHasher(iterations: 210_000);
         _legacyPbkdf2 = new LegacyPbkdf2PasswordHasher(memorySizeKb: 1024, iterations: 1, parallelism: 1);
         _compositeHasher = new CompositePasswordHasher(
-            primaryHasher: _legacyPbkdf2,
-            additionalHashers: new[] { _fastPbkdf2 });
+            primaryHasher: _fastPbkdf2,
+            additionalHashers: [_legacyPbkdf2]);
 
-        _legacyPbkdf2Hash = _fastPbkdf2.HashPassword(_password);
+        _legacyPbkdf2Hash = _legacyPbkdf2.HashPassword(_password);
+        _tokenHasher = new HmacSha256TokenHasher(RandomNumberGenerator.GetBytes(32));
 
         _envelope = new SecurityEnvelope(
             FormatVersion: SecurityEnvelope.CurrentFormatVersion,
             Algorithm: AeadAlgorithm.Aes256Gcm,
             KeyId: KeyIdentifier.Prefixed("bench"),
             KeyVersion: KeyVersion.Initial,
-            Nonce: _nonce,
-            Tag: _tag,
-            Ciphertext: _ciphertext,
+            Nonce: _decryptNonce,
+            Tag: _decryptTag,
+            Ciphertext: _decryptCiphertext,
             AssociatedData: Encoding.UTF8.GetBytes("tenant:benchmark-tenant"));
 
         _serializedEnvelope = BinarySecurityEnvelopeSerializer.Shared.Serialize(_envelope);
         _envelopeDestination = new byte[_serializedEnvelope.Length + 64];
     }
 
+    [GlobalCleanup]
+    public void Cleanup()
+    {
+        Dispose();
+    }
+
     [Benchmark(Description = "AES-GCM 256-bit Encrypt (Span, Zero-Alloc)")]
     public void AesGcm_Encrypt_Span()
     {
-        AesGcmEncryptionEngine.Shared.Encrypt(_plaintext, _key, _nonce, _ciphertext, _tag);
+        AesGcmEncryptionEngine.Shared.Encrypt(_plaintext, _key, _encryptNonce, _encryptCiphertext, _encryptTag);
     }
 
     [Benchmark(Description = "AES-GCM 256-bit Decrypt (Span, Zero-Alloc)")]
     public void AesGcm_Decrypt_Span()
     {
-        AesGcmEncryptionEngine.Shared.Decrypt(_ciphertext, _key, _nonce, _tag, ReadOnlySpan<byte>.Empty, _decryptedBuffer, out _);
+        AesGcmEncryptionEngine.Shared.Decrypt(_decryptCiphertext, _key, _decryptNonce, _decryptTag, ReadOnlySpan<byte>.Empty, _decryptedBuffer, out _);
+    }
+
+    [Benchmark(Description = "ChaCha20-Poly1305 Encrypt (Span, Zero-Alloc)")]
+    public void ChaCha20_Encrypt_Span()
+    {
+        ChaCha20Poly1305EncryptionEngine.Shared.Encrypt(_plaintext, _key, _chachaEncryptNonce, _chachaEncryptCiphertext, _chachaEncryptTag);
+    }
+
+    [Benchmark(Description = "ChaCha20-Poly1305 Decrypt (Span, Zero-Alloc)")]
+    public void ChaCha20_Decrypt_Span()
+    {
+        ChaCha20Poly1305EncryptionEngine.Shared.Decrypt(_chachaDecryptCiphertext, _key, _chachaDecryptNonce, _chachaDecryptTag, ReadOnlySpan<byte>.Empty, _decryptedBuffer, out _);
     }
 
     [Benchmark(Description = "AES-GCM Parallel Concurrent Throughput (100 ops)")]
     public void AesGcm_Concurrent_Throughput()
     {
+        var payloadLength = _plaintext.Length;
         Parallel.For(0, 100, _ =>
         {
-            Span<byte> cipher = stackalloc byte[128];
+            Span<byte> nonce = stackalloc byte[12];
+            Span<byte> cipher = stackalloc byte[payloadLength];
             Span<byte> tag = stackalloc byte[16];
-            AesGcmEncryptionEngine.Shared.Encrypt(_plaintext, _key, _nonce, cipher, tag);
+            AesGcmEncryptionEngine.Shared.Encrypt(_plaintext, _key, nonce, cipher, tag);
         });
     }
 
@@ -120,12 +167,7 @@ public class SecurityBenchmarks
         return _fastPbkdf2.HashPassword(_password);
     }
 
-    /// <summary>
-    /// HARD-003: Benchmark using production-realistic 600,000 PBKDF2-SHA512 iterations.
-    /// This benchmark is excluded from fast CI runs by default; it represents real-world hashing cost.
-    /// Compare this with <see cref="Pbkdf2_HashPassword"/> (10K iters) to understand the ~60× difference.
-    /// </summary>
-    [Benchmark(Description = "PBKDF2-SHA512 Password Hash (600K iters — PRODUCTION COST)")]
+    [Benchmark(Description = "PBKDF2-SHA512 Password Hash (210K iters — PRODUCTION COST)")]
     public string Pbkdf2_HashPassword_Production()
     {
         return _productionPbkdf2.HashPassword(_password);
@@ -149,8 +191,8 @@ public class SecurityBenchmarks
         return BinarySecurityEnvelopeSerializer.Shared.TrySerialize(_envelope, _envelopeDestination, out _);
     }
 
-    [Benchmark(Description = "SecurityEnvelope Deserialize (Span)")]
-    public EricksonLopez.Result.Result<SecurityEnvelope> Envelope_Deserialize_Span()
+    [Benchmark(Description = "SecurityEnvelope Deserialize")]
+    public EricksonLopez.Result.Result<SecurityEnvelope> Envelope_Deserialize()
     {
         return BinarySecurityEnvelopeSerializer.Shared.Deserialize(_serializedEnvelope);
     }
@@ -167,15 +209,21 @@ public class SecurityBenchmarks
         return OpaqueTokenGenerator.Shared.GenerateUrlSafeToken(32);
     }
 
-    [Benchmark(Description = "Token Hash (SHA-256)")]
+    [Benchmark(Description = "Token Hash (HMAC-SHA-256)")]
     public string Token_Hash()
     {
-        return new HmacSha256TokenHasher().HashToken(_token);
+        return _tokenHasher.HashToken(_token);
     }
 
     [Benchmark(Description = "SecretBuffer Allocate & Dispose (ZeroMemory)")]
     public void SecretBuffer_RentAndScrub()
     {
         using var buffer = new SecretBuffer(32);
+    }
+
+    public void Dispose()
+    {
+        _tokenHasher?.Dispose();
+        GC.SuppressFinalize(this);
     }
 }

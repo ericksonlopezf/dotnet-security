@@ -11,14 +11,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
-/// <summary>
-/// Regression and verification tests for SEC-LOW-002:
-/// Multi-node distributed TOTP replay prevention via DelegateTotpReplayStore.
-/// </summary>
 public sealed class DistributedTotpReplayStoreTests
 {
     private readonly FakeTimeProvider _timeProvider = new(new DateTimeOffset(2050, 8, 30, 12, 0, 0, TimeSpan.Zero));
-    private const string Secret = "JBSWY3DPEHPK3PXP";
+    private const string Secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
     [Fact]
     public async Task DistributedReplayStore_BlocksCrossNodeReplay()

@@ -52,10 +52,6 @@ public sealed class PasswordHasherTests
         public bool NeedsRehash(string hashedPassword) => false;
     }
 
-    // ==========================================
-    // Pbkdf2PasswordHasher Tests
-    // ==========================================
-
     [Fact]
     public void Pbkdf2PasswordHasher_Constructor_ValidatesIterations()
     {
@@ -147,15 +143,11 @@ public sealed class PasswordHasherTests
         Assert.True(newHasher.NeedsRehash("$argon2id$v=19$m=65536,t=1,p=1$salt$hash"));
     }
 
-    // ==========================================
-    // LegacyPbkdf2PasswordHasher Tests
-    // ==========================================
-
     [Fact]
     public void LegacyPbkdf2PasswordHasher_Properties_And_Hash_Verify_Work()
     {
         var hasher = new LegacyPbkdf2PasswordHasher(memorySizeKb: 32768, iterations: 1, parallelism: 2, saltSizeBytes: 32);
-        // SEC-005 fix: Algorithm now returns the accurate substrate (Pbkdf2HmacSha512), not Argon2id.
+        // fix: Algorithm now returns the accurate substrate (Pbkdf2HmacSha512), not Argon2id.
         // The $argon2id$ hash prefix is a format compatibility label, not the actual algorithm.
         Assert.Equal(PasswordHashAlgorithm.Pbkdf2HmacSha512, hasher.Algorithm);
         Assert.NotNull(LegacyPbkdf2PasswordHasher.Default);
@@ -165,7 +157,7 @@ public sealed class PasswordHasherTests
         var secondHash = hasher.HashPassword(password);
         Assert.NotEqual(hash, secondHash);
 
-        // P0-001: LegacyPbkdf2PasswordHasher now uses the accurate $legacy-pbkdf2$ prefix
+        // LegacyPbkdf2PasswordHasher now uses the accurate $legacy-pbkdf2$ prefix
         Assert.StartsWith("$legacy-pbkdf2$v=19$m=32768,t=1,p=2$", hash, StringComparison.Ordinal);
 
         var verifySuccess = hasher.VerifyPassword(password, hash);
@@ -227,10 +219,6 @@ public sealed class PasswordHasherTests
         var hasher4 = new LegacyPbkdf2PasswordHasher(memorySizeKb: 65536, iterations: 3, parallelism: 4);
         Assert.True(hasher4.NeedsRehash("$legacy-pbkdf2$v=19$m=65536,t=3,x=4$salt$hash"));
     }
-
-    // ==========================================
-    // CompositePasswordHasher Tests
-    // ==========================================
 
     [Fact]
     public void CompositePasswordHasher_VerifiesDifferentFormatsAndSignalsRehash()
@@ -407,17 +395,7 @@ public sealed class PasswordHasherTests
         Assert.Equal("legacy-pbkdf2", lastRehash["security.hash.algorithm"]);
     }
 
-    // ==========================================
-    // P0-002 Regression: DoS via Malicious Iteration Count
-    // ==========================================
-
-    // FINDING-CRIT-01 (resolved): threshold is 500ms on net8 (JIT cold-start adds ~57ms overhead)
-    // and 100ms on net9/net10. The security guard (reject before PBKDF2) is correct on all TFMs.
-#if NET8_0
-    private const int TimingThresholdMs = 500;
-#else
     private const int TimingThresholdMs = 100;
-#endif
 
     [Fact]
     public void Pbkdf2PasswordHasher_MaliciousIterationsInHash_RejectsFast()
@@ -443,6 +421,9 @@ public sealed class PasswordHasherTests
         // SECURITY REGRESSION: DOS-001 — cross-tier PBKDF2.V1$ format
         var maliciousHash = $"PBKDF2.V1${int.MaxValue}${Convert.ToBase64String(new byte[16])}${Convert.ToBase64String(new byte[32])}";
         var hasher = new Pbkdf2PasswordHasher(iterations: 210_000);
+
+        // Warm up JIT to avoid measuring initial JIT compilation overhead
+        _ = hasher.VerifyPassword("warmup", "PBKDF2.V1$1$invalid");
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var result = hasher.VerifyPassword("anypassword", maliciousHash);
@@ -471,10 +452,6 @@ public sealed class PasswordHasherTests
         Assert.True(sw.ElapsedMilliseconds < TimingThresholdMs,
             $"P0-002: LegacyPbkdf2 with t={int.MaxValue} must be rejected in <{TimingThresholdMs}ms but took {sw.ElapsedMilliseconds}ms.");
     }
-
-    // ==========================================
-    // P0-001 Regression: CompositePasswordHasher dispatches $legacy-pbkdf2$ hashes correctly
-    // ==========================================
 
     [Fact]
     public void CompositePasswordHasher_WithLegacyPbkdf2PrefixHash_VerifiesAndSignalsRehash()

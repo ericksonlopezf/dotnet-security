@@ -187,4 +187,22 @@ public sealed class InMemoryTotpReplayStoreTests
         store.PruneExpiredCodes(now.Add(TimeSpan.FromSeconds(1)));
         store.ConsumedCodes.ContainsKey("key-exp").Should().BeFalse();
     }
+
+    [Fact]
+    public void TryAdd_WithInjectedTimeProvider_UsesFakeClockAndExposesMaxEntries()
+    {
+        var fakeTime = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(2030, 5, 1, 0, 0, 0, TimeSpan.Zero));
+        var store = new InMemoryTotpReplayStore(maxCapacity: 2, pruneThreshold: 1, timeProvider: fakeTime);
+        store.MaxEntries.Should().Be(2);
+
+        var t0 = fakeTime.GetUtcNow();
+        store.TryAdd("step-1", t0.AddSeconds(30)).Should().BeTrue();
+        store.TryAdd("step-2", t0.AddSeconds(30)).Should().BeTrue();
+        store.TryAdd("step-3", t0.AddSeconds(30)).Should().BeFalse("store is full of active steps and must fail closed");
+
+        fakeTime.Advance(TimeSpan.FromSeconds(31));
+        store.TryAdd("step-3", fakeTime.GetUtcNow().AddSeconds(30)).Should().BeTrue("advancing FakeTimeProvider expires old entries and frees capacity");
+
+        Assert.ThrowsAny<ArgumentException>(() => store.TryAdd(" ", t0));
+    }
 }

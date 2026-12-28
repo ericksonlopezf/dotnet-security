@@ -41,6 +41,8 @@ public sealed class AbacContextTests
         Assert.Throws<ArgumentNullException>(() => context.Set(null!, "Name", "Val"));
         Assert.Throws<ArgumentNullException>(() => context.Set("Category", null!, "Val"));
         Assert.Throws<ArgumentNullException>(() => context.Set("Category", "Name", null!));
+        Assert.Throws<ArgumentNullException>(() => context.Has(null!, "Name"));
+        Assert.Throws<ArgumentNullException>(() => context.Has("Category", null!));
     }
 
     [Fact]

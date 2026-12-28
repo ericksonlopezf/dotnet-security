@@ -12,9 +12,9 @@ using EricksonLopez.Security.Abstractions.Errors;
 /// </summary>
 /// <param name="MinimumLength">Minimum required password character length (defaults to 12 per NIST SP 800-63B).</param>
 /// <param name="MaximumLength">Maximum allowed password length (defaults to 128 to prevent computational DoS).</param>
-/// <param name="RequireDigit">Specifies a value indicating whether at least one numeric character ('0'-'9') is required.</param>
-/// <param name="RequireUppercase">Specifies a value indicating whether at least one uppercase ASCII letter ('A'-'Z') is required.</param>
-/// <param name="RequireLowercase">Specifies a value indicating whether at least one lowercase ASCII letter ('a'-'z') is required.</param>
+/// <param name="RequireDigit">Specifies a value indicating whether at least one numeric digit (<see cref="char.IsDigit(char)"/>) is required.</param>
+/// <param name="RequireUppercase">Specifies a value indicating whether at least one uppercase letter (<see cref="char.IsUpper(char)"/>) is required.</param>
+/// <param name="RequireLowercase">Specifies a value indicating whether at least one lowercase letter (<see cref="char.IsLower(char)"/>) is required.</param>
 /// <param name="RequireNonAlphanumeric">Specifies a value indicating whether at least one non-alphanumeric special character is required.</param>
 /// <param name="MaxConsecutiveRepeatedChars">Maximum allowed consecutive identical characters (0 disables check).</param>
 public sealed record PasswordPolicy(
@@ -64,6 +64,13 @@ public sealed record PasswordPolicy(
     /// <returns>A <see cref="Result"/> indicating pass or policy violation.</returns>
     public Result Validate(ReadOnlySpan<char> password)
     {
+        if (MinimumLength < 1 || MaximumLength < MinimumLength || MaxConsecutiveRepeatedChars < 0)
+        {
+            return SecurityError.SecurityPolicyViolation(
+                nameof(PasswordPolicy),
+                "Password policy configuration bounds are invalid.");
+        }
+
         if (password.Length < MinimumLength)
         {
             return SecurityError.SecurityPolicyViolation(
@@ -88,6 +95,12 @@ public sealed record PasswordPolicy(
         for (int i = 0; i < password.Length; i++)
         {
             char c = password[i];
+            if (c == '\0')
+            {
+                return SecurityError.SecurityPolicyViolation(
+                    nameof(PasswordPolicy),
+                    "Password must not contain null characters.");
+            }
 
             if (char.IsDigit(c))
             {
@@ -115,7 +128,7 @@ public sealed record PasswordPolicy(
                     {
                         return SecurityError.SecurityPolicyViolation(
                             nameof(PasswordPolicy),
-                            $"Password contains more than {MaxConsecutiveRepeatedChars} consecutive repeated characters ('{c}').");
+                            $"Password contains more than {MaxConsecutiveRepeatedChars} consecutive repeated characters.");
                     }
                 }
                 else

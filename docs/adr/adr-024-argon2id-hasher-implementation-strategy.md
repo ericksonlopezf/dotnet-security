@@ -1,7 +1,7 @@
 # ADR-024: Argon2idPasswordHasher Cryptographic Substrate and Upgrade Strategy
 
 ## Status
-Superseded by ADR-031
+Superseded by [ADR-031](./adr-031-konscious-argon2id-rfc9106-adoption.md)
 
 ## Date
 2026-09-02

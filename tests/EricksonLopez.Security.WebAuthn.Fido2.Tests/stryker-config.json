@@ -13,10 +13,15 @@
       "!**/obj/**"
     ],
     "ignore-mutations": [],
+    "reporters": [
+      "Progress",
+      "ClearText",
+      "Html",
+      "Json"
+    ],
     "ignore-methods": [
       "*SetTag*",
       "*SetStatus*",
-      "*Record*",
       "*Counter*.Add*",
       "*Log*"
     ]

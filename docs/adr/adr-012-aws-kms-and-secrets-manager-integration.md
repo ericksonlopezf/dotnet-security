@@ -16,9 +16,9 @@ Deployments hosted on Amazon Web Services (AWS) require managing cryptographic k
    - `AwsSecretsManagerSecretStore`: Implements `ISecretStore` for managing application secrets.
 3. **DI Registration**: Exposes `services.AddAwsSecurity(...)`.
 
-## Implementation Status (Production SDK & Development Mode)
-The v1.0 implementation of `AwsKmsKeyStore` and `AwsSecretsManagerSecretStore` provides production-grade integration directly with `AWSSDK.KeyManagementService` (via `IAmazonKeyManagementService`) and `AWSSDK.SecretsManager` (via `IAmazonSecretsManager`). For local development and CI testing environments without active AWS credentials, setting `AwsKmsOptions.EnableDevelopmentInMemoryStub = true` enables a thread-safe in-memory test double backed by `ConcurrentDictionary`.
+## Implementation Status (Production SDK & Testing)
+The v2.0.0 implementation of `AwsKmsKeyStore` and `AwsSecretsManagerSecretStore` provides production-grade integration directly with `AWSSDK.KeyManagementService` (KMS DEK envelope key wrapping via `IAmazonKeyManagementService`) and `AWSSDK.SecretsManager` (via `IAmazonSecretsManager`); see [Showcase Level 09](../../samples/EricksonLopez.Security.Showcase/Levels/Level9_ExtensionsAndCloudKms.cs). For local development and CI testing environments without active AWS credentials, consumers use the dedicated in-memory test doubles in `EricksonLopez.Security.Testing` (`FakeKeyStore`, `FakeSecretProtector`, `FakeSecretStore`).
 
 ## Consequences
-- **Positive**: Native AWS KMS and Secrets Manager integration with hardware-backed KMS customer managed keys (CMK) is fully operational in v1.0, with zero cloud dependencies required for local testing when development stub mode is active.
+- **Positive**: Native AWS KMS and Secrets Manager integration with hardware-backed KMS customer managed keys (CMK) is fully operational in v1.0, while local test doubles remain strictly isolated in `EricksonLopez.Security.Testing`.
 - **Negative**: Applications targeting live AWS KMS require configured AWS IAM credentials or IAM Roles for Service Accounts (IRSA).

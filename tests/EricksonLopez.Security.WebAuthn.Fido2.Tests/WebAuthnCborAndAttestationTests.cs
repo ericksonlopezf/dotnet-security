@@ -83,7 +83,7 @@ public sealed class WebAuthnCborAndAttestationTests
         var res3 = await _service.VerifyRegistrationAsync(new AuthenticatorAttestationRawResponse("1", [1], clientDataJson, w3.Encode()), challenge, [1]);
         res3.IsFailure.Should().BeTrue();
 
-        // 4. attStmt with response as byte string
+        // 4. attStmt with response as byte string when fmt="none" -> rejected by NoneAttestationVerifier because attStmt is non-empty!
         var w4 = new CborWriter(CborConformanceMode.Lax);
         w4.WriteStartMap(3);
         w4.WriteTextString("fmt");
@@ -97,8 +97,12 @@ public sealed class WebAuthnCborAndAttestationTests
         w4.WriteEndMap();
         w4.WriteEndMap();
 
+        var parsed4 = _service.ParseAttestationObject(w4.Encode());
+        parsed4.IsSuccess.Should().BeTrue();
+        parsed4.Value.Statement.RawBytes.Should().Equal([1, 2, 3]);
+
         var res4 = await _service.VerifyRegistrationAsync(new AuthenticatorAttestationRawResponse("1", [1], clientDataJson, w4.Encode()), challenge, [1]);
-        res4.IsSuccess.Should().BeTrue();
+        res4.IsFailure.Should().BeTrue();
     }
 
     [Fact]
@@ -236,7 +240,7 @@ public sealed class WebAuthnCborAndAttestationTests
         resTrunc.Error.Description.Should().Be("AuthenticatorData too short: expected at least 37 bytes, got 3.");
         resTrunc.Error.Description.Should().NotContain("Failed to parse attestationObject CBOR");
 
-        // Indefinite length map with break byte
+        // Indefinite length map with break byte -> rejected (canonical definite-length CBOR required)
         var wIndef = new CborWriter(CborConformanceMode.Lax);
         wIndef.WriteStartMap(null);
         wIndef.WriteTextString("fmt");
@@ -248,7 +252,7 @@ public sealed class WebAuthnCborAndAttestationTests
         wIndef.WriteEndMap();
         wIndef.WriteEndMap();
         var resIndef = _service.ParseAttestationObject(wIndef.Encode());
-        resIndef.IsSuccess.Should().BeTrue();
+        resIndef.IsFailure.Should().BeTrue();
 
         // Trailing data after attestationObject
         var wNormal = w.Encode();

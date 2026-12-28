@@ -21,8 +21,6 @@ public static class SecurityMeter
     /// <summary>Provides the shared <see cref="Meter"/> instance.</summary>
     public static readonly Meter Instance = new(MeterName, "1.1.0");
 
-    // ── Counters ────────────────────────────────────────────────────────────────
-
     /// <summary>
     /// Gets a counter for the total number of successful AEAD encrypt operations.
     /// Tags: <c>security.algorithm</c> (e.g. "aes-256-gcm").
@@ -35,7 +33,7 @@ public static class SecurityMeter
 
     /// <summary>
     /// Gets a counter for the total number of successful AEAD decrypt operations.
-    /// Tags: <c>security.algorithm</c>, <c>security.key.version</c>.
+    /// Tags: <c>security.algorithm</c>.
     /// </summary>
     public static readonly Counter<long> DecryptTotal =
         Instance.CreateCounter<long>(
@@ -45,7 +43,6 @@ public static class SecurityMeter
 
     /// <summary>
     /// Gets a counter for the total number of key rotation events.
-    /// Tags: <c>security.key.version</c> (the new version).
     /// </summary>
     public static readonly Counter<long> KeyRotationsTotal =
         Instance.CreateCounter<long>(
@@ -55,7 +52,7 @@ public static class SecurityMeter
 
     /// <summary>
     /// Gets a counter for the total number of key revocation events.
-    /// Tags: <c>security.key.version</c>, <c>security.result</c> (e.g. "success", "already_revoked").
+    /// Tags: <c>security.result</c> (e.g. "success", "already_revoked").
     /// </summary>
     public static readonly Counter<long> KeyRevocationsTotal =
         Instance.CreateCounter<long>(
@@ -65,7 +62,7 @@ public static class SecurityMeter
 
     /// <summary>
     /// Gets a counter for the total number of permanent key destruction events.
-    /// Tags: <c>security.key.version</c>, <c>security.result</c> (e.g. "success", "failed").
+    /// Tags: <c>security.result</c> (e.g. "success", "failed").
     /// </summary>
     public static readonly Counter<long> KeyDestructionsTotal =
         Instance.CreateCounter<long>(
@@ -94,14 +91,12 @@ public static class SecurityMeter
             unit: "{verifications}",
             description: "Total number of password verification attempts.");
 
-    // ── Histograms ──────────────────────────────────────────────────────────────
-
     /// <summary>
     /// Gets a histogram measuring the duration of <c>LegacyPbkdf2PasswordHasher</c> password hashing operations in milliseconds.
     /// This is the primary latency signal for password security tuning.
     /// </summary>
     /// <remarks>
-    /// <strong>v1.x substrate</strong>: <c>LegacyPbkdf2PasswordHasher</c> uses PBKDF2-HMAC-SHA512
+    /// v1.x substrate: <c>LegacyPbkdf2PasswordHasher</c> uses PBKDF2-HMAC-SHA512
     /// internally (effective iterations = <c>time_cost × 70,000</c>). Latency values measured
     /// by this histogram reflect PBKDF2 execution time, not RFC 9106 Argon2id memory-hard hashing.
     /// Use this data to tune <c>LegacyPbkdf2PasswordHasher(iterations)</c> to achieve your target
@@ -122,4 +117,13 @@ public static class SecurityMeter
             "security.pbkdf2.hashing_duration_ms",
             unit: "ms",
             description: "Duration of PBKDF2 password hashing operations in milliseconds.");
+
+    /// <summary>
+    /// Gets a histogram measuring the duration of RFC 9106 Argon2id password hashing operations in milliseconds.
+    /// </summary>
+    public static readonly Histogram<double> Argon2idHashingDurationMs =
+        Instance.CreateHistogram<double>(
+            "security.passwords.argon2id.duration",
+            unit: "ms",
+            description: "Duration of Argon2id password hashing operations in milliseconds.");
 }

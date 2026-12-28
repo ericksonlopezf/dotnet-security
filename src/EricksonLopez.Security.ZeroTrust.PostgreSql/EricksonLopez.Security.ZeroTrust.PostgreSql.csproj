@@ -1,0 +1,32 @@
+<!-- Copyright © Erickson Lopez. MIT License. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>EricksonLopez.Security.ZeroTrust.PostgreSql</AssemblyName>
+    <RootNamespace>EricksonLopez.Security.ZeroTrust.PostgreSql</RootNamespace>
+    <PackageId>EricksonLopez.Security.ZeroTrust.PostgreSql</PackageId>
+    <Description>PostgreSQL-backed durable token and principal revocation store for EricksonLopez.Security.ZeroTrust. Implements fail-closed ITokenRevocationStore and ITokenDenyList over Npgsql with Native AOT compatibility.</Description>
+    <PackageTags>$(CommonPackageTags);zero-trust;postgresql;npgsql;token-revocation;deny-list;fail-closed;native-aot</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EricksonLopez.Security.Abstractions\EricksonLopez.Security.Abstractions.csproj" />
+    <ProjectReference Include="..\EricksonLopez.Security.ZeroTrust\EricksonLopez.Security.ZeroTrust.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="EricksonLopez.Result" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Options" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="EricksonLopez.Security.ZeroTrust.PostgreSql.Tests" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+  </ItemGroup>
+
+</Project>

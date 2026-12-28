@@ -10,6 +10,7 @@ using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.Result;
 using EricksonLopez.Security.Abstractions.Errors;
@@ -120,6 +121,9 @@ public sealed class DiagnosticsTests
         Assert.Equal("security.pbkdf2.hashing_duration_ms", SecurityMeter.Pbkdf2HashingDurationMs.Name);
         Assert.Equal("ms", SecurityMeter.Pbkdf2HashingDurationMs.Unit);
         Assert.Equal("Duration of PBKDF2 password hashing operations in milliseconds.", SecurityMeter.Pbkdf2HashingDurationMs.Description);
+
+        Assert.Equal("security.passwords.argon2id.duration", SecurityMeter.Argon2idHashingDurationMs.Name);
+        Assert.Equal("ms", SecurityMeter.Argon2idHashingDurationMs.Unit);
     }
 
     [Fact]
@@ -330,6 +334,7 @@ public sealed class DiagnosticsTests
         var argon2 = Argon2idPasswordHasher.Default;
         var argonHash = argon2.HashPassword("ArgonPass123!");
 
+        Assert.Contains(recordedDoubles, r => r.InstrumentName == "security.passwords.argon2id.duration");
         Assert.Contains(stoppedActivities, a => a.OperationName == SecurityActivitySource.HashPasswordOperation &&
             (string?)a.GetTagItem(SecurityActivitySource.TagHashAlgorithm) == "argon2id" &&
             (string?)a.GetTagItem(SecurityActivitySource.TagResult) == "success");
@@ -455,13 +460,14 @@ public sealed class DiagnosticsTests
 
         Assert.Equal(2, rotatedKey.Metadata.Version.Value);
         Assert.Contains(recordedLongs, r => r.InstrumentName == "security.key.rotations_total" &&
-            (int?)r.Tags.GetValueOrDefault(SecurityActivitySource.TagKeyVersion) == 2);
+            !r.Tags.ContainsKey(SecurityActivitySource.TagKeyVersion) &&
+            (string?)r.Tags.GetValueOrDefault("security.key.purpose") == "Encryption");
 
         var revokeResult = await manager.RevokeKeyAsync(rotatedKey.Metadata.KeyId, rotatedKey.Metadata.Version, "Decommissioned");
         Assert.True(revokeResult.IsSuccess);
 
         Assert.Contains(recordedLongs, r => r.InstrumentName == "security.key.revocations_total" &&
-            (int?)r.Tags.GetValueOrDefault(SecurityActivitySource.TagKeyVersion) == 2 &&
+            !r.Tags.ContainsKey(SecurityActivitySource.TagKeyVersion) &&
             (string?)r.Tags.GetValueOrDefault(SecurityActivitySource.TagResult) == "success");
 
         var failingStore = new StubFailingKeyStore();
@@ -469,7 +475,7 @@ public sealed class DiagnosticsTests
         var failRevoke = await failingManager.RevokeKeyAsync(new KeyIdentifier("k"), new KeyVersion(5), "reason");
         Assert.True(failRevoke.IsFailure);
         Assert.Contains(recordedLongs, r => r.InstrumentName == "security.key.revocations_total" &&
-            (int?)r.Tags.GetValueOrDefault(SecurityActivitySource.TagKeyVersion) == 5 &&
+            !r.Tags.ContainsKey(SecurityActivitySource.TagKeyVersion) &&
             (string?)r.Tags.GetValueOrDefault(SecurityActivitySource.TagResult) == "failed");
     }
 

@@ -13,19 +13,28 @@ using EricksonLopez.Security.WebAuthn.Fido2.Models;
 
 /// <summary>
 /// Verifies the "fido-u2f" WebAuthn attestation statement format per
-/// §8.6 of the W3C WebAuthn Level 2 specification and the FIDO U2F Message Formats specification.
+/// §8.6 of the W3C WebAuthn Level 2/3 specification and the FIDO U2F Message Formats specification.
 /// </summary>
-/// <remarks>
-/// FIDO U2F (CTAP1) attestation uses ECDSA over P-256 with the verificationData
-/// constructed as: 0x00 || rpIdHash (32) || clientDataHash (32) || credentialId || publicKeyU2F (65 bytes uncompressed).
-/// The attestation certificate public key must be an EC P-256 key.
-/// </remarks>
 public sealed class FidoU2FAttestationVerifier : IAttestationVerifier
 {
     /// <summary>
     /// Gets the attestation statement format identifier ("fido-u2f").
     /// </summary>
     public string Format => "fido-u2f";
+
+    private readonly IAttestationTrustStore? _trustStore;
+    private readonly WebAuthnOptions? _options;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="FidoU2FAttestationVerifier"/> class.
+    /// </summary>
+    /// <param name="trustStore">The optional attestation trust store.</param>
+    /// <param name="options">The optional WebAuthn options.</param>
+    public FidoU2FAttestationVerifier(IAttestationTrustStore? trustStore = null, Microsoft.Extensions.Options.IOptions<WebAuthnOptions>? options = null)
+    {
+        _trustStore = trustStore;
+        _options = options?.Value;
+    }
 
     /// <inheritdoc />
     public Result Verify(AttestationStatement statement, AuthenticatorData authData, byte[] clientDataHash)
@@ -44,7 +53,7 @@ public sealed class FidoU2FAttestationVerifier : IAttestationVerifier
                 "Self-attestation is not defined in the FIDO-U2F format."));
         }
 
-        // 2. Verify attested credential data is present
+        // 2. Verify attested credential data is present and AAGUID is 0x00..00 per W3C WebAuthn §8.6 Step 5
         if (authData.AttestedCredentialData is null)
         {
             return Result.Failure(SecurityError.InvalidToken(
@@ -52,13 +61,26 @@ public sealed class FidoU2FAttestationVerifier : IAttestationVerifier
         }
 
         var credData = authData.AttestedCredentialData;
+        if (credData.Aaguid != Guid.Empty)
+        {
+            return Result.Failure(SecurityError.SecurityPolicyViolation(
+                "WebAuthn.U2F.Aaguid",
+                "FIDO-U2F authenticatorData AAGUID must be all zero bytes (Guid.Empty) per W3C WebAuthn §8.6."));
+        }
+
         var coseKey = credData.PublicKey;
 
-        // 3. Verify the public key is EC P-256 (COSE kty=2, crv=1, alg=-7)
+        // 3. Verify the public key is EC P-256 with ES256 (COSE kty=2, crv=1, alg=-7)
         if (coseKey.KeyType != CoseKeyType.Ec2)
         {
             return Result.Failure(SecurityError.InvalidToken(
                 $"FIDO-U2F attestation requires EC2 public key (kty=2). Got kty={(int)coseKey.KeyType}."));
+        }
+
+        if (coseKey.Algorithm != CoseAlgorithmIdentifier.ES256)
+        {
+            return Result.Failure(SecurityError.InvalidToken(
+                $"FIDO-U2F attestation requires ES256 algorithm (alg=-7). Got alg={(int)coseKey.Algorithm}."));
         }
 
         if (coseKey.Curve != CoseEllipticCurve.P256)
@@ -83,11 +105,7 @@ public sealed class FidoU2FAttestationVerifier : IAttestationVerifier
         X509Certificate2 attCert;
         try
         {
-#if NET9_0_OR_GREATER
             attCert = X509CertificateLoader.LoadCertificate(statement.X5c[0]);
-#else
-            attCert = new X509Certificate2(statement.X5c[0]);
-#endif
         }
         catch (CryptographicException ex)
         {
@@ -97,6 +115,19 @@ public sealed class FidoU2FAttestationVerifier : IAttestationVerifier
 
         using (attCert)
         {
+            var trustAnchors = _trustStore?.GetTrustAnchors(Format, credData.Aaguid) ?? Array.Empty<X509Certificate2>();
+            var allowUntrusted = _options?.AllowUntrustedAttestation ?? false;
+            var trustResult = AttestationTrustValidator.ValidateTrustChain(
+                attCert,
+                statement.X5c,
+                trustAnchors,
+                allowUntrusted,
+                _options?.TimeProvider);
+            if (trustResult.IsFailure)
+            {
+                return trustResult;
+            }
+
             using var ecKey = attCert.GetECDsaPublicKey();
             if (ecKey is null)
             {
@@ -105,7 +136,6 @@ public sealed class FidoU2FAttestationVerifier : IAttestationVerifier
             }
 
             var ecParams = ecKey.ExportParameters(false);
-            // NIST P-256 OID: 1.2.840.10045.3.1.7
             if (!IsNistP256Curve(ecParams.Curve))
             {
                 return Result.Failure(SecurityError.InvalidToken(
@@ -117,10 +147,13 @@ public sealed class FidoU2FAttestationVerifier : IAttestationVerifier
             byte[] credentialId = credData.CredentialId;
             var verificationData = new byte[1 + 32 + clientDataHash.Length + credentialId.Length + 65];
             int offset = 0;
-            verificationData[offset++] = 0x00;                                // reserved byte
-            authData.RpIdHash.CopyTo(verificationData, offset); offset += 32;
-            clientDataHash.CopyTo(verificationData, offset); offset += clientDataHash.Length;
-            credentialId.CopyTo(verificationData, offset); offset += credentialId.Length;
+            verificationData[offset++] = 0x00;
+            authData.RpIdHash.CopyTo(verificationData, offset);
+            offset += 32;
+            clientDataHash.CopyTo(verificationData, offset);
+            offset += clientDataHash.Length;
+            credentialId.CopyTo(verificationData, offset);
+            offset += credentialId.Length;
             u2fPublicKey.CopyTo(verificationData, offset);
 
             // 7. Verify the ECDSA-P256-SHA256 signature over verificationData

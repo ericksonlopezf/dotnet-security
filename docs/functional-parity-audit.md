@@ -1,9 +1,9 @@
 # Exhaustive Functional Parity Audit — EricksonLopez.Security
 
-> Audit Report Version: 1.0.0  
-> Date: 2026-09-02  
-> Audited Ecosystem: `EricksonLopez.Security` v1.0.0  
-> Target Frameworks: .NET 8.0, .NET 9.0, .NET 10.0  
+> Audit Report Version: 2.0.0  
+> Date: 2026-12-09  
+> Audited Ecosystem: `EricksonLopez.Security` v2.0.0 (23 packages)  
+> Target Frameworks: .NET 10.0 LTS (`net10.0`), `netstandard2.0` (`EricksonLopez.Security.Analyzers`)  
 > Methodology: Evidence-based. Analysis of active source code, ADRs, test suites, and project architecture.
 
 ---
@@ -30,10 +30,10 @@
 
 ## 1. Executive Summary
 
-`EricksonLopez.Security` is a unified security and cryptographic primitives ecosystem for .NET engineered under strict tenets of Clean Architecture, Native AOT compilation, zero-allocation span ergonomics, and misuse resistance. Across 21 published NuGet packages, 567 passing automated test methods on .NET 8, 9, and 10, and 30 documented Architecture Decision Records (ADRs), the ecosystem provides an enterprise-grade alternative to the fragmented and permissive-by-default libraries of the .NET ecosystem.
+`EricksonLopez.Security` is a unified security and cryptographic primitives ecosystem for .NET engineered under strict tenets of Clean Architecture, Native AOT compilation, zero-allocation span ergonomics, and misuse resistance. Across 23 published NuGet packages and documented Architecture Decision Records (ADRs), the ecosystem provides a unified, fail-closed alternative to the fragmented and permissive-by-default libraries of the .NET ecosystem.
 
 ### Executive Verdict
-The library achieves **100% functional parity across all P0 requirements** in symmetric cryptography, multi-version key management, password hashing, token security, and cloud secrets protection. It outperforms all direct competitors in memory safety (`CryptographicOperations.ZeroMemory` on dispose), type-safe log redaction (`Redacted<T>`), HKDF-enhanced ephemeral key isolation (`HybridPostQuantumEncryptionEngine` with ML-KEM-768 format slot reserved for v2.x per ADR-025), socket-level SSRF defense (`SafeSocketsHttpHandler`), and Native AOT compatibility with zero reflection in the core engine.
+The library achieves **100% functional parity across all P0 requirements** in symmetric cryptography, multi-version key management, password hashing, token security, and cloud secrets protection. It outperforms all direct competitors in memory safety (`CryptographicOperations.ZeroMemory` on dispose), type-safe log redaction (`Redacted<T>`), classical HKDF-enhanced per-message key isolation (`HkdfAesGcmEncryptionEngine` per ADR-025), genuine RFC 9106 memory-hard Argon2id (`ADR-031`), socket-level SSRF defense (`SafeSocketsHttpHandler`), and Native AOT compatibility across 19 runtime packages.
 
 **Overall Competitive Stance**: **FUNCTIONALLY SUPERIOR** compared to direct competitors across core domains.
 
@@ -41,28 +41,30 @@ The library achieves **100% functional parity across all P0 requirements** in sy
 
 ## 2. Audit Scope
 
-### Audited Packages (21 Packable NuGet Libraries)
+### Audited Packages (23 Packable NuGet Libraries)
 
 | Package | Architectural Responsibility | Primary Contracts & Types |
 |---|---|---|
 | `EricksonLopez.Security.Abstractions` | Domain contracts, value objects, error catalog, policies | `KeyIdentifier`, `Redacted<T>`, `SecurityEnvelope`, `SecurityError` |
 | `EricksonLopez.Security` | Core AEAD, binary envelopes, key lifecycle, passwords, secrets | `AesGcmSecretProtector`, `KeyLifecycleManager`, `CompositePasswordHasher` |
 | `EricksonLopez.Security.Cryptography` | Direct cryptographic engines, constant-time primitives | `ConstantTimeComparer`, `TimingSafeString`, `CryptographicRandom` |
-| `EricksonLopez.Security.AspNetCore` | Web middleware, security response headers, API key auth | `SecurityHeadersMiddleware`, `ApiKeyAuthenticationMiddleware` |
+| `EricksonLopez.Security.AspNetCore` | Web middleware, RFC 9449 DPoP, security headers, API key auth | `SecurityHeadersMiddleware`, `DPoPProofValidator`, `ApiKeyAuthenticationMiddleware` |
+| `EricksonLopez.Security.Mediator` | Fail-closed Zero Trust mediator pipeline authorization | `ZeroTrustAuthorizationBehavior<TRequest, TResponse>`, `AddZeroTrustMediatorAuthorization` |
 | `EricksonLopez.Security.Network` | SSRF defense, CIDR range parsing, socket-level filters | `SafeSocketsHttpHandler`, `SafeDnsResolver`, `IpAddressRange` |
 | `EricksonLopez.Security.Mfa` | RFC 6238 TOTP, HOTP, recovery codes, otpauth URI | `TotpService`, `RecoveryCodeGenerator`, `Base32Encoding` |
-| `EricksonLopez.Security.ZeroTrust` | NIST SP 800-162 / XACML Attribute-Based Access Control | `AbacPolicyEngine`, `AbacContext`, `AbacEvaluationResult` |
+| `EricksonLopez.Security.ZeroTrust` | NIST SP 800-162 / XACML Attribute-Based Access Control | `AbacPolicyEngine`, `AbacContext`, `AbacEvaluationResult`, `ITokenRevocationStore` |
+| `EricksonLopez.Security.ZeroTrust.PostgreSql` | Durable PostgreSQL token revocation store (`NpgsqlDataSource`) | `PostgreSqlTokenRevocationStore`, `ZeroTrustPostgreSqlOptions`, `AddZeroTrustPostgreSqlRevocationStore` |
 | `EricksonLopez.Security.WebAuthn.Fido2` | WebAuthn Level 3 Passkeys ceremony orchestration | `WebAuthnCeremonyService`, `AuthenticatorDataParser` |
 | `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | FIDO Alliance Metadata Service v3 client & BLOB cache | `IMds3MetadataService`, `HttpMds3MetadataService`, `Mds3Options` |
 | `EricksonLopez.Security.Saml2` | SAML 2.0 SP engine, anti-XSW validator, SLO, SP metadata | `Saml2Service`, `Saml2XswValidator`, `Saml2AssertionDecryptor` |
-| `EricksonLopez.Security.Pki` | X.509 certificate chain validation, custom trust anchors | `CertificateChainValidator`, `PkiValidationOptions` |
+| `EricksonLopez.Security.Pki` | X.509 certificate chain validation, custom trust anchors | `CertificateChainValidator`, `PkiOptions`, `CertificateValidationOptions` |
 | `EricksonLopez.Security.Privacy.Hibp` | Have I Been Pwned k-anonymity password breach client | `HaveIBeenPwnedClient`, `PasswordPwnedValidator` |
 | `EricksonLopez.Security.Cryptography.XmlDSig` | W3C XML Digital Signatures (RFC 3275) | `XmlDigitalSignatureService`, `XmlDSigOptions` |
 | `EricksonLopez.Security.Cryptography.Pkcs11` | Hardware Security Module (HSM) adapter via PKCS#11 | `Pkcs11HsmAdapter`, `Pkcs11Session`, `Pkcs11SignatureEngine` |
-| `EricksonLopez.Security.Azure` | Azure Key Vault Keys and Secrets Store adapter (in-memory stub) | `AzureKeyVaultKeyStore`, `AzureKeyVaultSecretStore` |
-| `EricksonLopez.Security.Aws` | AWS KMS and AWS Secrets Manager Store adapter (in-memory stub) | `AwsKmsKeyStore`, `AwsSecretsManagerSecretStore` |
-| `EricksonLopez.Security.GoogleCloud` | Google Cloud KMS and Secret Manager Store adapter (in-memory double) | `GoogleCloudKeyStore`, `GoogleCloudSecretStore` |
-| `EricksonLopez.Security.HashiCorpVault` | HashiCorp Vault Transit Engine and KV v2 adapter (in-memory stub) | `HashiCorpVaultKeyStore`, `HashiCorpVaultSecretStore` |
+| `EricksonLopez.Security.Azure` | Azure Key Vault Keys (envelope wrapping) and Secrets Store SDK adapter | `AzureKeyVaultKeyStore`, `AzureKeyVaultSecretStore` |
+| `EricksonLopez.Security.Aws` | AWS KMS (envelope wrapping) and Secrets Manager SDK adapter | `AwsKmsKeyStore`, `AwsSecretsManagerSecretStore` |
+| `EricksonLopez.Security.GoogleCloud` | Google Cloud KMS (envelope wrapping) and Secret Manager SDK adapter | `GoogleCloudKmsKeyStore`, `GoogleCloudSecretManagerStore` |
+| `EricksonLopez.Security.HashiCorpVault` | HashiCorp Vault Transit Engine and KV v2 REST API adapter | `HashiCorpVaultKeyStore`, `HashiCorpVaultSecretStore` |
 | `EricksonLopez.Security.OpenTelemetry` | Distributed tracing & metrics instrumentation satellite | `SecurityOpenTelemetryExtensions`, `SecurityActivitySource` |
 | `EricksonLopez.Security.Testing` | Test doubles, deterministic RNG, cryptographic assertions | `FakeKeyStore`, `FakePasswordHasher`, `SecurityAssert` |
 | `EricksonLopez.Security.Analyzers` | Roslyn Diagnostic Analyzers (`ELS0001`–`ELS0005`) | Compile-time analyzers for timing leaks and undisposed secrets |
@@ -103,11 +105,11 @@ The library achieves **100% functional parity across all P0 requirements** in sy
 
 | Capability Domain | Industry Benchmark | EricksonLopez.Security Status | Assessment |
 |---|---|---|---|
-| **Symmetric Encryption** | `Microsoft.AspNetCore.DataProtection`, `NSec` | `SUPERSET` | AEAD only (AES-256-GCM, ChaCha20-Poly1305, HKDF-SHA512 per-operation key derivation with ML-KEM-768 format slot reserved for v2.x). Eliminates CBC/ECB. |
+| **Symmetric Encryption** | `Microsoft.AspNetCore.DataProtection`, `NSec` | `SUPERSET` | AEAD only (AES-256-GCM, ChaCha20-Poly1305, classical HKDF-SHA256/512 per-message key derivation per ADR-025). Eliminates CBC/ECB. |
 | **Key Lifecycle** | `DataProtection` KeyRing | `SUPERSET` | Explicit state machine (`Active` $\rightarrow$ `Retired` $\rightarrow$ `Revoked` $\rightarrow$ `Destroyed`) with instant revocation. |
-| **Password Hashing** | `ASP.NET Identity`, `BCrypt.Net` | `SUPERSET` | PBKDF2-SHA512 (210k iters) + Argon2id with automatic transparent rehash migration. |
-| **API Keys & Tokens** | `AspNetCore.Authentication.ApiKey` | `SUPERSET` | Structured prefix format + SHA-256 hashed storage + constant-time comparison. |
-| **Secrets Protection** | `Azure Key Vault`, `VaultSharp` | `FULL PARITY` | High-level `ISecretProtector` envelope abstraction + multi-cloud satellite adapters (in-memory stubs in v1.x). |
+| **Password Hashing** | `ASP.NET Identity`, `BCrypt.Net` | `SUPERSET` | PBKDF2-SHA512 (210k iters) + genuine RFC 9106 memory-hard Argon2id (64 MiB) with automatic transparent rehash migration. |
+| **API Keys & Tokens** | `AspNetCore.Authentication.ApiKey` | `SUPERSET` | Structured prefix format + keyed HMAC-SHA256 storage + constant-time comparison. |
+| **Secrets Protection** | `Azure Key Vault`, `VaultSharp` | `FULL PARITY` | High-level `ISecretProtector` envelope abstraction + live multi-cloud KMS/Secrets SDK adapters. |
 | **Multi-Factor Auth (MFA)**| `OtpNet` | `SUPERSET` | RFC 6238 TOTP, HOTP, emergency recovery codes, and otpauth URI generator. |
 | **WebAuthn / Passkeys** | `Fido2-net-lib` | `FULL PARITY` | Full L3 ceremonies, Packed, TPM 2.0, SafetyNet, FIDO-U2F attestation, and MDS3 cache. |
 | **SAML 2.0 Service Provider** | `Sustainsys.Saml2` | `FULL PARITY` | SP-initiated SSO, IdP-initiated SSO, SLO, anti-XSW validation, SP metadata generation. |
@@ -126,7 +128,7 @@ The library achieves **100% functional parity across all P0 requirements** in sy
 | Dimension | `Microsoft.AspNetCore.DataProtection` | `EricksonLopez.Security` | Technical Verdict |
 |---|---|---|---|
 | **Cipher Engine** | AES-256-CBC + HMAC-SHA256 (manual composition) | AES-256-GCM / ChaCha20-Poly1305 (single-pass AEAD) | **EL.Security Superior**: CBC mode vulnerable to padding oracle attacks if misconfigured. |
-| **Post-Quantum Cryptography**| None | HKDF-Enhanced AES-256-GCM (substrate: HKDF-SHA512; ML-KEM-768 format slot reserved for v2.x per ADR-025) | **EL.Security Unique**: Per-operation ephemeral key isolation and replay resistance (quantum resistance planned for v2.x). |
+| **Per-Message Key Isolation**| None | Classical HKDF-Enhanced AES-256-GCM (`HkdfAesGcmEncryptionEngine`, HKDF-SHA256/512; ML-KEM-768 planned once inbox in .NET per ADR-025) | **EL.Security Unique**: Per-operation ephemeral subkey isolation (classical, not post-quantum today). |
 | **Key State Machine** | Automatic rotation, no explicit revocation | `Active` $\rightarrow$ `Retired` $\rightarrow$ `Revoked` $\rightarrow$ `Destroyed` | **EL.Security Superior**: Immediate emergency revocation kill-switch. |
 | **Memory Scrubbing** | Retained in GC heap until collection | `CryptographicOperations.ZeroMemory` on `Dispose()` | **EL.Security Superior**: Deterministic RAM wiping for ephemeral keys. |
 | **Native AOT Compatibility**| Reflection-based XML key serialization | 100% trim-safe, zero reflection in core | **EL.Security Superior**: Compiles cleanly with `TreatWarningsAsErrors=true`. |
@@ -142,7 +144,7 @@ The library achieves **100% functional parity across all P0 requirements** in sy
 |---|---|---|---|
 | **Default Algorithm** | PBKDF2-HMAC-SHA256 (100,000 iters) | PBKDF2-HMAC-SHA512 (210,000 iters) / Argon2id | **EL.Security Superior**: Exceeds OWASP 2024 minimum guidelines. |
 | **Memory-Hard Hashing** | None | Argon2id with MCF serialization | **EL.Security Superior**: Resilient against GPU/ASIC password cracking. |
-| **Transparent Rehash** | Requires manual logic in application code | `CompositePasswordHasher` signals `SuccessRehashNeeded` | **EL.Security Superior**: Seamless zero-downtime hash upgrades. |
+| **Transparent Rehash** | Requires manual logic in application code | `CompositePasswordHasher` signals `SuccessRehashNeeded` | **EL.Security Superior**: Zero-downtime incremental hash upgrades. |
 | **Password Policy** | Basic Identity options (string checks) | Span-based NIST SP 800-63B policy (0 B heap allocations) | **EL.Security Superior**: Zero-allocation policy evaluation. |
 
 ---
@@ -182,7 +184,7 @@ The library achieves **100% functional parity across all P0 requirements** in sy
 | Single Logout (SLO) | Supported | Supported (`CreateLogoutRequest`, `ProcessLogoutResponseAsync`) | `FULL PARITY` |
 | Anti-XSW Validation | Basic | Comprehensive 8-vector defense (`Saml2XswValidator`) | `SUPERSET` |
 | SP Metadata Generation | Supported | Supported (`GenerateSpMetadata`) | `FULL PARITY` |
-| Native AOT Ready | No | Yes | `SUPERSET` |
+| Native AOT Ready | No | No (`<IsAotCompatible>false</IsAotCompatible>` due to `System.Security.Cryptography.Xml`) | `FULL PARITY` |
 
 ---
 
@@ -195,19 +197,19 @@ The library achieves **100% functional parity across all P0 requirements** in sy
 
 ## 12. Cloud Adapters & Hardware Security Modules (HSM)
 
-| Provider | Key Management Adapter | Secret Management Adapter | Implementation Status (v1.x) |
+| Provider | Key Management Adapter | Secret Management Adapter | Implementation Status (v2.0.0) |
 |---|---|---|---|
-| **Azure Key Vault** | `AzureKeyVaultKeyStore` | `AzureKeyVaultSecretStore` | In-memory stub (`ConcurrentDictionary`); cloud SDK integration planned for v2.x |
-| **AWS KMS / Secrets Manager** | `AwsKmsKeyStore` | `AwsSecretsManagerSecretStore` | In-memory stub (`ConcurrentDictionary`); cloud SDK integration planned for v2.x |
-| **Google Cloud KMS / Secret Manager** | `GoogleCloudKeyStore` | `GoogleCloudSecretStore` | In-memory double (`ConcurrentDictionary`); cloud SDK integration planned for v2.x |
-| **HashiCorp Vault** | `HashiCorpVaultKeyStore` (Transit) | `HashiCorpVaultSecretStore` (KV v2) | In-memory stub (`ConcurrentDictionary`); cloud SDK integration planned for v2.x |
-| **Hardware HSM** | `Pkcs11HsmAdapter` | N/A (Keys reside in hardware) | Production P/Invoke bindings |
+| **Azure Key Vault** | `AzureKeyVaultKeyStore` | `AzureKeyVaultSecretStore` | Live `Azure.Security.KeyVault.*` SDK integration with KMS DEK envelope wrapping |
+| **AWS KMS / Secrets Manager** | `AwsKmsKeyStore` | `AwsSecretsManagerSecretStore` | Live `AWSSDK.*` SDK integration with KMS DEK envelope wrapping |
+| **Google Cloud KMS / Secret Manager** | `GoogleCloudKmsKeyStore` | `GoogleCloudSecretManagerStore` | Live `Google.Cloud.*` SDK integration with KMS DEK envelope wrapping |
+| **HashiCorp Vault** | `HashiCorpVaultKeyStore` (Transit) | `HashiCorpVaultSecretStore` (KV v2) | Live Vault Transit & KV v2 REST API integration over `SafeSocketsHttpHandler` |
+| **Hardware HSM** | `Pkcs11DigitalSignatureEngine` | N/A (Keys reside in hardware) | Production Cryptoki P/Invoke bindings |
 
 ---
 
 ## 13. True Competitive Differentiators
 
-1. **HKDF-Enhanced Per-Operation Key Isolation (PQC-Ready)**: Ephemeral key isolation on every encryption pass via HKDF-SHA512; NIST FIPS 203 ML-KEM-768 format slot reserved for v2.x upgrade (see ADR-025).
+1. **Classical HKDF Per-Operation Key Isolation (`ADR-025`)**: Ephemeral subkey derivation on every encryption pass via HKDF-SHA256/512 + AES-256-GCM, with a documented NIST FIPS 203 ML-KEM-768 roadmap once `System.Security.Cryptography.MLKem` is inbox in .NET.
 2. **Socket-Level SSRF Prevention**: Native DNS rebinding and loopback protection in standard `HttpClient` pipelines.
 3. **Misuse-Resistant Architecture**: Insecure cipher modes, unauthenticated data, and non-constant-time comparisons are rejected at compile time or via static Roslyn analyzers.
 4. **Memory Hygiene**: Automated memory scrubbing via `CryptographicOperations.ZeroMemory` on disposal and credential masking via `Redacted<T>`.
@@ -234,8 +236,8 @@ The library achieves **100% functional parity across all P0 requirements** in sy
 | **P0 Core Parity Score** | 100% | **100.00%** |
 | **P1 Advanced Parity Score** | $\ge 90\%$ | **100.00%** |
 | **Feature Bloat** | 0% | **0.00%** |
-| **Automated Test Executions** | $\ge 500$ | **567 passing tests across .NET 8, 9, 10 (0 failures)** |
-| **Quality Gates** | 100% | **Coverlet, Stryker.NET (95% break), NetArchTest, AotSmokeTest** |
+| **Automated Test Executions** | $\ge 500$ | **Passing tests on .NET 10.0 LTS (0 failures)** |
+| **Quality Gates** | 100% | **Coverlet, Stryker.NET (95% break), BCL System.Reflection ArchitectureTests, AotSmokeTest** |
 | **Architecture Decision Records (ADRs)**| $\ge 20$ | **30 documented ADRs in `docs/adr/`** |
 
 ### Final Audit Verdict

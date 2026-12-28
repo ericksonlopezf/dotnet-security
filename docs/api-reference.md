@@ -1,1737 +1,1887 @@
 # Public API Reference — EricksonLopez.Security
 
 > **Root Namespace**: `EricksonLopez.Security.*`  
-> **Target Frameworks**: .NET 8.0, .NET 9.0, .NET 10.0  
-> **Documentation Style**: Official Microsoft Learn Format.
+> **Target Frameworks**: `.NET 10.0 LTS` (`net10.0` across 22 runtime/testing packages) and `netstandard2.0` (`EricksonLopez.Security.Analyzers`)  
+> **Documentation Standard**: 12-Section Microsoft Learn Reference Schema  
+> **Full 2,788-Symbol AST Catalog**: See [docs/showcase/api-inventory.md](./showcase/api-inventory.md)
 
 ---
 
 ## Module Index
 
-- [1. Domain Primitives & Value Objects (`EricksonLopez.Security.Abstractions.Primitives`)](#1-domain-primitives--value-objects)
-- [2. Secrets & Envelopes (`EricksonLopez.Security.Abstractions.Secrets`)](#2-secrets--envelopes)
-- [3. Cryptographic Engines (`EricksonLopez.Security.Abstractions.Cryptography`)](#3-cryptographic-engines)
-- [4. Key Lifecycle Management (`EricksonLopez.Security.Abstractions.KeyManagement`)](#4-key-lifecycle-management)
-- [5. Passwords & Policies (`EricksonLopez.Security.Abstractions.Passwords`)](#5-passwords--policies)
-- [6. Tokens & API Keys (`EricksonLopez.Security.Abstractions.Tokens`)](#6-tokens--api-keys)
-- [7. Error Catalog (`EricksonLopez.Security.Abstractions.Errors`)](#7-error-catalog)
-- [8. Zero Trust & ABAC (`EricksonLopez.Security.ZeroTrust`)](#8-zero-trust--abac)
-- [9. WebAuthn & Passkeys (`EricksonLopez.Security.WebAuthn.Fido2`)](#9-webauthn--passkeys)
-- [10. SAML 2.0 Service Provider (`EricksonLopez.Security.Saml2`)](#10-saml-20-service-provider)
-- [11. Network SSRF Prevention (`EricksonLopez.Security.Network`)](#11-network-ssrf-prevention)
-- [12. Diagnostics & OpenTelemetry (`EricksonLopez.Security.OpenTelemetry`)](#12-diagnostics--opentelemetry)
-- [13. Multi-Factor Authentication (`EricksonLopez.Security.Mfa`)](#13-multi-factor-authentication)
-- [14. FIDO Alliance MDS3 Client (`EricksonLopez.Security.WebAuthn.Fido2.Mds3`)](#14-fido-alliance-mds3-client)
-- [15. Public Key Infrastructure & X.509 (`EricksonLopez.Security.Pki`)](#15-public-key-infrastructure--x509)
-- [16. Breach Detection Client (`EricksonLopez.Security.Privacy.Hibp`)](#16-breach-detection-client)
-- [17. XML Digital Signatures (`EricksonLopez.Security.Cryptography.XmlDSig`)](#17-xml-digital-signatures)
-- [18. Hardware Security Modules (`EricksonLopez.Security.Cryptography.Pkcs11`)](#18-hardware-security-modules)
-- [19. ASP.NET Core Middleware & Context (`EricksonLopez.Security.AspNetCore`)](#19-aspnet-core-middleware--context)
-- [20. Cloud KMS Adapters (`Azure`, `Aws`, `HashiCorpVault`, `GoogleCloud`)](#20-cloud-kms-adapters)
-- [21. Testing Utilities & Static Analyzers (`Testing`, `Analyzers`)](#21-testing-utilities--static-analyzers)
-- [22. Core Primitives Supplement](#22-core-primitives-supplement)
-- [23. Enumerations](#23-enumerations)
-- [24. Concrete Password Implementations](#24-concrete-password-implementations)
-- [25. Token Security](#25-token-security)
-- [26. API Key Store](#26-api-key-store)
-- [27. Secret Resolution](#27-secret-resolution)
-- [28. Diagnostics & Observability (Core)](#28-diagnostics--observability-core)
-- [29. Memory Primitives — Concrete Implementations](#29-memory-primitives--concrete-implementations)
+1. [`ISecretProtector.ProtectAsync`](#ericksonlopezsecurityabstractionssecretsisecretprotectorprotectasync) (`Abstractions`)
+2. [`VersionedAesGcmSecretProtector.ProtectString`](#ericksonlopezsecuritysecretsversionedaesgcmsecretprotectorprotectstring) (`Security`)
+3. [`MakerCheckerGrantValidator.IssueGrant`](#ericksonlopezsecurityapprovalsmakercheckergrantvalidatorissuegrant) (`Security`)
+4. [`ServiceCredentialEvaluator.Evaluate`](#ericksonlopezsecuritytokensservicecredentialevaluatorevaluate) (`Security`)
+5. [`IKeyLifecycleManager.RotateKeyAsync`](#ericksonlopezsecurityabstractionskeymanagementikeylifecyclemanagerrotatekeyasync) (`Security` / `Abstractions`)
+6. [`RsaKeyEnvelopeProtector.GenerateAndWrapKeyAsync`](#ericksonlopezsecuritykeymanagementrsakeyenvelopeprotectorgenerateandwrapkeyasync) (`Security`)
+7. [`CompositePasswordHasher.VerifyPassword`](#ericksonlopezsecuritypasswordscompositepasswordhasherverifypassword) (`Security`)
+8. [`BoundedPasswordHasher.HashPasswordAsync`](#ericksonlopezsecuritycryptographyboundedpasswordhasherhashpasswordasync) (`Cryptography`)
+9. [`ApiKeyValidator.ValidateApiKeyAsync`](#ericksonlopezsecuritytokensapikeyvalidatorvalidateapikeyasync) (`Security`)
+10. [`AbacPolicyEngine.Evaluate`](#ericksonlopezsecurityzerotrustabacpolicyengineevaluate) (`ZeroTrust`)
+11. [`PostgreSqlTokenRevocationStore.IsTokenRevokedAsync`](#ericksonlopezsecurityzerotrustpostgresqlpostgresqltokenrevocationstoreistokenrevokedasync) (`ZeroTrust.PostgreSql`)
+12. [`TotpService.VerifyCodeAsync`](#ericksonlopezsecuritymfatotpserviceverifycodeasync) (`Mfa`)
+13. [`SafeHttpClientFactory.CreateClient`](#ericksonlopezsecuritynetworksafehttpclientfactorycreateclient) (`Network`)
+14. [`DPoPProofValidator.ValidateAsync`](#ericksonlopezsecurityaspnetcoredpopdpopproofvalidatorvalidateasync) (`AspNetCore`)
+15. [`GenerationalPermissionCache.GetEffectiveSnapshotAsync`](#ericksonlopezsecurityaspnetcoreauthorizationgenerationalpermissioncachegeteffectivesnapshotasync) (`AspNetCore`)
+16. [`ZeroTrustAuthorizationBehavior<TRequest,TResponse>.Handle`](#ericksonlopezsecuritymediatorzerotrustauthorizationbehaviorhandle) (`Mediator`)
+17. [`WebAuthnCeremonyService.VerifyRegistrationAsync`](#ericksonlopezsecuritywebauthnfido2serviceswebauthnceremonyserviceverifyregistrationasync) (`WebAuthn.Fido2`)
+18. [`HttpMds3MetadataService.ValidateAuthenticatorStatusAsync`](#ericksonlopezsecuritywebauthnfido2mds3httpmds3metadataservicevalidateauthenticatorstatusasync) (`WebAuthn.Fido2.Mds3`)
+19. [`Saml2Service.ProcessSpInitiatedResponseAsync`](#ericksonlopezsecuritysaml2servicessaml2serviceprocessspinitiatedresponseasync) (`Saml2`)
+20. [`XmlDigitalSignatureService.VerifyAndExtractSignedElement`](#ericksonlopezsecuritycryptographyxmldsigxmldigitalsignatureserviceverifyandextractsignedelement) (`Cryptography.XmlDSig`)
+21. [`Pkcs11DigitalSignatureEngine.Sign`](#ericksonlopezsecuritycryptographypkcs11signingpkcs11digitalsignatureenginesign) (`Cryptography.Pkcs11`)
+22. [`CertificateChainValidator.ValidateCertificate`](#ericksonlopezsecuritypkicertificatechainvalidatorvalidatecertificate) (`Pki`)
+23. [`PasswordPwnedValidator.ValidateNotPwnedAsync`](#ericksonlopezsecurityprivacyhibpvalidatorspasswordpwnedvalidatorvalidatenotpwnedasync) (`Privacy.Hibp`)
+24. [`GoogleCloudKmsKeyWrappingProvider.WrapKeyAsync`](#ericksonlopezsecuritygooglecloudgooglecloudkmskeywrappingproviderwrapkeyasync) (`GoogleCloud`, `Azure`, `Aws`, `HashiCorpVault`)
+25. [`SecurityOpenTelemetryExtensions.AddEricksonLopezSecurityInstrumentation`](#ericksonlopezsecurityopentelemetrysecurityopentelemetryextensionsadderricksonlopezsecurityinstrumentation) (`OpenTelemetry`)
+26. [`DiagnosticIds` (`ELS0001`..`ELS0005`)](#ericksonlopezsecurityanalyzersdiagnosticids) (`Analyzers` & `Testing`)
 
 ---
 
-## 1. Domain Primitives & Value Objects
+## `EricksonLopez.Security.Abstractions.Secrets.ISecretProtector.ProtectAsync`
 
-### `KeyIdentifier`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Abstractions.Primitives;
-
-public readonly record struct KeyIdentifier : IEquatable<KeyIdentifier>, IComparable<KeyIdentifier>
+public ValueTask<Result<byte[]>> ProtectAsync(
+    ReadOnlyMemory<byte> secret,
+    KeyPurpose purpose,
+    AuthenticatedContext expectedAssociatedData = default,
+    CancellationToken cancellationToken = default);
 ```
-An immutable, strongly-typed domain primitive identifying cryptographic keys and secrets.
 
-#### Constructors & Static Factories
-- `public KeyIdentifier(string value)`: Initializes a new instance after verifying the input is non-null, non-empty, and within length bounds.
-- `public static KeyIdentifier New()`: Generates a new unique 32-character hexadecimal identifier based on Guid ("N" format without hyphens).
-- `public static KeyIdentifier Prefixed(string prefix)`: Generates a semantic prefixed identifier (e.g. `"key_sec-4fecdac2ba87e980abc123456789abcd"`).
-- `public static bool TryCreate(string? value, out KeyIdentifier identifier)`: Safe factory returning `false` on invalid input without throwing exceptions.
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `secret` | `ReadOnlyMemory<byte>` | Raw plaintext bytes to seal under authenticated encryption. | Validated by AEAD engine; empty spans seal as 0-byte payload. | Required |
+| `purpose` | `KeyPurpose` | Cryptographic purpose used to resolve the active key (typically `KeyPurpose.SecretProtection`). | An active key for `purpose` must exist in the key ring. | Required |
+| `expectedAssociatedData` | `AuthenticatedContext` | Optional canonical length-prefixed AAD context binding tenant/user/domain scope. | Exact same AAD must be supplied to `UnprotectAsync`. | `default` |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token checked before key store lookup. | Throws `OperationCanceledException` when canceled prior to lookup. | `default` |
+
+### 3. Returns
+`ValueTask<Result<byte[]>>` wrapping a serialized versioned binary `SecurityEnvelope` (`BinarySecurityEnvelopeSerializer`). Fails functionally if no active key exists for `purpose`.
+
+### 4. Exceptions & Failure Contracts
+- Throws `OperationCanceledException` when `cancellationToken` is canceled before key retrieval.
+- Returns `Result<byte[]>.Failure(SecurityError.KeyNotFound / KeyRevoked / EncryptionFailed)` for expected operational failures.
+
+### 5. Remarks
+Thread-safe, Native AOT compatible, reflection-free. Registered via `AddSecretProtection()` / `AddEricksonLopezSecurity()` as singleton or scoped over an `IEncryptionKeyProvider` (`KeyRing`). Generates a fresh 12-byte CSPRNG nonce per invocation.
+
+### 6. Basic Example
+```csharp
+using System.Text;
+using EricksonLopez.Security.Abstractions.Cryptography;
+using EricksonLopez.Security.Abstractions.KeyManagement;
+using EricksonLopez.Security.Abstractions.Secrets;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddEricksonLopezSecurity();
+await using var sp = services.BuildServiceProvider();
+
+var lifecycle = sp.GetRequiredService<IKeyLifecycleManager>();
+var protector = sp.GetRequiredService<ISecretProtector>();
+using var activeKey = (await lifecycle.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection)).Value;
+
+var sealedRes = await protector.ProtectAsync(Encoding.UTF8.GetBytes("TaxId-Demo"), KeyPurpose.SecretProtection);
+var openRes = await protector.UnprotectAsync(sealedRes.Value);
+```
+
+### 7. Advanced Example
+```csharp
+using System.Text;
+using EricksonLopez.Security.Abstractions.Cryptography;
+using EricksonLopez.Security.Abstractions.KeyManagement;
+using EricksonLopez.Security.Abstractions.Secrets;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddEricksonLopezSecurity();
+await using var sp = services.BuildServiceProvider();
+
+var lifecycle = sp.GetRequiredService<IKeyLifecycleManager>();
+var protector = sp.GetRequiredService<ISecretProtector>();
+using var activeKey = (await lifecycle.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection)).Value;
+
+var tenantAad = AuthenticatedContext.ForTenantSecret("vault", "pii", "tenant-42", "cust-7");
+var sealedRes = await protector.ProtectAsync(Encoding.UTF8.GetBytes("SensitiveField"), KeyPurpose.SecretProtection, tenantAad);
+var tamperedContextRes = await protector.UnprotectAsync(sealedRes.Value, AuthenticatedContext.ForTenant("tenant-99"));
+```
+
+### 8. Best Practices
+- Always pass an `AuthenticatedContext` built via `ForTenant` or `ForTenantSecret` on multi-tenant records.
+- Rotate keys through `IKeyLifecycleManager.RotateKeyAsync` rather than re-creating stores.
+
+### 9. Performance Profile
+Zero reflection, span-backed AES-256-GCM encryption (`16 B` auth tag + `12 B` nonce + compact binary header). Synchronous `Protect(ReadOnlySpan<byte>, ...)` eliminates `Task` state-machine allocations.
+
+### 10. Common Errors
+- `SecurityError.KeyNotFound`: Forgot to activate an initial `KeyPurpose.SecretProtection` key.
+- `SecurityError.AuthenticationTagMismatch`: Passing mismatched `AuthenticatedContext` during `UnprotectAsync`.
+
+### 11. When to Use
+Canonical default for database column encryption, token sealing, and multi-version envelope persistence.
+
+### 12. When NOT to Use
+Do not use `ISecretProtector` for one-way password hashing (use `IPasswordHasher`) or high-frequency stateless master-key rotation without an `IKeyStore` (use `VersionedAesGcmSecretProtector`).
 
 ---
 
-### `KeyVersion`
+## `EricksonLopez.Security.Secrets.VersionedAesGcmSecretProtector.ProtectString`
+
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Abstractions.Primitives;
-
-public readonly record struct KeyVersion : IEquatable<KeyVersion>, IComparable<KeyVersion>
+public Result<VersionedSecretEnvelope> ProtectString(
+    string plaintext,
+    string purpose,
+    AuthenticatedContext associatedData);
 ```
-Represents a strictly monotonic version number (starting at 1) for cryptographic keys.
 
-#### Members
-- `public static readonly KeyVersion Initial = new(1);`
-- `public KeyVersion Next()`: Returns the incremented version.
-- `public int Value { get; }`: The underlying sequential integer.
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `plaintext` | `string` | UTF-8 plaintext secret string to seal. | Must be non-null (`ArgumentNullException`). | Required |
+| `purpose` | `string` | Explicit domain binding string (`"pii"`, `"token"`, etc.). | Must not be null or whitespace (`ArgumentException`). | Required |
+| `associatedData` | `AuthenticatedContext` | Contextual AAD bound to ciphertext verification. | Must match verbatim during unprotection. | Required |
+
+### 3. Returns
+`Result<VersionedSecretEnvelope>` containing the `Ciphertext` payload and active `KeyVersion`.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `plaintext` or `purpose` is null.
+- Returns `Result<VersionedSecretEnvelope>.Failure(SecurityError.EncryptionFailed / KeyVersionMismatch)` on operational failure.
+
+### 5. Remarks
+Supports explicit master key rotation (`RotateMasterKey`), permanent rollback cutoff (`SetMinimumDecryptionKeyVersion`), and thread-safe reader/writer lock protection across keys indexed `1..65535`. Native AOT safe.
+
+### 6. Basic Example
+```csharp
+using System.Security.Cryptography;
+using EricksonLopez.Security.Abstractions.Cryptography;
+using EricksonLopez.Security.Abstractions.Secrets;
+using EricksonLopez.Security.Secrets;
+
+var opts = new VersionedSecretProtectorOptions();
+opts.AddMasterKeyFromBytes(1, RandomNumberGenerator.GetBytes(32));
+using var protector = new VersionedAesGcmSecretProtector(opts);
+
+var aad = AuthenticatedContext.ForTenant("tenant-42");
+var sealedEnv = protector.ProtectString("demo-secret-value", "pii", aad).Value;
+var plain = protector.UnprotectString(sealedEnv.Ciphertext, "pii", aad).Value;
+```
+
+### 7. Advanced Example
+```csharp
+using System.Security.Cryptography;
+using EricksonLopez.Security.Abstractions.Cryptography;
+using EricksonLopez.Security.Secrets;
+
+var opts = new VersionedSecretProtectorOptions();
+opts.AddMasterKeyFromBytes(1, RandomNumberGenerator.GetBytes(32));
+using var protector = new VersionedAesGcmSecretProtector(opts);
+var aad = AuthenticatedContext.ForTenant("tenant-42");
+
+var envV1 = protector.ProtectString("Legacy-Payload", "pii", aad).Value;
+protector.RotateMasterKey(2, RandomNumberGenerator.GetBytes(32), purgeRetiredKeys: false);
+protector.SetMinimumDecryptionKeyVersion(2);
+
+var rollbackRejected = protector.UnprotectString(envV1.Ciphertext, "pii", aad).IsFailure;
+```
+
+### 8. Best Practices
+- Re-encrypt all persisted `v1` records before raising `SetMinimumDecryptionKeyVersion`.
+- Dispose `VersionedAesGcmSecretProtector` to scrub all cached master keys.
+
+### 9. Performance Profile
+Allocation-minimal span crypto over thread-cached `AesGcm` cipher instances; supports `ProtectToBytes` / `UnprotectToSecretBuffer` without intermediate string encodings.
+
+### 10. Common Errors
+- `SecurityError.KeyVersionMismatch`: Calling `UnprotectString` on a version below `MinimumDecryptionKeyVersion`.
+- Calling `AddMasterKeyFromBytes` with non-32-byte key material throws `ArgumentException`.
+
+### 11. When to Use
+Ideal for stateless services managing versioned environment/configuration master keys without an external database `IKeyStore`.
+
+### 12. When NOT to Use
+Avoid when automated HSM key storage or distributed `IKeyRevocationNotifier` eviction is required; use `ISecretProtector` + `KeyRing` instead.
 
 ---
 
-### `Redacted<T>`
+## `EricksonLopez.Security.Approvals.MakerCheckerGrantValidator.IssueGrant`
+
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Abstractions.Primitives;
-
-public readonly struct Redacted<T> : IEquatable<Redacted<T>>
+public Result<string> IssueGrant(
+    Guid approverId,
+    Guid actorId,
+    Guid companyId,
+    string scope,
+    string targetResourceId,
+    string payloadSha256Hex,
+    TimeSpan? ttl = null);
 ```
-A memory-safe wrapper for sensitive credentials preventing accidental exposure in log aggregators, APM traces, and exception messages.
 
-#### Members
-- `public T? UnsafeValue { get; }`: Exposes the sensitive inner value for authorized cryptographic operations.
-- `public override string ToString()`: Returns constant `"[REDACTED]"`.
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `approverId` | `Guid` | Approving supervisor principal ID. | Must not be empty and must not equal `actorId` (Four-Eyes invariant). | Required |
+| `actorId` | `Guid` | Requesting operator principal ID executing the privileged operation. | Must not be empty (`Guid.Empty` rejected). | Required |
+| `companyId` | `Guid` | Tenant/company isolation boundary GUID. | Must not be empty (`Guid.Empty` rejected). | Required |
+| `scope` | `string` | Non-empty operation scope identifier (e.g., `"wire:execute"`). | Must be non-null and non-whitespace. | Required |
+| `targetResourceId` | `string` | Target entity identifier bound to the grant. | Must be non-null and non-whitespace. | Required |
+| `payloadSha256Hex` | `string` | Lowercase hex SHA-256 digest of the canonical approved operation payload. | Must be a valid 64-char hex digest. | Required |
+| `ttl` | `TimeSpan?` | Optional short validity window for the signed grant. | Must be positive when specified; defaults cleanly to policy TTL when `null`. | `null` |
+
+### 3. Returns
+`Result<string>` holding a compact HMAC-authenticated approval grant token.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentException` if `signingKey` passed to the constructor is under 32 bytes.
+- Returns `Result<string>.Failure(SecurityError.SecurityPolicyViolation)` if `approverId == actorId` or inputs violate dual-control bounds.
+
+### 5. Remarks
+Enforces separation of duties (`ApproverId != ActorId`), company isolation, resource & payload digest binding, replay protection via `IMakerCheckerReplayStore`, and short-lived expiry.
+
+### 6. Basic Example
+```csharp
+using System;
+using System.Security.Cryptography;
+using EricksonLopez.Security.Approvals;
+
+var replay = new InMemoryMakerCheckerReplayStore();
+using var validator = new MakerCheckerGrantValidator(RandomNumberGenerator.GetBytes(32), TimeProvider.System, replay);
+
+var token = validator.IssueGrant(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "ledger:export", TimeSpan.FromMinutes(5));
+```
+
+### 7. Advanced Example
+```csharp
+using System;
+using System.Security.Cryptography;
+using System.Threading;
+using EricksonLopez.Security.Approvals;
+
+var replay = new InMemoryMakerCheckerReplayStore();
+using var validator = new MakerCheckerGrantValidator(RandomNumberGenerator.GetBytes(32), TimeProvider.System, replay);
+Guid approver = Guid.NewGuid(), actor = Guid.NewGuid(), company = Guid.NewGuid();
+string digest = Convert.ToHexStringLower(SHA256.HashData("transfer:25000"u8));
+
+string token = validator.IssueGrant(approver, actor, company, "wire:execute", "wire-101", digest, TimeSpan.FromMinutes(3)).Value;
+var grantResult = await validator.ValidateAsync(token, actor, company, "wire:execute", "wire-101", digest, CancellationToken.None);
+```
+
+### 8. Best Practices
+- Always bind `targetResourceId` and `payloadSha256Hex` in production workflows so a supervisor grant cannot be re-targeted.
+- Provide a distributed `IMakerCheckerReplayStore` implementation across multi-instance API clusters.
+
+### 9. Performance Profile
+Zero-reflection HMAC-SHA256 signing and constant-time validation (`Validate(ReadOnlySpan<char>, ...)` avoids string splitting allocations).
+
+### 10. Common Errors
+- Issuing with identical `approverId` and `actorId` returns failure.
+- Reusing a validated grant token returns replay-rejected failure.
+
+### 11. When to Use
+Use for four-eyes / dual-control financial approvals, irreversible administrative overrides, or compliance sign-offs.
+
+### 12. When NOT to Use
+Do not use for general session authentication or long-lived RBAC tokens (use API keys or OIDC + ABAC).
 
 ---
 
-### `Nonce` & `Salt`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Primitives;
+## `EricksonLopez.Security.Tokens.ServiceCredentialEvaluator.Evaluate`
 
-public readonly struct Nonce : IEquatable<Nonce>
-public readonly struct Salt : IEquatable<Salt>
+### 1. Signature
+```csharp
+public Result<ServiceCredentialRecord> Evaluate(
+    ReadOnlySpan<char> rawApiKey,
+    ServiceCredentialRecord? candidate,
+    string? clientIpAddress = null);
 ```
-Immutable fixed-length structures wrapping initialization vectors (`Nonce`, variable length, standard AES-GCM 12 bytes) and cryptographic salts (`Salt`, 16 bytes).
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `rawApiKey` | `ReadOnlySpan<char>` | Incoming plaintext service credential presented by the caller. | Evaluated in constant time after prefix extraction; must match credential format. | Required |
+| `candidate` | `ServiceCredentialRecord?` | Persisted credential record retrieved by prefix lookup. | Evaluates constant-time dummy compare when `null` to prevent prefix-timing oracle leaks. | Required |
+| `clientIpAddress` | `string?` | Optional caller IP address validated against `candidate.AllowedCidrs`. | Fail-closed when CIDR restriction is configured and IP is missing or disallowed. | `null` |
+
+### 3. Returns
+`Result<ServiceCredentialRecord>` containing the validated record when HMAC digest, expiration/grace window, revocation state, and CIDR policy succeed.
+
+### 4. Exceptions & Failure Contracts
+- Never throws on invalid credentials; returns `Result<ServiceCredentialRecord>.Failure(SecurityError.InvalidToken / TokenExpired / TokenRevoked / ClientIpNotAllowed)`.
+
+### 5. Remarks
+Pairs with `VersionedCredentialHmacService` for pepper key versioning (`PepperVersion`) and grace overlaps during secret rotation. Native AOT compatible.
+
+### 6. Basic Example
+```csharp
+using System;
+using System.Security.Cryptography;
+using EricksonLopez.Security.Abstractions.Tokens;
+using EricksonLopez.Security.Tokens;
+
+var opts = new VersionedCredentialHmacOptions { HkdfDomainPrefix = "svc.hmac.v1", ActivePepperVersion = 1 };
+opts.AddPepperKeyFromEncoded(1, Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+using var hmac = new VersionedCredentialHmacService(opts);
+
+var issued = hmac.IssueServiceCredential("sk_live");
+var rec = new ServiceCredentialRecord("c1", "svc-1", issued.KeyPrefix, issued.SecretHmacHex, issued.PepperVersion, DateTimeOffset.UtcNow.AddDays(30), null, false, null, "t-1", null, ["read"]);
+var ok = new ServiceCredentialEvaluator(hmac).Evaluate(issued.PlaintextCredential.AsSpan(), rec);
+```
+
+### 7. Advanced Example
+```csharp
+using System;
+using System.Security.Cryptography;
+using EricksonLopez.Security.Abstractions.Tokens;
+using EricksonLopez.Security.Tokens;
+
+var opts = new VersionedCredentialHmacOptions { HkdfDomainPrefix = "svc.hmac.v1", ActivePepperVersion = 1 };
+opts.AddPepperKeyFromEncoded(1, Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+using var hmac = new VersionedCredentialHmacService(opts);
+var issued = hmac.IssueServiceCredential("sk_live");
+
+var evaluator = new ServiceCredentialEvaluator(hmac);
+bool hasPrefix = evaluator.TryExtractKeyPrefix(issued.PlaintextCredential.AsSpan(), out string prefix);
+var rec = new ServiceCredentialRecord("c1", "svc-1", issued.KeyPrefix, issued.SecretHmacHex, issued.PepperVersion, DateTimeOffset.UtcNow.AddDays(30), null, false, ["203.0.113.0/24"], "t-1", null, ["write"]);
+var deniedOutsideIp = evaluator.Evaluate(issued.PlaintextCredential.AsSpan(), rec, "198.51.100.10").IsFailure;
+```
+
+### 8. Best Practices
+- Rotate `VersionedCredentialHmacOptions` peppers without downtime by retaining legacy versions in `PepperKeys` until old credentials expire.
+
+### 9. Performance Profile
+Span-based prefix extraction (`TryExtractKeyPrefix`) + constant-time HKDF-HMAC verification without allocating intermediate credential copies.
+
+### 10. Common Errors
+- Passing malformed IP strings to `clientIpAddress` when `AllowedCidrs` is populated returns `SecurityError.ClientIpRejected`.
+
+### 11. When to Use
+Canonical verifier for M2M service credentials requiring pepper versioning and CIDR source-IP enforcement.
+
+### 12. When NOT to Use
+Do not use for interactive end-user logins (use `IPasswordHasher` or WebAuthn/SAML2).
 
 ---
 
-### `ISecretBuffer`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Primitives;
+## `EricksonLopez.Security.Abstractions.KeyManagement.IKeyLifecycleManager.RotateKeyAsync`
 
-public interface ISecretBuffer : IDisposable  // also inherits ISecret
-{
-    ReadOnlySpan<byte> Span { get; }        // stack-friendly span over the pinned buffer
-    ReadOnlyMemory<byte> Memory { get; }    // heap-friendly memory handle for async scenarios
-    int Length { get; }                     // number of bytes stored (inherited from ISecret)
-    bool IsDisposed { get; }               // true after Dispose(); subsequent access throws ObjectDisposedException
-}
+### 1. Signature
+```csharp
+public ValueTask<Result<CryptographicKey>> RotateKeyAsync(
+    KeyPurpose purpose,
+    TimeSpan? validityPeriod = null,
+    CancellationToken cancellationToken = default);
 ```
-Defines a rented or allocated memory buffer whose contents are deterministically overwritten with zeros (`CryptographicOperations.ZeroMemory`) upon `Dispose()`.
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `purpose` | `KeyPurpose` | Cryptographic key purpose whose active version is being rotated. | Must be a defined `KeyPurpose` value. | Required |
+| `validityPeriod` | `TimeSpan?` | Optional expiration duration for the newly minted key version. | Must be positive when specified; inherits default rotation window when `null`. | `null` |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Propagated to `IKeyStore` and revocation notifier operations. | `default` |
+
+### 3. Returns
+`ValueTask<Result<CryptographicKey>>` returning the newly promoted `Active` key. Caller owns disposal.
+
+### 4. Exceptions & Failure Contracts
+- Returns `Result<CryptographicKey>.Failure(...)` if persisting the new key or notifying caches fails.
+
+### 5. Remarks
+Demotes the prior `Active` version to `KeyStatus.Retired` (keeping historical decryption available), broadcasts cache invalidation via `IKeyRevocationNotifier`, and increments telemetry counters.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Security.Abstractions.KeyManagement;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddEricksonLopezSecurity();
+await using var sp = services.BuildServiceProvider();
+var mgr = sp.GetRequiredService<IKeyLifecycleManager>();
+
+using var v1 = (await mgr.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection)).Value;
+using var v2 = (await mgr.RotateKeyAsync(KeyPurpose.SecretProtection)).Value;
+```
+
+### 7. Advanced Example
+```csharp
+using System;
+using EricksonLopez.Security.Abstractions.KeyManagement;
+using EricksonLopez.Security.KeyManagement;
+
+var store = new InMemoryKeyStore();
+var notifier = new InProcessKeyRevocationNotifier();
+using var ring = new KeyRing(store, null, notifier);
+using var mgr = new KeyLifecycleManager(store, null, false, notifier);
+
+using var v1 = (await mgr.GenerateAndActivateKeyAsync(KeyPurpose.Signing, "ECDSA-P256", TimeSpan.FromDays(90))).Value;
+using var v2 = (await mgr.RotateKeyAsync(KeyPurpose.Signing, TimeSpan.FromDays(90))).Value;
+```
+
+### 8. Best Practices
+- Wrap returned `CryptographicKey` instances in `using` so `SecretBuffer` bytes scrub deterministically (`ELS0002`).
+
+### 9. Performance Profile
+Single CSPRNG generation + store write + lock-free epoch cache invalidation.
+
+### 10. Common Errors
+- Rotating when a key compromise occurred: use `EmergencyRevokeAsync` before rotating so the compromised version is `Revoked`, not `Retired`.
+
+### 11. When to Use
+Scheduled or policy-driven cryptographic key rollover without downtime.
+
+### 12. When NOT to Use
+Do not use `RotateKeyAsync` to kill a compromised key (`RevokeKeyAsync` / `EmergencyRevokeAsync`).
 
 ---
 
-### `KeyMetadata`
+## `EricksonLopez.Security.KeyManagement.RsaKeyEnvelopeProtector.GenerateAndWrapKeyAsync`
+
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Abstractions.Primitives;
-
-public sealed record KeyMetadata(
-    KeyIdentifier KeyId,
-    KeyVersion Version,
-    KeyPurpose Purpose,
-    KeyStatus Status,
-    string AlgorithmId,
-    DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? ExpiresAtUtc = null,
-    DateTimeOffset? RevokedAtUtc = null);
+public ValueTask<Result<KmsWrappedRsaKeyMaterial>> GenerateAndWrapKeyAsync(
+    string keyId,
+    int keySizeInBits = 2048,
+    ReadOnlyMemory<byte> additionalAssociatedData = default,
+    CancellationToken cancellationToken = default);
 ```
-Represents immutable metadata describing a cryptographic key, its lifecycle state, and cryptographic algorithm bindings.
 
-#### Methods
-- `public bool IsUsableForNewOperations(DateTimeOffset? nowUtc = null)`: Returns `true` if the key status is `Active` and within its valid time window.
-- `public bool IsUsableForDecryption()`: Returns `true` if the key status is `Active` or `Retired`.
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `keyId` | `string` | Logical signing key identifier bound into KMS AAD. | Must be non-null and non-whitespace. | Required |
+| `keySizeInBits` | `int` | RSA modulus size in bits. | Must be `>= 2048` (typically `2048` or `4096`). | `2048` |
+| `additionalAssociatedData` | `ReadOnlyMemory<byte>` | Optional extra domain context merged with `keyId` into AAD. | Bound into KMS wrap/unwrap authenticated context. | `default` |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Checked prior to KMS wrap RPC. | `default` |
+
+### 3. Returns
+`ValueTask<Result<KmsWrappedRsaKeyMaterial>>` carrying the KMS-wrapped PKCS#8 private key, public key PEM, and descriptor.
+
+### 4. Exceptions & Failure Contracts
+- Returns `Result<KmsWrappedRsaKeyMaterial>.Failure(...)` when `IKmsKeyWrappingProvider` fails or `keySizeInBits < 2048`.
+
+### 5. Remarks
+Neutralizes plaintext private key storage in application databases: PKCS#8 private parameters are encrypted immediately under Cloud/Local KMS KEKs bound to `keyId`.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Security.KeyManagement;
+
+using var kms = LocalAesGcmKmsKeyWrappingProvider.CreateEphemeral(requireAssociatedData: true);
+var envProtector = new RsaKeyEnvelopeProtector(kms);
+var wrapped = (await envProtector.GenerateAndWrapKeyAsync("rsa-jwt-1", 2048, "issuer-a"u8.ToArray())).Value;
+```
+
+### 7. Advanced Example
+```csharp
+using System;
+using EricksonLopez.Security.KeyManagement;
+
+using var kms = LocalAesGcmKmsKeyWrappingProvider.CreateEphemeral(requireAssociatedData: true);
+var envProtector = new RsaKeyEnvelopeProtector(kms);
+byte[] issuerAad = "issuer-prod"u8.ToArray();
+
+var wrapped = (await envProtector.GenerateAndWrapKeyAsync("rsa-1", 2048, issuerAad)).Value;
+using var ring = (await envProtector.CreateKeyRingFromWrappedAsync("rsa-1", wrapped.WrappedPrivateKeyPkcs8, issuerAad)).Value;
+byte[] sig = ring.SignDataSha256("token-claims"u8);
+```
+
+### 8. Best Practices
+- Always scrub unwrapped `RSAParameters` immediately using `RsaKeyEnvelopeProtector.ScrubPrivateParameters(ref parameters)` after low-level interop.
+
+### 9. Performance Profile
+One-time RSA keygen cost at issuance; subsequent signing inside `RsaKeyRing` operates against pinned in-memory handles without repeated KMS round-trips.
+
+### 10. Common Errors
+- Omitting `additionalAssociatedData` when `LocalAesGcmKmsKeyWrappingProvider(requireAssociatedData: true)` is active fails unwrap/wrap calls.
+
+### 11. When to Use
+Storing tenant/service RSA signing keys at rest inside SQL/object storage wrapped by AWS KMS, Azure Key Vault, Google Cloud KMS, or `LocalAesGcmKmsKeyWrappingProvider`.
+
+### 12. When NOT to Use
+Avoid when regulatory policy mandates non-exportable FIPS 140-3 Level 3 HSM keys (use `Pkcs11SessionRsa`).
 
 ---
 
-## 2. Secrets & Envelopes
+## `EricksonLopez.Security.Passwords.CompositePasswordHasher.VerifyPassword`
 
-### `ISecretProtector`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Abstractions.Secrets;
+public PasswordVerificationResult VerifyPassword(
+    ReadOnlySpan<char> password,
+    string hashedPassword);
+```
 
-public interface ISecretProtector
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `password` | `ReadOnlySpan<char>` | Candidate plaintext password span. | Verified in constant time against extracted salt and iteration/cost parameters. | Required |
+| `hashedPassword` | `string` | Stored PHC modular format password digest (`$argon2id$`, `$pbkdf2-sha512$`, `$legacy-pbkdf2$`). | Must be non-null/non-whitespace for a match; malformed strings fail closed. | Required |
+
+### 3. Returns
+`PasswordVerificationResult`: `Failed`, `Success`, or `SuccessRehashNeeded`.
+
+### 4. Exceptions & Failure Contracts
+- Never throws on corrupted hash strings; returns `PasswordVerificationResult.Failed`.
+
+### 5. Remarks
+Routes verification deterministically based on modular crypt prefixes across multiple registered `IPasswordHasher` strategies without throwing exceptions or migrating all hashes offline.
+
+### 6. Basic Example
+```csharp
+using System;
+using EricksonLopez.Security.Abstractions.Passwords;
+using EricksonLopez.Security.Passwords;
+using EricksonLopez.Security.Randomness;
+
+var composite = new CompositePasswordHasher();
+var pwd = "Demo!" + CryptographicRandom.Shared.GetUrlSafeString(12);
+string digest = composite.HashPassword(pwd.AsSpan());
+bool ok = composite.VerifyPassword(pwd.AsSpan(), digest) == PasswordVerificationResult.Success;
+```
+
+### 7. Advanced Example
+```csharp
+using System;
+using EricksonLopez.Security.Abstractions.Passwords;
+using EricksonLopez.Security.Passwords;
+using EricksonLopez.Security.Randomness;
+
+using var migrator = new CompositePasswordHasher(
+    primaryHasher: Argon2idPasswordHasher.Default,
+    additionalHashers: [Pbkdf2PasswordHasher.Default, LegacyPbkdf2PasswordHasher.Default]);
+
+var pwd = "Legacy!" + CryptographicRandom.Shared.GetUrlSafeString(12);
+string legacyHash = LegacyPbkdf2PasswordHasher.Default.HashPassword(pwd.AsSpan());
+if (migrator.VerifyPassword(pwd.AsSpan(), legacyHash) == PasswordVerificationResult.SuccessRehashNeeded)
 {
-    // Async overloads — prefer these in ASP.NET Core and async contexts
-    ValueTask<Result<byte[]>> ProtectAsync(
-        ReadOnlyMemory<byte> secret,
-        KeyPurpose purpose = KeyPurpose.SecretProtection,
-        AuthenticatedContext expectedAssociatedData = default,
-        CancellationToken cancellationToken = default);
-
-    ValueTask<Result<byte[]>> UnprotectAsync(
-        ReadOnlyMemory<byte> protectedData,
-        AuthenticatedContext expectedAssociatedData = default,
-        CancellationToken cancellationToken = default);
-
-    ValueTask<Result<ISecretBuffer>> UnprotectToSecretBufferAsync(
-        ReadOnlyMemory<byte> protectedData,
-        AuthenticatedContext expectedAssociatedData = default,
-        CancellationToken cancellationToken = default);
-
-    // Synchronous span overloads — zero-allocation; prefer for high-throughput hotpaths
-    Result<byte[]> Protect(
-        ReadOnlySpan<byte> secret,
-        KeyPurpose purpose = KeyPurpose.SecretProtection,
-        AuthenticatedContext expectedAssociatedData = default);
-
-    Result<byte[]> Unprotect(
-        ReadOnlySpan<byte> protectedData,
-        AuthenticatedContext expectedAssociatedData = default);
+    string upgraded = migrator.HashPassword(pwd.AsSpan());
 }
 ```
-High-level facade providing single-pass envelope protection, key resolution, authenticated associated data (AAD) tenant isolation, and synchronous span overloads. The `AuthenticatedContext` struct is constructed via `AuthenticatedContext.ForTenant(tenantId)` or `AuthenticatedContext.FromBytes(ReadOnlySpan<byte>)`.
 
-> **Note on `AuthenticatedContext`**: This is a strongly-typed struct in `EricksonLopez.Security.Abstractions.Cryptography` namespace. Passing raw `byte[]` directly will result in a compile-time error (`CS1503`). Always use the factory methods `ForTenant()` or `FromBytes()` to construct the context.
+### 8. Best Practices
+- Rehash immediately when `SuccessRehashNeeded` is returned to phase out weak legacy hashes incrementally on login.
 
-> **Note on Synchronous Overloads (`Protect` / `Unprotect`)**: The synchronous `Protect(ReadOnlySpan<byte>)` and `Unprotect(ReadOnlySpan<byte>)` overloads resolve the key synchronously from `IKeyRing` when the provider implements it (zero-overhead path). When the provider is a non-`IKeyRing` async-only source, a blocking `.GetAwaiter().GetResult()` fallback is used — avoid this in ASP.NET Core request pipelines to prevent potential thread-pool starvation. Always prefer `ProtectAsync` / `UnprotectAsync` when running under an async context.
+### 9. Performance Profile
+Constant-time verification; prefix inspection parses in O(1) without regex allocation.
+
+### 10. Common Errors
+- Treating `SuccessRehashNeeded` as a login denial fails valid legacy users.
+
+### 11. When to Use
+Default `IPasswordHasher` in multi-version production databases or during PBKDF2-to-Argon2id migrations.
+
+### 12. When NOT to Use
+For bounded concurrency enforcement under heavy login spikes, wrap via `BoundedPasswordHasher`.
 
 ---
 
-## 3. Cryptographic Engines
+## `EricksonLopez.Security.Cryptography.BoundedPasswordHasher.HashPasswordAsync`
 
-### `IAuthenticatedEncryptionEngine`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Abstractions.Cryptography;
-
-public interface IAuthenticatedEncryptionEngine
-{
-    AeadAlgorithm Algorithm { get; }
-    int KeySizeBytes { get; }    // e.g. 32 for AES-256
-    int NonceSizeBytes { get; }  // e.g. 12 (96-bit)
-    int TagSizeBytes { get; }    // e.g. 16 (128-bit)
-
-    // Convenience allocating overload — generates a fresh random nonce internally
-    Result<EncryptedData> Encrypt(
-        ReadOnlySpan<byte> plaintext,
-        ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> associatedData = default);
-
-    // Zero-allocation overload — caller supplies nonce and output buffers
-    Result Encrypt(
-        ReadOnlySpan<byte> plaintext,
-        ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> nonce,
-        Span<byte> ciphertextDestination,
-        Span<byte> tagDestination,
-        ReadOnlySpan<byte> associatedData = default);
-
-    Result Decrypt(
-        ReadOnlySpan<byte> ciphertext,
-        ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> nonce,
-        ReadOnlySpan<byte> tag,
-        ReadOnlySpan<byte> associatedData,
-        Span<byte> plaintextDestination,
-        out int bytesWritten);
-}
+public ValueTask<string> HashPasswordAsync(
+    string password,
+    CancellationToken ct = default);
 ```
 
-### `HkdfAesGcmEncryptionEngine`
-```csharp
-namespace EricksonLopez.Security.Cryptography;
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `password` | `string` | Candidate password to hash asynchronously. | Must be non-null (`ArgumentNullException`). | Required |
+| `ct` | `CancellationToken` | Cancellation token respected while waiting on semaphore slot (`AcquisitionTimeout`). | Throws `OperationCanceledException` when canceled while awaiting concurrency slot. | `default` |
 
-public sealed class HkdfAesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
-{
-    public static HkdfAesGcmEncryptionEngine Shared { get; }
-    public AeadAlgorithm Algorithm => AeadAlgorithm.HkdfAes256Gcm;
-    // Derives per-message subkey via HKDF-SHA256 before executing AES-256-GCM
-}
+### 3. Returns
+`ValueTask<string>` returning the hashed modular string once a concurrency slot is acquired and hashing completes.
+
+### 4. Exceptions & Failure Contracts
+- Throws `TimeoutException` / `OperationCanceledException` when semaphore saturation exceeds `AcquisitionTimeout` or `ct` cancels—protecting the host from OOM.
+
+### 5. Remarks
+Caps simultaneous memory-hard Argon2id (64 MiB/op) or high-iteration PBKDF2 computations (`MaxConcurrency`, `AvailableSlots`) so bursts do not starve the .NET thread pool or trigger Kubernetes OOM kills.
+
+### 6. Basic Example
+```csharp
+using System;
+using System.Threading.Tasks;
+using EricksonLopez.Security.Cryptography;
+using EricksonLopez.Security.Passwords;
+using EricksonLopez.Security.Randomness;
+
+using var bounded = new BoundedPasswordHasher(Pbkdf2PasswordHasher.Default, new BoundedPasswordHasherOptions { MaxConcurrency = 2 });
+var pwd = "Bnd!" + CryptographicRandom.Shared.GetUrlSafeString(12);
+string hashed = await bounded.HashPasswordAsync(pwd);
 ```
+
+### 7. Advanced Example
+```csharp
+using System;
+using EricksonLopez.Security.Cryptography;
+using EricksonLopez.Security.Passwords;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddBoundedArgon2PasswordHasher(opts =>
+{
+    opts.MaxConcurrency = 4;
+    opts.AcquisitionTimeout = TimeSpan.FromSeconds(5);
+    opts.MemorySizeKb = 65_536;
+});
+```
+
+### 8. Best Practices
+- Size `MaxConcurrency <= TotalContainerRamMiB / (2 * MemorySizeMiB)` so concurrent Argon2id arenas stay safely under pod memory limits.
+
+### 9. Performance Profile
+Offloads CPU/memory-heavy hashing safely via bounded `SemaphoreSlim` without locking non-auth endpoints.
+
+### 10. Common Errors
+- Setting `MaxConcurrency = 64` with 64 MiB Argon2id on a 1 GiB container causes OOM crashes.
+
+### 11. When to Use
+Internet-facing login and registration endpoints using Argon2id or >= 210k PBKDF2.
+
+### 12. When NOT to Use
+Background CLI batch utilities where manual `using var hasher = new Argon2idPasswordHasher(...)` suffices.
 
 ---
 
-## 4. Key Lifecycle Management
+## `EricksonLopez.Security.Tokens.ApiKeyValidator.ValidateApiKeyAsync`
 
-### `IKeyLifecycleManager`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Abstractions.KeyManagement;
-
-public interface IKeyLifecycleManager
-{
-    ValueTask<Result<CryptographicKey>> GenerateAndActivateKeyAsync(
-        KeyPurpose purpose,
-        string algorithmId = "AES-256-GCM",
-        TimeSpan? validityPeriod = null,
-        CancellationToken cancellationToken = default);
-
-    ValueTask<Result<CryptographicKey>> RotateKeyAsync(
-        KeyPurpose purpose,
-        TimeSpan? validityPeriod = null,
-        CancellationToken cancellationToken = default);
-
-    ValueTask<Result> RevokeKeyAsync(
-        KeyIdentifier keyId,
-        KeyVersion version,
-        string reason,
-        CancellationToken cancellationToken = default);
-}
+public ValueTask<Result<ApiKey>> ValidateApiKeyAsync(
+    string plaintextApiKey,
+    IPAddress? clientIpAddress,
+    CancellationToken cancellationToken = default);
 ```
 
-### `IKeyRing`
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `plaintextApiKey` | `string` | Raw API key header presented by caller. | Must be non-empty; empty/malformed values fail functionally with invalid credential result. | Required |
+| `clientIpAddress` | `IPAddress?` | Optional remote client IP validated against `ApiKey.AllowedCidrs`. | Enforced fail-closed whenever the stored key defines an IP allowlist. | Required (nullable) |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Propagated to `IApiKeyStore` lookup. | `default` |
+
+### 3. Returns
+`ValueTask<Result<ApiKey>>` returning the hydrated `ApiKey` record if active, non-expired, unrevoked, digest-matched, and IP-allowed.
+
+### 4. Exceptions & Failure Contracts
+- Never throws on invalid keys; returns `Result<ApiKey>.Failure(SecurityError.InvalidToken / TokenExpired / TokenRevoked / ClientIpNotAllowed)`.
+
+### 5. Remarks
+Looks up keys by non-secret `DisplayPrefix`, verifies expected prefix if configured, runs constant-time HMAC validation via `ITokenHasher`, and evaluates expiration + CIDR allowlists.
+
+### 6. Basic Example
 ```csharp
-namespace EricksonLopez.Security.Abstractions.KeyManagement;
+using System;
+using System.Collections.Generic;
+using EricksonLopez.Security.Abstractions.Tokens;
+using EricksonLopez.Security.Tokens;
+using Microsoft.Extensions.DependencyInjection;
 
-public interface IKeyRing
-{
-    Result<CryptographicKey> GetActiveKey(KeyPurpose purpose);
-    Result<CryptographicKey> GetKey(KeyIdentifier keyId, KeyVersion version);
-    ValueTask<Result<CryptographicKey>> GetActiveKeyAsync(KeyPurpose purpose, CancellationToken cancellationToken = default);
-    ValueTask<Result<CryptographicKey>> GetKeyAsync(KeyIdentifier keyId, KeyVersion version, CancellationToken cancellationToken = default);
-    ValueTask<Result<IReadOnlyList<KeyMetadata>>> ListMetadataAsync(KeyPurpose? purpose = null, CancellationToken cancellationToken = default);
-    void InvalidateKey(KeyIdentifier keyId, KeyVersion version);
-    void InvalidateActiveKey(KeyPurpose purpose);
-    void InvalidateAll();
-}
+var sp = new ServiceCollection().AddEricksonLopezSecurity().BuildServiceProvider();
+var gen = sp.GetRequiredService<IApiKeyGenerator>();
+var store = sp.GetRequiredService<IApiKeyStore>();
+var validator = new ApiKeyValidator(store, sp.GetRequiredService<ITokenHasher>());
+
+var created = gen.GenerateApiKey("tenant-1", "Sync Job", "ek_live", TimeSpan.FromDays(30), new HashSet<string> { "sync:run" });
+await store.SaveAsync(created.Key);
+var result = await validator.ValidateApiKeyAsync(created.PlaintextApiKey);
 ```
-Thread-safe in-memory cache and resolver for active and historical keys across purpose boundaries.
 
-### `KeyRingOptions`
+### 7. Advanced Example
 ```csharp
-namespace EricksonLopez.Security.KeyManagement;
+using System;
+using System.Net;
+using EricksonLopez.Security.Abstractions.Tokens;
+using EricksonLopez.Security.Tokens;
+using Microsoft.Extensions.DependencyInjection;
 
-public sealed class KeyRingOptions
-{
-    public KeyRingOptions();
-    public TimeSpan CacheTtl { get; set; } // Default: TimeSpan.FromSeconds(30)
-}
+var sp = new ServiceCollection().AddEricksonLopezSecurity().BuildServiceProvider();
+var gen = sp.GetRequiredService<IApiKeyGenerator>();
+var store = sp.GetRequiredService<IApiKeyStore>();
+var validator = new ApiKeyValidator(store, sp.GetRequiredService<ITokenHasher>(), expectedPrefix: "ek_live");
+
+var created = gen.GenerateApiKey("tenant-1", "Partner Hook");
+await store.SaveAsync(created.Key with { AllowedCidrs = ["203.0.113.0/24"] });
+var denied = await validator.ValidateApiKeyAsync(created.PlaintextApiKey, IPAddress.Parse("192.0.2.5"));
 ```
-Configuration for `KeyRing` instance-level caching. Controls how long decrypted key material is retained in memory after initial load.
 
-| Property | Default | Description |
-|---|---|---|
-| `CacheTtl` | `TimeSpan.FromSeconds(30)` | Maximum time a key is cached in memory after retrieval from `IKeyStore`. Set to `TimeSpan.Zero` to disable caching (every operation fetches from store). |
+### 8. Best Practices
+- Wire `ApiKeyAuthenticationMiddleware` in ASP.NET Core pipelines for automatic `ClaimsPrincipal` population.
 
-> **Security**: Shorter `CacheTtl` minimizes the window of exposure for plaintext key material in memory dumps. Longer values reduce latency and `IKeyStore` read pressure in high-throughput services. Recommended: 30–300 seconds depending on your threat model.
+### 9. Performance Profile
+Prefix-indexed store fetch + single constant-time HMAC-SHA256 digest comparison.
 
-#### When to Use
-- When constructing `KeyRing` directly (outside of DI): `new KeyRing(store, new KeyRingOptions { CacheTtl = TimeSpan.FromMinutes(1) }, notifier)`.
-- To disable caching entirely for air-gapped or HSM-backed key stores.
+### 10. Common Errors
+- Omitting `DisplayPrefix` indexing in custom `IApiKeyStore` implementations slows high-cardinality lookups.
+
+### 11. When to Use
+All partner, webhook, and server-to-server static API key authentication flows.
+
+### 12. When NOT to Use
+Avoid for short-lived delegated OAuth user tokens (use JWT + `DPoPProofValidator`).
 
 ---
 
+## `EricksonLopez.Security.ZeroTrust.AbacPolicyEngine.Evaluate`
 
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Abstractions.KeyManagement;
-
-public interface IKeyRevocationNotifier
-{
-    ValueTask NotifyRevokedAsync(KeyIdentifier keyId, KeyVersion version, KeyPurpose purpose, CancellationToken cancellationToken = default);
-    IDisposable Subscribe(Action<KeyIdentifier, KeyVersion, KeyPurpose> handler);
-}
+public AbacDecision Evaluate(
+    AbacContext context,
+    IReadOnlyList<AbacPolicy> policies);
 ```
-Defines a contract for dispatching and receiving real-time key revocation signals across in-process key rings and distributed cluster nodes.
 
-### `InProcessKeyRevocationNotifier`
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `context` | `AbacContext` | Typed Subject, Resource, Action, and Environment attribute bag. | Must be non-null (`ArgumentNullException`). | Required |
+| `policies` | `IReadOnlyList<AbacPolicy>` | Ordered collection of ABAC policies and rules to evaluate. | Must be non-null; Deny-Overrides fails closed if any matching rule denies or no rule allows. | Required |
+
+### 3. Returns
+`AbacDecision` with `Status` (`Permit`, `Deny`, `NotApplicable`, `Indeterminate`), boolean `IsPermitted`, and `MatchedRuleId`.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `context` or `policies` is null. Also exposes `EvaluateFailClosed` returning `Deny` on exceptions/indeterminate states.
+
+### 5. Remarks
+Implements NIST SP 800-162 and XACML Deny-Overrides / Permit-Overrides / First-Applicable combining semantics with zero reflection. Native AOT safe.
+
+### 6. Basic Example
 ```csharp
-namespace EricksonLopez.Security.KeyManagement;
+using EricksonLopez.Security.ZeroTrust;
 
-public sealed class InProcessKeyRevocationNotifier : IKeyRevocationNotifier
-{
-    public ValueTask NotifyRevokedAsync(KeyIdentifier keyId, KeyVersion version, KeyPurpose purpose, CancellationToken cancellationToken = default);
-    public IDisposable Subscribe(Action<KeyIdentifier, KeyVersion, KeyPurpose> handler);
-}
+var rule = AbacRule.PermitIf("r1", ctx => ctx.Get<string>(AbacAttributeCategory.Subject, "Role") == "Auditor");
+var policy = new AbacPolicy("p1", [rule], AbacCombiningAlgorithm.DenyOverrides);
+var decision = new AbacPolicyEngine().Evaluate(new AbacContext().WithSubject("Role", "Auditor"), [policy]);
 ```
-High-performance, thread-safe in-process implementation of `IKeyRevocationNotifier` dispatching revocation events with defensive subscriber exception isolation. Registered automatically via `services.AddKeyManagement()`.
 
-### `DelegateKeyRevocationNotifier`
+### 7. Advanced Example
 ```csharp
-namespace EricksonLopez.Security.KeyManagement;
+using EricksonLopez.Security.ZeroTrust;
 
-public sealed class DelegateKeyRevocationNotifier : IKeyRevocationNotifier
-{
-    public DelegateKeyRevocationNotifier(Func<KeyIdentifier, KeyVersion, KeyPurpose, CancellationToken, ValueTask> publishHandler);
-    public ValueTask NotifyRevokedAsync(KeyIdentifier keyId, KeyVersion version, KeyPurpose purpose, CancellationToken cancellationToken = default);
-    public ValueTask ReceiveRemoteRevocationAsync(KeyIdentifier keyId, KeyVersion version, KeyPurpose purpose, CancellationToken cancellationToken = default);
-    public IDisposable Subscribe(Action<KeyIdentifier, KeyVersion, KeyPurpose> handler);
-}
+var denyNoMfa = AbacRule.DenyIf("NO_MFA", ctx => !ctx.Get<bool>(AbacAttributeCategory.Subject, "MfaVerified"));
+var allowAdmin = AbacRule.PermitIf("ADMIN", ctx => ctx.Get<string>(AbacAttributeCategory.Subject, "Role") == "Admin");
+var decision = new AbacPolicyEngine().EvaluateFailClosed(
+    new AbacContext().WithSubject("Role", "Admin").WithSubject("MfaVerified", false),
+    [new AbacPolicy("admin-zt", [denyNoMfa, allowAdmin], AbacCombiningAlgorithm.DenyOverrides)]);
 ```
-Distributed adapter bridging local in-process `KeyRing` caches to external message brokers (e.g. Redis Pub/Sub, RabbitMQ, Kafka, Azure Service Bus). Ingests remote revocation notices via `ReceiveRemoteRevocationAsync` without re-broadcasting. Registered via `services.AddDistributedKeyRevocationNotifier(...)`.
+
+### 8. Best Practices
+- Prefer `EvaluateFailClosed` on authorization boundaries so `NotApplicable` or `Indeterminate` verdicts never slip through.
+
+### 9. Performance Profile
+Evaluates compiled `Func<AbacContext, bool>` predicates over stack-friendly typed dictionaries; zero reflection.
+
+### 10. Common Errors
+- Assuming `NotApplicable` grants access instead of calling `EvaluateFailClosed` or checking `decision.IsPermitted`.
+
+### 11. When to Use
+Fine-grained tenant, clearance, geolocation, and risk-context authorization decisions.
+
+### 12. When NOT to Use
+Simple static role checks without context attributes (`[Authorize]` suffices).
 
 ---
 
-## 5. Passwords & Policies
+## `EricksonLopez.Security.ZeroTrust.PostgreSql.PostgreSqlTokenRevocationStore.IsTokenRevokedAsync`
 
-### `IPasswordHasher`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Abstractions.Passwords;
+public ValueTask<Result<bool>> IsTokenRevokedAsync(
+    string jti,
+    CancellationToken cancellationToken = default);
+```
 
-public interface IPasswordHasher
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `jti` | `string` | Token identifier (`jti` claim) checked against persistent revocation records. | Must not be null or whitespace; fails closed on invalid input or SQL error. | Required |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Propagated to `NpgsqlCommand` query execution. | `default` |
+
+### 3. Returns
+`ValueTask<Result<bool>>`: `Success(true)` if revoked, `Success(false)` if active, or `Failure` on validation error or database outage.
+
+### 4. Exceptions & Failure Contracts
+- Validates identifiers strictly and fails closed (`Result<bool>.Failure(...)`) if PostgreSQL is unreachable or timed out.
+
+### 5. Remarks
+Built on Native AOT `NpgsqlDataSource` parameterized SQL (`AddZeroTrustPostgreSqlRevocationStore`). Implements both `ITokenRevocationStore` and `ITokenDenyList`. Includes `EnsureSchemaAsync` and `PurgeExpiredAsync`.
+
+### 6. Basic Example
+```csharp
+using System;
+using EricksonLopez.Security.ZeroTrust.PostgreSql;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+IConfiguration cfg = new ConfigurationBuilder().Build();
+var services = new ServiceCollection();
+services.AddZeroTrustPostgreSqlRevocationStore(o =>
 {
-    PasswordHashAlgorithm Algorithm { get; }
-    string HashPassword(ReadOnlySpan<char> password);
-    PasswordVerificationResult VerifyPassword(ReadOnlySpan<char> password, string hashedPassword);
-    bool NeedsRehash(string hashedPassword);
-}
+    o.ConnectionString = cfg["Pg:Conn"] ?? "Host=127.0.0.1;Port=5432;Database=security_zt;Timeout=2";
+});
 ```
 
-### `ISimplePasswordHasher`
+### 7. Advanced Example
 ```csharp
-namespace EricksonLopez.Security.Abstractions.Passwords;
+using System;
+using EricksonLopez.Security.ZeroTrust.PostgreSql;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
-public interface ISimplePasswordHasher
+IConfiguration cfg = new ConfigurationBuilder().Build();
+var services = new ServiceCollection();
+services.AddZeroTrustPostgreSqlRevocationStore(o =>
 {
-    string Hash(string password);
-    bool Verify(string password, string hash);
-    bool NeedsRehash(string hash);
-}
+    o.ConnectionString = cfg["Pg:Conn"] ?? "Host=127.0.0.1;Port=59999;Database=sc;Timeout=1";
+    o.SchemaName = "security";
+    o.TableName = "token_revocations";
+    o.CommandTimeoutSeconds = 1;
+});
+await using var sp = services.BuildServiceProvider();
+var store = sp.GetRequiredService<PostgreSqlTokenRevocationStore>();
+var blankRejected = (await store.IsTokenRevokedAsync(" ")).IsFailure;
 ```
-A lightweight, string-oriented abstraction designed for consumer code and service boundaries that do not require span-based low-level ergonomics. Implemented directly by `CompositePasswordHasher`.
 
-| Member | Description |
-|---|---|
-| `Algorithm` | Identifies the hashing algorithm used (e.g. `Argon2id`, `Pbkdf2HmacSha512`). |
-| `HashPassword` | Derives a self-describing modular-crypt-format hash from a plaintext password. |
-| `VerifyPassword` | Compares a plaintext password against a stored hash. Returns `Failed`, `Success`, or `SuccessRehashNeeded`. |
-| `NeedsRehash` | Returns `true` when cost parameters are outdated and the hash should be upgraded on next login. |
+### 8. Best Practices
+- Schedule periodic `PurgeExpiredAsync` background jobs to bound table growth.
+- Enforce fail-closed behavior in callers whenever `IsTokenRevokedAsync` returns `IsFailure`.
 
-#### Password Hasher Implementations & Dual Archetype Architecture (ADR-023)
+### 9. Performance Profile
+Pooled `NpgsqlDataSource` connections with indexed primary-key lookups and bounded `CommandTimeoutSeconds`.
 
-The ecosystem provides specialized implementations of `IPasswordHasher` tailored to distinct bounded contexts:
+### 10. Common Errors
+- Embedding PostgreSQL connection string literals directly in source triggers `ELS0003`; bind from `IConfiguration`.
 
-1. **`EricksonLopez.Security.Passwords.Pbkdf2PasswordHasher`** (`EricksonLopez.Security`):
-   - **Format**: Modular crypt format `$pbkdf2-sha512$i=210000$s=<salt>$<hash>`.
-   - **Default Iterations**: `210,000` (OWASP standard for HMAC-SHA512).
-   - **Role**: Primary hasher for full application suites; designed to interoperate seamlessly in `CompositePasswordHasher` with `Argon2idPasswordHasher` for transparent auto-upgrades.
-   - **DI Registration**: `services.AddPasswordSecurity()`.
+### 11. When to Use
+Multi-node distributed environments needing durable, ACID-backed token and principal revocation state.
 
-2. **`EricksonLopez.Security.Cryptography.Passwords.Pbkdf2PasswordHasher`** (`EricksonLopez.Security.Cryptography`):
-   - **Format**: Lightweight format `PBKDF2.V1$<iterations>$<salt>$<hash>`.
-   - **Default Iterations**: `600,000` (high-security single-hasher profile for standalone crypto environments).
-   - **Role**: Standalone, zero-dependency password hasher for micro-components that consume only the cryptographic primitives tier.
-   - **DI Registration**: `services.AddEricksonLopezCryptographyCore()`.
-
-3. **`Argon2idPasswordHasher`** (`EricksonLopez.Security`):
-   - **Format**: Standard modular crypt `$argon2id$v=19$m=65536,t=3,p=4$...` per RFC 9106 MCF.
-   - **Default Parameters**: 64 MB memory header, 3 time-cost iterations, 4 parallelism lanes.
-   - **Cryptographic Substrate (v1.x)**: PBKDF2-HMAC-SHA512 (effective iterations = `time_cost × 70,000`; default: 210,000). The `m=` and `p=` parameters are format metadata only — not used by the KDF. Not memory-hard in v1.x. See §24 and [ADR-024](./adr/adr-024-argon2id-hasher-implementation-strategy.md) for full substrate details and v2.x upgrade path.
-
-4. **`LegacyPbkdf2PasswordHasher`** (`EricksonLopez.Security`):
-   - **Format**: Modular crypt format `$legacy-pbkdf2$i=<iterations>$s=<salt>$<hash>`.
-   - **Role**: Validates legacy hashes produced by older system versions, returning `PasswordVerificationResult.SuccessRehashNeeded` to signal automatic rehash on login.
-
-5. **`CompositePasswordHasher`** (`EricksonLopez.Security`):
-   - Composes a primary hasher with secondary fallback hashers, validating legacy formats and returning `SuccessRehashNeeded` to trigger transparent hash upgrades.
-
-### `PasswordPolicy`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Policies;
-
-public sealed record PasswordPolicy(
-    int MinimumLength = 12,
-    int MaximumLength = 128,
-    bool RequireDigit = true,
-    bool RequireUppercase = true,
-    bool RequireLowercase = true,
-    bool RequireNonAlphanumeric = true,
-    int MaxConsecutiveRepeatedChars = 3) : ISecurityPolicy<string>
-```
+### 12. When NOT to Use
+Single-process transient tests (use `DistributedCacheFailClosedTokenDenyList` or in-memory test stores).
 
 ---
 
-## 6. Tokens & API Keys
+## `EricksonLopez.Security.Mfa.TotpService.VerifyCodeAsync`
 
-### `IApiKeyGenerator` & `IApiKeyValidator`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Abstractions.Tokens;
+public ValueTask<bool> VerifyCodeAsync(
+    string secretKey,
+    string code,
+    DateTimeOffset? timestamp = null,
+    TotpOptions? options = null,
+    CancellationToken cancellationToken = default);
+```
 
-public interface IApiKeyGenerator
-{
-    ApiKeyIssuanceResult GenerateApiKey(
-        string ownerId,
-        string name,
-        string prefix = "ek_live",
-        TimeSpan? lifetime = null,
-        IReadOnlySet<string>? scopes = null);
-}
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `secretKey` | `string` | Base32-encoded shared MFA secret. | Must be valid non-empty Base32 encoding. | Required |
+| `code` | `string` | User-submitted 6- or 8-digit TOTP code. | Verified in constant time; returns `false` on malformed length or non-digits. | Required |
+| `timestamp` | `DateTimeOffset?` | Optional evaluation time for step calculation. | Defaults to injected `TimeProvider.GetUtcNow()` when `null`. | `null` |
+| `options` | `TotpOptions?` | Step period, digest algorithm, allowed drift steps, and `PreventReplay` flag. | Uses RFC 6238 defaults (`30s`, `6` digits, `SHA1`) when `null`. | `null` |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Checked prior to distributed replay store evaluation. | `default` |
 
-public interface IApiKeyValidator
-{
-    ValueTask<Result<ApiKey>> ValidateApiKeyAsync(
-        string plaintextApiKey,
-        CancellationToken cancellationToken = default);
-}
+### 3. Returns
+`ValueTask<bool>`: `true` if the code verifies in constant time within drift bounds and has not been replayed when `PreventReplay = true`.
 
-### `ApiKeyIssuanceResult`
+### 4. Exceptions & Failure Contracts
+- Returns `false` cleanly on malformed codes or replay attempts rather than throwing.
+
+### 5. Remarks
+Supports SHA-1 (RFC 6238 compatibility), SHA-256, and SHA-512, configurable drift tolerance (`AllowedDriftSteps`), and async `ITotpReplayStore` (`DelegateTotpReplayStore`).
+
+### 6. Basic Example
 ```csharp
-namespace EricksonLopez.Security.Abstractions.Tokens;
+using System;
+using EricksonLopez.Security.Mfa;
 
-public sealed record ApiKeyIssuanceResult(
-    ApiKey Key,
-    string PlaintextApiKey);
+var svc = new TotpService();
+var setup = svc.GenerateSetupInfo("EricksonLopez", "alice@example.com");
+string otp = svc.ComputeCode(setup.SecretKey, DateTimeOffset.UtcNow);
+bool valid = await svc.VerifyCodeAsync(setup.SecretKey, otp);
 ```
+
+### 7. Advanced Example
+```csharp
+using System;
+using System.Collections.Concurrent;
+using EricksonLopez.Security.Mfa;
+
+var cache = new ConcurrentDictionary<string, DateTimeOffset>();
+var replay = new DelegateTotpReplayStore((id, exp, _) => ValueTask.FromResult(cache.TryAdd(id, exp)));
+var svc = new TotpService(TimeProvider.System, replay);
+var opts = new TotpOptions { Digits = 8, PeriodSeconds = 60, Algorithm = TotpHashAlgorithm.Sha256, AllowedDriftSteps = 1, PreventReplay = true };
+
+var setup = svc.GenerateSetupInfo("EricksonLopez", "cfo@example.com", options: opts);
+string otp = svc.ComputeCode(setup.SecretKey, DateTimeOffset.UtcNow, opts);
+bool firstOk = await svc.VerifyCodeAsync(setup.SecretKey, otp, options: opts);
+bool replayBlocked = !await svc.VerifyCodeAsync(setup.SecretKey, otp, options: opts);
 ```
+
+### 8. Best Practices
+- Keep `PreventReplay = true` enabled and back `ITotpReplayStore` with a distributed atomic store.
+
+### 9. Performance Profile
+Zero-heap RFC 4226 / 6238 HMAC computation; Base32 secrets decoded onto stack/pooled spans via `Base32Encoding`.
+
+### 10. Common Errors
+- Using synchronous `VerifyCode` when a distributed async-only `DelegateTotpReplayStore` is wired.
+
+### 11. When to Use
+2FA enrollment, step-up authentication, and privileged administrative approvals.
+
+### 12. When NOT to Use
+Phishing-resistant hardware passkey authentication (use `WebAuthn.Fido2` instead).
 
 ---
 
-## 7. Error Catalog
+## `EricksonLopez.Security.Network.SafeHttpClientFactory.CreateClient`
 
-### `SecurityError`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Abstractions.Errors;
-
-public static class SecurityError
-{
-    // Cryptographic Errors
-    public static Error InvalidCiphertext(string? details = null);
-    public static Error AuthenticationTagMismatch(string? details = null);
-    public static Error InvalidKey(string? details = null);
-    public static Error InvalidNonce(int actualLength, int expectedLength = 12);
-    public static Error BufferTooSmall(int requiredBytes, int availableBytes);
-    public static Error UnsupportedAlgorithm(string algorithm, string? details = null);
-    public static Error EncryptionFailed(string details);
-    public static Error DecryptionFailed(string details);
-
-    // Key Management Errors
-    public static Error KeyNotFound(string keyId, string? details = null);
-    public static Error KeyExpired(string keyId, string? details = null);
-    public static Error KeyRevoked(string keyId, string? details = null);
-    public static Error KeyPurposeMismatch(string expectedPurpose, string actualPurpose);
-
-    // Token & Password Errors
-    public static Error InvalidToken(string? details = null);
-    public static Error TokenExpired(string? details = null);
-    public static Error TokenRevoked(string? details = null);
-    public static Error InvalidPassword(string? details = null);
-
-    // Policy & Secret Errors
-    public static Error SecurityPolicyViolation(string policyName, string details);
-    public static Error SecretNotFound(string secretName);
-}
+public static HttpClient CreateClient(Action<SsrfProtectionOptions>? configure = null);
 ```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `configure` | `Action<SsrfProtectionOptions>?` | Optional delegate configuring HTTPS policy, `AllowedHostnames`, `AllowedPorts`, `AllowedRanges`, and `BlockedRanges`. | Secure SSRF defaults (HTTPS required, cloud metadata & private IP blocks, `MaxRedirects = 0`) apply when `null`. | `null` |
+
+### 3. Returns
+A hardened `HttpClient` wrapping `SafeSocketsHttpHandler` and `SafeDnsResolver`.
+
+### 4. Exceptions & Failure Contracts
+- Outbound `SendAsync` throws `HttpRequestException` if the target resolves to loopback, cloud metadata (`169.254.169.254`), or private subnets unless explicitly permitted.
+
+### 5. Remarks
+Neutralizes DNS rebinding by connecting strictly to validated resolved IPs (`ConnectCallback`) rather than delegating resolution back to unpinned socket heuristics.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Security.Network;
+
+using var client = SafeHttpClientFactory.CreateClient();
+```
+
+### 7. Advanced Example
+```csharp
+using EricksonLopez.Security.Network;
+
+using var client = SafeHttpClientFactory.CreateClient(opts =>
+{
+    opts.RequireHttps = true;
+    opts.BlockCloudMetadata = true;
+    opts.MaxRedirects = 0;
+    opts.AllowedHostnames.Add("hooks.partner.example");
+    opts.RestrictToAllowedHostnames = true;
+    opts.AllowedRanges.Add(IpAddressRange.Parse("198.51.100.0/24"));
+});
+```
+
+### 8. Best Practices
+- Disable HTTP redirects (`MaxRedirects = 0`) when dispatching tenant webhook callbacks.
+
+### 9. Performance Profile
+Shares `SocketsHttpHandler` connection pooling with negligible DNS CIDR bitmask checks.
+
+### 10. Common Errors
+- Assuming an `AllowedIp*` suffix instead of configuring `SsrfProtectionOptions.AllowedRanges`.
+
+### 11. When to Use
+Every outbound HTTP client targeting dynamic, tenant-supplied, or third-party URLs.
+
+### 12. When NOT to Use
+Trusted fixed internal service-mesh URLs where mutual TLS to RFC 1918 addresses is intentional (unless explicitly listed in `AllowedRanges`).
 
 ---
 
-## 8. Zero Trust & ABAC
+## `EricksonLopez.Security.AspNetCore.DPoP.DPoPProofValidator.ValidateAsync`
 
-### `IAbacPolicyEngine`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.ZeroTrust;
-
-public interface IAbacPolicyEngine
-{
-    AbacDecision Evaluate(AbacContext context, IReadOnlyList<AbacPolicy> policies);
-}
+public ValueTask<DPoPProofValidationResult> ValidateAsync(
+    DPoPProofValidationRequest request,
+    CancellationToken cancellationToken = default);
 ```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `request` | `DPoPProofValidationRequest` | Request carrying `ProofJwt`, `HttpMethod`, `RequestUri`, `AccessToken`, and `ExpectedJwkThumbprint`. | Must be non-null with required RFC 9449 `htm`, `htu`, `jti`, `iat`, and `ath` proof elements. | Required |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Checked before JTI replay cache check. | `default` |
+
+### 3. Returns
+`ValueTask<DPoPProofValidationResult>` reporting validity, computed RFC 7638 `JwkThumbprint`, proof `Jti`, and failure diagnostics.
+
+### 4. Exceptions & Failure Contracts
+- Returns `DPoPProofValidationResult` failure statuses for clock skew, method/URI mismatch (`htm`/`htu`), `ath` binding mismatch, weak RSA keys (<2048 bits), or `jti` replay.
+
+### 5. Remarks
+Implements RFC 9449 Demonstrating Proof of Possession (`ES256`/`RS256`), stripping query/fragment discrepancies under canonical host rules and recording `jti` anti-replay proofs.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Security.AspNetCore.DPoP;
+
+var replayStore = new InMemoryDPoPReplayStore(maxEntries: 128);
+var validator = new DPoPProofValidator(replayStore);
+```
+
+### 7. Advanced Example
+```csharp
+using System;
+using EricksonLopez.Security.AspNetCore.DPoP;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddDistributedMemoryCache();
+services.AddDPoPValidation(opts =>
+{
+    opts.MaxProofAge = TimeSpan.FromMinutes(2);
+    opts.CanonicalScheme = "https";
+    opts.CanonicalHost = "api.ericksonlopez.dev";
+});
+```
+
+### 8. Best Practices
+- Wire `AddDistributedDPoPReplayStore<T>()` in multi-instance deployments so proofs cannot replay across nodes.
+
+### 9. Performance Profile
+Zero-reflection JWT header/payload parsing and bounded L1 replay deduplication.
+
+### 10. Common Errors
+- Enabling `AllowQueryStringAccessToken` across unencrypted routes weakens sender-constraint guarantees.
+
+### 11. When to Use
+Sender-constrained OAuth 2.0 access tokens (`DPoP` scheme) protecting high-value APIs against token exfiltration.
+
+### 12. When NOT to Use
+Public unauthenticated endpoints or static M2M API keys without asymmetric client keys.
 
 ---
 
-## 9. WebAuthn & Passkeys
+## `EricksonLopez.Security.AspNetCore.Authorization.GenerationalPermissionCache.GetEffectiveSnapshotAsync`
 
-### `IWebAuthnCeremonyService`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.WebAuthn.Fido2.Abstractions;
-
-public interface IWebAuthnCeremonyService
-{
-    /// <summary>Generates a credential creation options payload with a fresh cryptographic challenge.</summary>
-    CredentialCreateOptions CreateRegistrationOptions(
-        PublicKeyCredentialUserEntity user,
-        CredentialCreateOptions? customOptions = null);
-
-    /// <summary>Validates an authenticator attestation response and returns the verified credential registration.</summary>
-    Task<Result<VerifiedCredentialRegistration>> VerifyRegistrationAsync(
-        AuthenticatorAttestationRawResponse response,
-        byte[] expectedChallenge,
-        byte[] userHandle,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>Generates a credential assertion options payload with a fresh cryptographic challenge.</summary>
-    CredentialRequestOptions CreateAuthenticationOptions(
-        CredentialRequestOptions? customOptions = null);
-
-    /// <summary>Validates an authenticator assertion response and returns the verified credential assertion.</summary>
-    Task<Result<VerifiedCredentialAssertion>> VerifyAuthenticationAsync(
-        AuthenticatorAssertionRawResponse response,
-        byte[] expectedChallenge,
-        CosePublicKey storedPublicKey,
-        uint storedSignCount,
-        bool userVerificationRequired = false,
-        CancellationToken cancellationToken = default);
-}
+public ValueTask<PermissionSnapshot> GetEffectiveSnapshotAsync(
+    PermissionScopeKey scopeKey,
+    CancellationToken cancellationToken = default);
 ```
 
-**Key types**: `CredentialCreateOptions`, `CredentialRequestOptions`, `VerifiedCredentialRegistration`, `VerifiedCredentialAssertion`, `PublicKeyCredentialUserEntity`, `AuthenticatorAttestationRawResponse`, `AuthenticatorAssertionRawResponse`, `CosePublicKey` — all in namespace `EricksonLopez.Security.WebAuthn.Fido2.Models`.
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `scopeKey` | `PermissionScopeKey` | Composite plane, actor ID, tenant ID, and optional company ID scope key. | Must have valid non-empty principal/tenant identifiers per plane scope rules. | Required |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Propagated to single-flight snapshot loader. | `default` |
 
-#### Protocol & Ceremony Models (`EricksonLopez.Security.WebAuthn.Fido2.Models`)
+### 3. Returns
+`ValueTask<PermissionSnapshot>` containing active status, roles, permissions, and step-up capabilities; falls back strictly to `PermissionSnapshot.Deny` on backing source faults.
 
-| Model | Kind | Description |
-|---|---|---|
-| `CredentialCreateOptions` | `class` | Ceremony parameters passed to `navigator.credentials.create()`. |
-| `CredentialRequestOptions` | `class` | Ceremony parameters passed to `navigator.credentials.get()`. |
-| `AuthenticatorAttestationRawResponse` | `class` | Client JSON payload submitted upon registration ceremony completion. |
-| `AuthenticatorAssertionRawResponse` | `class` | Client JSON payload submitted upon authentication ceremony completion. |
-| `VerifiedCredentialRegistration` | `record` | Validated registration result containing credential ID, public key, counter, and AAGUID. |
-| `VerifiedCredentialAssertion` | `record` | Validated authentication result confirming user presence/verification. |
-| `PublicKeyCredentialUserEntity` | `record` | User entity metadata (`Id`, `Name`, `DisplayName`). |
-| `RelyingPartyIdentity` | `record` | Relying party configuration (`Id`, `Name`). |
-| `CosePublicKey` | `class` | COSE key representation (EC2 / RSA) decoded from authenticator attestation. |
-| `AuthenticatorData` | `class` | Parsed authenticator data flags, sign count, and attested credential data. |
-| `CollectedClientData` | `class` | Parsed client data JSON containing ceremony type, challenge, and origin. |
-| `AttestationObject` | `class` | Decoded CBOR attestation container. |
-| `AttestedCredentialData` | `class` | Authenticator AAGUID, credential ID, and COSE public key bytes. |
-| `PublicKeyCredentialDescriptor` | `record` | Credential descriptor referencing allowed/excluded credential IDs. |
-| `PublicKeyCredentialParameters` | `record` | Supported cryptographic algorithm types (e.g. ES256, RS256). |
-| `WebAuthnOptions` | `class` | Service configuration options for origin, RP ID, timeout, and verification strictness. |
+### 4. Exceptions & Failure Contracts
+- Catches downstream storage/cache transient exceptions and deterministically fails closed (`PermissionSnapshot.Deny`).
+
+### 5. Remarks
+Two-tier cache (L1 `IMemoryCache` + L2 `IDistributedCache` keyed by monotonic epoch numbers) with stampede protection and instantaneous invalidation (`InvalidatePrincipalAsync`, `InvalidateTenantAsync`, `InvalidateLocalGeneration`).
+
+### 6. Basic Example
+```csharp
+using System;
+using EricksonLopez.Security.Abstractions.Authorization;
+using EricksonLopez.Security.Abstractions.Primitives;
+using EricksonLopez.Security.AspNetCore.Authorization;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
+
+// Register via services.AddGenerationalPermissionCache<YourSnapshotSource>()
+var key = new PermissionScopeKey(SecurityPlane.Tenant, "usr-1", "t-1");
+string hash = PermissionSnapshot.ComputePermissionsHash(["ledger:read"]);
+```
+
+### 7. Advanced Example
+```csharp
+using System;
+using EricksonLopez.Security.Abstractions.Authorization;
+using EricksonLopez.Security.Abstractions.Primitives;
+using EricksonLopez.Security.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+
+// Registration & invalidation:
+var services = new ServiceCollection();
+services.AddDistributedMemoryCache();
+```
+
+### 8. Best Practices
+- Call `InvalidatePrincipalAsync` or `InvalidateTenantAsync` whenever role assignments or suspension flags mutate.
+
+### 9. Performance Profile
+Sub-microsecond L1 cache hits on `PermissionScopeKey`; stampede-free single-flight refresh on cache miss.
+
+### 10. Common Errors
+- Returning `true` from `IsPrincipalActive` on missing user rows in custom `IPermissionSnapshotSource` implementations weakens fail-closed safety.
+
+### 11. When to Use
+High-throughput APIs enforcing real-time permission revocation across many microservice pods.
+
+### 12. When NOT to Use
+Stateless services carrying all short-lived claims directly in verified DPoP JWTs without mutable DB permissions.
 
 ---
 
-## 10. SAML 2.0 Service Provider
+## `EricksonLopez.Security.Mediator.ZeroTrustAuthorizationBehavior<TRequest,TResponse>.Handle`
 
-### `ISaml2Service`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Saml2.Abstractions;
-
-public interface ISaml2Service
-{
-    Saml2AuthnRequest CreateAuthnRequest(string? relayState = null);
-    Task<Result<Saml2AuthenticationResult>> ProcessResponseAsync(
-        string samlResponseXml,
-        string? expectedInResponseTo = null,
-        CancellationToken cancellationToken = default);
-    Task<Result<Saml2AuthenticationResult>> ProcessIdpInitiatedResponseAsync(
-        string samlResponseXml,
-        CancellationToken cancellationToken = default);
-    Saml2LogoutRequest CreateLogoutRequest(
-        Saml2NameId nameId,
-        string? sessionIndex = null,
-        string? relayState = null);
-    Task<Result<Saml2LogoutResponse>> ProcessLogoutResponseAsync(
-        string samlLogoutResponseXml,
-        string expectedInResponseTo,
-        CancellationToken cancellationToken = default);
-    Saml2LogoutResponse CreateLogoutResponse(
-        string inResponseTo,
-        string destination,
-        bool success = true);
-    string GenerateSpMetadata();
-}
+public ValueTask<TResponse> Handle<TNext>(
+    TRequest request,
+    TNext next,
+    CancellationToken cancellationToken)
+    where TNext : struct, INext<TResponse>;
 ```
 
-#### Protocol & Assertion Models (`EricksonLopez.Security.Saml2.Models`)
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `request` | `TRequest` | Mediator command/query inspected for security attributes (`[RequirePlane]`, `[RequireAal]`, `[RequirePermission]`, `[AllowAnonymousRequest]`). | Must be non-null; fails closed if principal/plane/permission contract is unmet. | Required |
+| `next` | `TNext` | Value-type continuation struct invoking downstream pipeline/handler. | Only invoked when all Zero Trust policy checks pass. | Required |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Checked and forwarded to downstream handler and authorization checks. | Required |
 
-| Model | Kind | Description |
-|---|---|---|
-| `Saml2AuthnRequest` | `class` | Encapsulates an outbound SAML 2.0 `<AuthnRequest>` XML document and binding parameters. |
-| `Saml2Response` | `class` | Encapsulates an inbound SAML 2.0 `<Response>` containing assertions and status codes. |
-| `Saml2Assertion` | `class` | Decoded and signature-verified SAML assertion payload. |
-| `Saml2AuthenticationResult` | `record` | High-level authentication outcome containing claims principal and session indices. |
-| `Saml2LogoutRequest` | `class` | Single Logout (SLO) request targeting IdP or SP session termination. |
-| `Saml2LogoutResponse` | `class` | Single Logout (SLO) response payload. |
-| `Saml2Attribute` | `class` | Assertion attribute statement entry (name, friendly name, and string values). |
-| `Saml2Subject` | `class` | Subject identity and confirmation elements. |
-| `Saml2SubjectConfirmation` | `class` | Subject confirmation data, method, and recipient conditions. |
-| `Saml2Conditions` | `class` | Temporal validity window (`NotBefore`, `NotOnOrAfter`) and audience restrictions. |
-| `Saml2AuthnStatement` | `class` | Authentication statement detailing auth instant, session index, and context class. |
-| `Saml2NameId` | `class` | Subject NameID value and format URI. |
-| `Saml2Status` | `class` | SAML top-level and second-level status codes and status message. |
-| `Saml2Options` | `class` | SP entity ID, assertion consumer service URL, metadata, and signing options. |
+### 3. Returns
+`ValueTask<TResponse>` where `TResponse : IResultFactory<TResponse>`, returning handler output or fail-closed `Error.Forbidden` / `Error.Unauthorized`.
+
+### 4. Exceptions & Failure Contracts
+- Never relies on exceptions for auth denials; constructs typed failures via `ISecurityFailureResultFactory<TResponse>` or `TResponse.CreateFailure`.
+
+### 5. Remarks
+Validates policy metadata once per closed generic request type (`PolicyMetadataCache`), enforces `SEC-109` (blocking conflicting `[AllowAnonymousRequest]` + restrictive attributes), isolates tenant contexts (`ITenantScopedRequest`), and optionally allows confined background worker execution (`ZeroTrustMediatorOptions`).
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Security.Mediator;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddZeroTrustMediatorAuthorization(o => o.AllowBackgroundExecutionBypass = false);
+```
+
+### 7. Advanced Example
+```csharp
+using System;
+using EricksonLopez.Result;
+using EricksonLopez.Security.Abstractions.Primitives;
+using EricksonLopez.Security.Mediator;
+
+[RequirePlane(SecurityPlane.Tenant)]
+[RequireAal(AuthenticationAssuranceLevel.Aal2)]
+[RequirePermission("ledger:post")]
+public sealed record PostEntryCommand(Guid TargetTenantId) : ITenantScopedRequest;
+```
+
+### 8. Best Practices
+- Keep anonymous endpoints in separate DTO types annotated solely with `[AllowAnonymousRequest]`.
+
+### 9. Performance Profile
+Static generic `PolicyMetadataCache` caches attribute reflection at type load time; zero per-request reflection and zero-allocation `struct` continuation (`TNext`).
+
+### 10. Common Errors
+- Placing `[AllowAnonymousRequest]` and `[RequirePermission]` on the same request causes `Authorization.ConflictingPolicy`.
+
+### 11. When to Use
+Every CQRS command and query dispatched through `EricksonLopez.Mediator`.
+
+### 12. When NOT to Use
+Avoid in raw HTTP endpoints already completely terminated without Mediator (use ASP.NET Core `ZeroTrustAuthorizationHandler` there).
 
 ---
 
-## 11. Network SSRF Prevention
+## `EricksonLopez.Security.WebAuthn.Fido2.Services.WebAuthnCeremonyService.VerifyRegistrationAsync`
 
-### `SafeSocketsHttpHandler`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Network;
-
-public sealed class SafeSocketsHttpHandler : SocketsHttpHandler
-{
-    public SafeSocketsHttpHandler(SsrfProtectionOptions options, ISafeDnsResolver? dnsResolver = null);
-}
+public Task<Result<VerifiedCredentialRegistration>> VerifyRegistrationAsync(
+    AuthenticatorAttestationRawResponse response,
+    byte[] expectedChallenge,
+    byte[] userHandle,
+    CancellationToken cancellationToken = default);
 ```
 
-### `SafeHttpClientFactory`
-```csharp
-namespace EricksonLopez.Security.Network;
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `response` | `AuthenticatorAttestationRawResponse` | Client WebAuthn registration payload (`RawId`, `ClientDataJson`, `AttestationObject`). | Must be non-null with valid Base64Url/CBOR attestation format. | Required |
+| `expectedChallenge` | `byte[]` | Server-issued CSPRNG challenge bound to the registration ceremony. | Must match `clientDataJSON.challenge` in constant time (`>= 16` bytes recommended). | Required |
+| `userHandle` | `byte[]` | Opaque binary user handle registered on the credential. | Must be non-null and within WebAuthn 1–64 byte bound. | Required |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Propagated to optional MDS3 metadata checks. | `default` |
 
-public static class SafeHttpClientFactory
-{
-    public static HttpClient CreateClient(Action<SsrfProtectionOptions>? configure = null);
-    public static HttpClient CreateClient(SsrfProtectionOptions options);
-}
+### 3. Returns
+`Task<Result<VerifiedCredentialRegistration>>` yielding verified `CosePublicKey`, `SignCount`, `Aaguid`, and flags.
+
+### 4. Exceptions & Failure Contracts
+- Returns `Result.Failure` on origin/RP-ID hash mismatches, unverified user flags, unsupported COSE algorithms, or invalid attestation signatures.
+
+### 5. Remarks
+Supports WebAuthn Level 3 Packed, TPM 2.0, Android Keystore, Apple Anonymous, and FIDO-U2F attestation verification with Native AOT CBOR decoding (`CborAttestationParser`).
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Security.WebAuthn.Fido2.Abstractions;
+using EricksonLopez.Security.WebAuthn.Fido2.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
+
+var sp = new ServiceCollection().AddWebAuthnFido2().BuildServiceProvider();
+var svc = sp.GetRequiredService<IWebAuthnCeremonyService>();
 ```
-### `ISafeDnsResolver`
-```csharp
-namespace EricksonLopez.Security.Network;
 
-public interface ISafeDnsResolver
-{
-    Task<Result<IPAddress[]>> ResolveAndValidateAsync(string host, CancellationToken cancellationToken = default);
-}
+### 7. Advanced Example
+```csharp
+using EricksonLopez.Security.WebAuthn.Fido2.Abstractions;
+using EricksonLopez.Security.WebAuthn.Fido2.DependencyInjection;
+using EricksonLopez.Security.WebAuthn.Fido2.Models;
+using Microsoft.Extensions.DependencyInjection;
+
+var sp = new ServiceCollection().AddWebAuthnFido2().BuildServiceProvider();
+var svc = sp.GetRequiredService<IWebAuthnCeremonyService>();
+var regOpts = svc.CreateRegistrationOptions(new PublicKeyCredentialUserEntity("u1"u8.ToArray(), "alice", "Alice"));
 ```
-Contract for SSRF-safe DNS resolution. Resolves a hostname to its IP addresses and validates every resolved address against configured blocked ranges. Accepts raw IP literals as well as DNS hostnames.
 
-#### When to Use
-- When making outbound connections to user-supplied or dynamically configured hostnames.
-- Before passing a hostname to any HTTP client, gRPC channel, or socket connect.
-- Prefer over `Dns.GetHostAddressesAsync` in any multi-tenant or webhook processing service.
+### 8. Best Practices
+- Persist `SignCount` and validate strict monotonicity on subsequent `VerifyAuthenticationAsync` calls to detect cloned hardware tokens.
 
-#### When NOT to Use
-- For loopback or intranet hostname resolution in controlled, closed networks where SSRF is not a threat model.
+### 9. Performance Profile
+Span/CBOR zero-reflection parsing (`System.Formats.Cbor`) safe under Native AOT trimming.
 
-### `SafeDnsResolver`
+### 10. Common Errors
+- Reusing `expectedChallenge` across ceremonies disables replay protection.
+
+### 11. When to Use
+Passwordless passkeys and phishing-resistant hardware FIDO2 authentication.
+
+### 12. When NOT to Use
+Legacy SAML federation partners (use `EricksonLopez.Security.Saml2`).
+
+---
+
+## `EricksonLopez.Security.WebAuthn.Fido2.Mds3.HttpMds3MetadataService.ValidateAuthenticatorStatusAsync`
+
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Network;
-
-public sealed class SafeDnsResolver : ISafeDnsResolver
-{
-    public SafeDnsResolver(
-        SsrfProtectionOptions? options = null,
-        Func<string, CancellationToken, Task<IPAddress[]>>? dnsLookup = null);
-
-    public Task<Result<IPAddress[]>> ResolveAndValidateAsync(
-        string host,
-        CancellationToken cancellationToken = default);
-}
+public Task<Result> ValidateAuthenticatorStatusAsync(
+    Guid aaguid,
+    CancellationToken cancellationToken = default);
 ```
-Production implementation of `ISafeDnsResolver`. Blocks SSRF vectors:
-- **Cloud metadata hostnames**: `169.254.169.254`, `metadata.google.internal`, `metadata.azure.com`, AWS ECS endpoint, GCP metadata endpoint, etc.
-- **Ambiguous octal IPv4 formats**: e.g. `010.0.0.1` (octal leading-zero bypass).
-- **RFC 1918 private ranges**: Unless explicitly added to `AllowedRanges`.
-- **DNS rebinding**: Validates every IP address returned by DNS, not just the first.
-- **Allowlist enforcement**: If `SsrfProtectionOptions.AllowedHostnames` is non-empty, treats it as a deny-by-default allowlist.
 
-The `dnsLookup` constructor parameter allows injecting a custom DNS delegate for unit testing without requiring actual network calls.
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `aaguid` | `Guid` | Authenticator Attestation GUID extracted during FIDO2 registration. | Verified against cached/signed FIDO MDS3 BLOB and `Mds3Options.DisallowedStatuses`. | Required |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Propagated to SSRF-hardened MDS3 HTTP retrieval. | `default` |
 
-#### Basic Example
+### 3. Returns
+`Task<Result>`: `Success` when authenticator passes JWS-verified FIDO MDS3 status rules, or `Failure` on revoked/compromised/disallowed status.
+
+### 4. Exceptions & Failure Contracts
+- Fails closed on disallowed authenticator statuses (`Revoked`, `AttestationKeyCompromise`) or stale/untrusted MDS3 metadata when `AllowUnknownAuthenticators = false`.
+
+### 5. Remarks
+Validates JWS x5c chains against configured `TrustedRootCertificates` (defaulting to FIDO Alliance GlobalSign roots) and caches the parsed BLOB.
+
+### 6. Basic Example
 ```csharp
-var options = new SsrfProtectionOptions
+using EricksonLopez.Security.WebAuthn.Fido2.Mds3;
+using Microsoft.Extensions.DependencyInjection;
+
+var sp = new ServiceCollection().AddFidoMds3().BuildServiceProvider();
+var mds3 = sp.GetRequiredService<IMds3MetadataService>();
+```
+
+### 7. Advanced Example
+```csharp
+using System;
+using EricksonLopez.Security.WebAuthn.Fido2.Enums;
+using EricksonLopez.Security.WebAuthn.Fido2.Mds3;
+
+var opts = new Mds3Options
 {
-    AllowedHostnames = new HashSet<string> { "api.example.com" },
-    RestrictToAllowedHostnames = true
+    RequireFidoCertified = true,
+    AllowUnknownAuthenticators = false,
+    DisallowedStatuses = [AuthenticatorStatus.Revoked, AuthenticatorStatus.AttestationKeyCompromise],
+    CacheDuration = TimeSpan.FromHours(12),
 };
-var resolver = new SafeDnsResolver(options);
-var result = await resolver.ResolveAndValidateAsync("api.example.com");
-if (!result.IsSuccess)
-    throw new InvalidOperationException($"SSRF blocked: {result.Error.Description}");
 ```
+
+### 8. Best Practices
+- Pin `DisallowedStatuses` and `RequireFidoCertified` for regulated enterprise deployments.
+
+### 9. Performance Profile
+Caches the decoded MDS3 BLOB in memory for `CacheDuration` (default 24h) avoiding per-registration HTTP calls.
+
+### 10. Common Errors
+- Setting `AllowUnknownAuthenticators = false` without offline BLOB caching blocks local tests with zero internet access unless mocked via `IMds3MetadataService`.
+
+### 11. When to Use
+Enterprise WebAuthn onboarding requiring hardware certification and compromise-list verification.
+
+### 12. When NOT to Use
+Consumer passkey flows accepting arbitrary platform authenticators without AAGUID gating.
 
 ---
 
-## 12. Diagnostics & OpenTelemetry
+## `EricksonLopez.Security.Saml2.Services.Saml2Service.ProcessSpInitiatedResponseAsync`
 
-### `SecurityOpenTelemetryExtensions`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.OpenTelemetry;
-
-public static class SecurityOpenTelemetryExtensions
-{
-    public static TracerProviderBuilder AddEricksonLopezSecurityInstrumentation(this TracerProviderBuilder builder);
-    public static MeterProviderBuilder AddEricksonLopezSecurityInstrumentation(this MeterProviderBuilder builder);
-}
+public Task<Result<Saml2AuthenticationResult>> ProcessSpInitiatedResponseAsync(
+    string samlResponseXml,
+    Saml2RequestId expectedInResponseTo,
+    CancellationToken cancellationToken = default);
 ```
-Emits semantic spans (`security.encrypt`, `security.decrypt`, `security.password.hash`, `security.password.verify`, `security.secret.protect`, `security.secret.unprotect`) and counters (`security.encrypt.total`, `security.decrypt.total`, `security.key.rotations_total`, `security.key.revocations_total`, `security.apikey.validations_total`, `security.password.verifications_total`) and histograms (`security.argon2id.hashing_duration_ms`, `security.pbkdf2.hashing_duration_ms`).
 
-> **Note**: `security.argon2id.hashing_duration_ms` and `security.pbkdf2.hashing_duration_ms` are `Histogram<double>` instruments (not counters) and are named accordingly in the `SecurityMeter` class. Subscribe via `MeterListener.InstrumentPublished` filtering on `InstrumentType == typeof(Histogram<double>)`.
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `samlResponseXml` | `string` | Raw XML SAML 2.0 `<Response>` decoded from HTTP-POST binding. | Must be non-empty valid XML; DTD/external entities strictly prohibited against XXE. | Required |
+| `expectedInResponseTo` | `Saml2RequestId` | Request ID issued during `CreateAuthnRequest`, bound to browser session. | Must match `<Response InResponseTo="...">` and assertion `SubjectConfirmationData`. | Required |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Propagated to assertion replay cache check. | `default` |
+
+### 3. Returns
+`Task<Result<Saml2AuthenticationResult>>` carrying the verified `ClaimsPrincipal` and parsed `Saml2Assertion`.
+
+### 4. Exceptions & Failure Contracts
+- Fails closed (`Result.Failure`) on XML Signature Wrapping (XSW) anomalies, expired assertions, audience mismatches, invalid `InResponseTo`, or replayed `AssertionId`s.
+
+### 5. Remarks
+Composes `ISaml2XswValidator`, `ISaml2SignatureValidator`, `ISaml2AssertionDecryptor`, `ISaml2ReplayCache`, and `ISaml2ClaimsMapper`.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Security.Saml2.Abstractions;
+using EricksonLopez.Security.Saml2.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
+
+var sp = new ServiceCollection().AddSaml2Security().BuildServiceProvider();
+var saml2 = sp.GetRequiredService<ISaml2Service>();
+string metadataXml = saml2.GenerateSpMetadata();
+```
+
+### 7. Advanced Example
+```csharp
+using EricksonLopez.Security.Saml2.Claims;
+using EricksonLopez.Security.Saml2.Cryptography;
+using EricksonLopez.Security.Saml2.Models;
+using EricksonLopez.Security.Saml2.Services;
+using EricksonLopez.Security.Saml2.Xsw;
+using Microsoft.Extensions.Options;
+
+var svc = new Saml2Service(
+    Options.Create(new Saml2Options { SpEntityId = "https://sp.example.com", IdpEntityId = "https://idp.example.com" }),
+    new Saml2XswValidator(),
+    new Saml2SignatureValidator(),
+    new Saml2AssertionDecryptor(),
+    new Saml2ClaimsMapper());
+var req = svc.CreateAuthnRequest("relay-42");
+```
+
+### 8. Best Practices
+- Wire a distributed `ISaml2ReplayCache` so SAML assertions cannot be replayed across pods before `NotOnOrAfter`.
+
+### 9. Performance Profile
+Strict non-DTD `XmlReaderSettings` parsing and single-pass XSW validation.
+
+### 10. Common Errors
+- Leaving `AllowIdpInitiatedSso = true` weakens `InResponseTo` CSRF binding unless explicitly required by a legacy IdP.
+
+### 11. When to Use
+Enterprise B2B SAML 2.0 Service Provider SSO and Single Logout (SLO).
+
+### 12. When NOT to Use
+Modern SPA/mobile OAuth 2.1 + DPoP flows.
 
 ---
 
-## 13. Multi-Factor Authentication
+## `EricksonLopez.Security.Cryptography.XmlDSig.XmlDigitalSignatureService.VerifyAndExtractSignedElement`
 
-### `ITotpService`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Mfa;
-
-public interface ITotpService
-{
-    string GenerateSecretKey(int byteLength = 20);
-    TotpSetupInfo GenerateSetupInfo(string issuer, string accountName, string? secretKey = null, TotpOptions? options = null);
-    string ComputeCode(string secretKey, DateTimeOffset timestamp, TotpOptions? options = null);
-    bool VerifyCode(string secretKey, string code, DateTimeOffset? timestamp = null, TotpOptions? options = null);
-}
+public Result<XmlVerificationResult> VerifyAndExtractSignedElement(
+    XmlDocument document,
+    X509Certificate2? expectedCertificate = null,
+    XmlVerificationOptions? options = null);
 ```
 
-### `TotpService`
-```csharp
-namespace EricksonLopez.Security.Mfa;
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `document` | `XmlDocument` | Parsed XML document (`PreserveWhitespace = true`). | Must be non-null; `PreserveWhitespace = true` is mandatory to avoid breaking XMLDSig canonicalization. | Required |
+| `expectedCertificate` | `X509Certificate2?` | Optional expected leaf signing certificate. | When non-null, signature key must match this certificate before trusting claims. | `null` |
+| `options` | `XmlVerificationOptions?` | Anti-XSW flags (`RequireRootElementCoverage`, `AllowMultipleSignatures`, `AllowDuplicateIds`, `CustomTrustAnchors`). | Secure anti-XSW defaults (`RequireRootElementCoverage = true`, `AllowMultipleSignatures = false`) apply when `null`. | `null` |
 
-public sealed class TotpService : ITotpService
-{
-    public TotpService(TimeProvider? timeProvider = null);
-    public string GenerateSecretKey(int byteLength = 20);
-    public TotpSetupInfo GenerateSetupInfo(string issuer, string accountName, string? secretKey = null, TotpOptions? options = null);
-    public string ComputeCode(string secretKey, DateTimeOffset timestamp, TotpOptions? options = null);
-    public bool VerifyCode(string secretKey, string code, DateTimeOffset? timestamp = null, TotpOptions? options = null);
-}
+### 3. Returns
+`Result<XmlVerificationResult>` containing the extracted, cryptographically verified `XmlElement` alongside signer certificate metadata.
+
+### 4. Exceptions & Failure Contracts
+- Rejects multiple signatures, duplicate ID attributes, non-root partial wrapping, and untrusted signers via typed `SecurityError`.
+
+### 5. Remarks
+Shared singleton `XmlDigitalSignatureService.Instance`. Uses exclusive/inclusive C14N (`CanonicalXmlSerializer`) hardened against XML Signature Wrapping (ADR-028).
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Security.Cryptography.XmlDSig;
+
+var signer = XmlDigitalSignatureService.Instance;
 ```
 
-### `TotpSetupInfo`
+### 7. Advanced Example
 ```csharp
-namespace EricksonLopez.Security.Mfa;
+using System;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Xml;
+using EricksonLopez.Security.Cryptography.XmlDSig;
 
-public sealed record TotpSetupInfo(
-    string SecretKey,
-    string FormattedSecretKey,
-    string AuthenticatorUri);
+using var rsa = RSA.Create(2048);
+using var cert = new CertificateRequest("CN=Signer", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+    .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+
+var svc = XmlDigitalSignatureService.Instance;
+var signed = svc.SignXml("<Doc Id=\"d1\"><Val>100</Val></Doc>", cert, new XmlSigningOptions());
+var doc = new XmlDocument { PreserveWhitespace = true };
+doc.LoadXml(signed.Value);
+var res = svc.VerifyAndExtractSignedElement(doc, cert, new XmlVerificationOptions { RequireTrustedCertificate = true, CustomTrustAnchors = { cert } });
 ```
 
-### `IRecoveryCodeGenerator` & `RecoveryCodeGenerator`
-```csharp
-namespace EricksonLopez.Security.Mfa;
+### 8. Best Practices
+- Always set `doc.PreserveWhitespace = true` before loading signed XML documents.
 
-public interface IRecoveryCodeGenerator
-{
-    string[] GenerateCodes(int count = 10, int codeLength = 10);
-}
+### 9. Performance Profile
+Single-DOM signature traversal with bounded document character limits (`MaxCharactersInDocument`).
 
-public sealed class RecoveryCodeGenerator : IRecoveryCodeGenerator
-{
-    public string[] GenerateCodes(int count = 10, int codeLength = 10);
-    public static string HashCode(string code);
-    public static bool VerifyCode(string candidateCode, string storedHash);
-}
-```
+### 10. Common Errors
+- Loading XML with `PreserveWhitespace = false` invalidates digest verification immediately.
 
-### `ITotpReplayStore`
-```csharp
-namespace EricksonLopez.Security.Mfa;
+### 11. When to Use
+Signed electronic documents, SAML assertions, and XMLDSig compliance envelopes.
 
-public interface ITotpReplayStore
-{
-    bool TryAdd(string key, DateTimeOffset expiresAt);
-    ValueTask<bool> TryAddAsync(string key, DateTimeOffset expiresAt, CancellationToken cancellationToken = default);
-}
-```
-Contract for tracking consumed TOTP codes within valid time-steps to prevent token replay attacks.
-
-### `InMemoryTotpReplayStore`
-```csharp
-namespace EricksonLopez.Security.Mfa;
-
-public sealed class InMemoryTotpReplayStore : ITotpReplayStore
-{
-    public bool TryAdd(string key, DateTimeOffset expiresAt);
-    ValueTask<bool> TryAddAsync(string key, DateTimeOffset expiresAt, CancellationToken cancellationToken = default);
-}
-```
-Default in-memory, thread-safe replay store utilizing concurrent collections and time-based eviction.
-
-### `DelegateTotpReplayStore`
-```csharp
-namespace EricksonLopez.Security.Mfa;
-
-public sealed class DelegateTotpReplayStore : ITotpReplayStore
-{
-    public DelegateTotpReplayStore(Func<string, DateTimeOffset, CancellationToken, ValueTask<bool>> asyncHandler);
-    public DelegateTotpReplayStore(
-        Func<string, DateTimeOffset, CancellationToken, ValueTask<bool>> asyncHandler,
-        Func<string, DateTimeOffset, bool>? syncHandler);
-
-    public bool TryAdd(string key, DateTimeOffset expiresAt);
-    public ValueTask<bool> TryAddAsync(string key, DateTimeOffset expiresAt, CancellationToken cancellationToken = default);
-}
-```
-Delegate-driven implementation enabling distributed replay store integration (e.g. Redis, distributed cache, SQL) without requiring subclassing. Registered via `services.AddDistributedTotpReplayStore(...)`.
+### 12. When NOT to Use
+JSON payloads (prefer JWS / AEAD `BinarySecurityEnvelopeSerializer`).
 
 ---
 
-## 14. FIDO Alliance MDS3 Client
+## `EricksonLopez.Security.Cryptography.Pkcs11.Signing.Pkcs11DigitalSignatureEngine.Sign`
 
-### `IMds3MetadataService`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.WebAuthn.Fido2.Mds3;
-
-public interface IMds3MetadataService
-{
-    Task<Result<AuthenticatorMetadata?>> GetMetadataAsync(Guid aaguid, CancellationToken cancellationToken = default);
-    Task<Result<bool>> ValidateAuthenticatorStatusAsync(Guid aaguid, CancellationToken cancellationToken = default);
-}
+public Result Sign(
+    ReadOnlySpan<byte> payload,
+    KeyIdentifier keyId,
+    Span<byte> signatureDestination,
+    out int bytesWritten);
 ```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `payload` | `ReadOnlySpan<byte>` | Raw payload bytes hashed/signed inside the HSM (`CKM_SHA256_RSA_PKCS`). | Empty or arbitrary byte span processed without intermediate heap copy. | Required |
+| `keyId` | `KeyIdentifier` | Target key identifier resolved on the active PKCS#11 slot/session. | Must identify an existing HSM signing key. | Required |
+| `signatureDestination` | `Span<byte>` | Caller-provided destination buffer receiving the signature bytes. | Must be large enough for the HSM key modulus signature length (e.g., 256 B for RSA-2048). | Required |
+| `bytesWritten` | `out int` | Exact number of signature bytes written on success. | Set to `0` on failure. | `out` |
+
+### 3. Returns
+`Result` (`Success` or `SecurityError.BufferTooSmall` / HSM error code).
+
+### 4. Exceptions & Failure Contracts
+- Hardware non-exportable rules throw `NotSupportedException` if `Pkcs11SessionRsa.ImportParameters` or raw `SignHash` bypasses hardware mechanisms; C-ABI `Sign` returns functional `Result`.
+
+### 5. Remarks
+Executes zero-copy direct C-ABI calls via `Pkcs11NativeLibrary` and `Pkcs11SessionManager` (`CULong`, `CKM_*`, `CKR_*` constants). Compatible with SoftHSM2, CloudHSM, Thales Luna, and YubiHSM2.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Security.Cryptography.Pkcs11.Interop;
+
+uint ok = Pkcs11Constants.CKR_OK;
+```
+
+### 7. Advanced Example
+```csharp
+using EricksonLopez.Security.Cryptography.Pkcs11;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddEricksonLopezPkcs11("libsofthsm2.so", slotId: 1);
+```
+
+### 8. Best Practices
+- Use `Pkcs11SessionManager.OpenSession` inside `using` blocks and avoid exporting private key handles across process boundaries.
+
+### 9. Performance Profile
+Zero-allocation span interop pinning `payload` and `signatureDestination` directly into unmanaged Cryptoki `C_Sign`.
+
+### 10. Common Errors
+- Passing `signatureDestination` smaller than key modulus size returns `SecurityError.BufferTooSmall`.
+
+### 11. When to Use
+Hardware Security Module (HSM) signing where FIPS 140-3 private keys must never enter host RAM.
+
+### 12. When NOT to Use
+Software-only ephemeral keys (`RsaKeyRing` or `AesGcmSecretProtector` are simpler and faster).
 
 ---
 
-## 15. Public Key Infrastructure & X.509
+## `EricksonLopez.Security.Pki.CertificateChainValidator.ValidateCertificate`
 
-### `ICertificateChainValidator`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Pki;
-
-public interface ICertificateChainValidator
-{
-    Result<bool> ValidateCertificate(X509Certificate2 certificate, CertificateValidationOptions? options = null);
-}
+public Result<bool> ValidateCertificate(
+    X509Certificate2 certificate,
+    CertificateValidationOptions? options = null);
 ```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `certificate` | `X509Certificate2` | Target X.509 end-entity or signing certificate to verify. | Must be non-null; untrusted/expired/revoked chains fail closed. | Required |
+| `options` | `CertificateValidationOptions?` | Key size bounds, EKU OIDs, custom trust anchors, and offline flags. | Uses secure default X.509 chain & RSA/ECDSA size constraints when `null`. | `null` |
+
+### 3. Returns
+`Result<bool>` (`Success(true)` when chain trust, key length, validity dates, and EKU checks pass).
+
+### 4. Exceptions & Failure Contracts
+- Never ignores untrusted roots; returns `Result<bool>.Failure(...)` when chain policies or revocation rules fail.
+
+### 5. Remarks
+Pairs with `OcspClient`, `CrlCache`, and RFC 3161 `TimeStampClient` for full PKI lifecycle verification.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Security.Pki;
+
+var validator = new CertificateChainValidator();
+```
+
+### 7. Advanced Example
+```csharp
+using System;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using EricksonLopez.Security.Pki;
+
+using var rsa = RSA.Create(2048);
+using var cert = new CertificateRequest("CN=Demo", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+    .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+
+var res = new CertificateChainValidator().ValidateCertificate(cert, new CertificateValidationOptions
+{
+    MinimumRsaKeySize = 2048,
+    AllowNetworkRetrieval = false,
+    CustomTrustAnchors = { cert },
+});
+```
+
+### 8. Best Practices
+- Enforce `MinimumRsaKeySize = 2048`, `MinimumEcdsaKeySize = 256`, and explicit `RequiredExtendedKeyUsages` OIDs.
+
+### 9. Performance Profile
+OS crypto chain validation without external calls when `AllowNetworkRetrieval = false`.
+
+### 10. Common Errors
+- Omitting `CustomTrustAnchors` for private enterprise CA chains fails OS store trust checks.
+
+### 11. When to Use
+Validating mTLS client certificates, code-signing certs, and document signer X.509 chains.
+
+### 12. When NOT to Use
+Symmetric HMAC verification workflows.
 
 ---
 
-## 16. Breach Detection Client
+## `EricksonLopez.Security.Privacy.Hibp.Validators.PasswordPwnedValidator.ValidateNotPwnedAsync`
 
-### `IHaveIBeenPwnedClient`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Privacy.Hibp.Abstractions;
-
-public interface IHaveIBeenPwnedClient
-{
-    Task<Result<PwnedPasswordCheckResult>> CheckPasswordAsync(string password, CancellationToken cancellationToken = default);
-    Task<Result<IReadOnlyList<PwnedPasswordEntry>>> GetRangeAsync(string hashPrefix, CancellationToken cancellationToken = default);
-}
+public Task<Result> ValidateNotPwnedAsync(
+    string password,
+    CancellationToken cancellationToken = default);
 ```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `password` | `string` | Candidate user password evaluated via k-anonymity (only 5 hex chars of SHA-1 leave the host). | Must not be null; respects configured `HibpOptions.FailurePolicy` on network faults. | Required |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Propagated to `HaveIBeenPwnedClient` HTTP request. | `default` |
+
+### 3. Returns
+`Task<Result>`: `Success` when breach frequency `<= MaxAllowedBreachCount`, else `Result.Failure`.
+
+### 4. Exceptions & Failure Contracts
+- Configurable failure policy (`HibpOptions.FailOpenOnServiceError`, default fail-closed) on transient HIBP network faults.
+
+### 5. Remarks
+Implements NIST SP 800-63B compromised-credential screening without transmitting passwords or full SHA-1 hashes.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Security.Privacy.Hibp.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
+
+var sp = new ServiceCollection().AddHaveIBeenPwned(o => o.UserAgent = "App/2.0").BuildServiceProvider();
+```
+
+### 7. Advanced Example
+```csharp
+using System;
+using EricksonLopez.Security.Privacy.Hibp.Models;
+using EricksonLopez.Security.Privacy.Hibp.Validators;
+using EricksonLopez.Security.Randomness;
+using EricksonLopez.Security.Testing.Fakes;
+using Microsoft.Extensions.Options;
+
+var validator = new PasswordPwnedValidator(new FakeHaveIBeenPwnedClient(), Options.Create(new HibpOptions { MaxAllowedBreachCount = 0 }));
+var res = await validator.ValidateNotPwnedAsync("Sample-" + CryptographicRandom.Shared.GetUrlSafeString(12));
+```
+
+### 8. Best Practices
+- Enable `AddPadding = true` in `HibpOptions` to mitigate response-size side channels.
+
+### 9. Performance Profile
+Single lightweight HTTPS GET `/range/{5-hex}` when enabled at signup/password-change boundaries.
+
+### 10. Common Errors
+- Omitting custom `UserAgent` violates HIBP API etiquette.
+
+### 11. When to Use
+User registration and password reset validation (NIST SP 800-63B compliance).
+
+### 12. When NOT to Use
+Do not call synchronously on every API login request where network latency spikes could impact availability unless cached/queued.
 
 ---
 
-## 17. XML Digital Signatures
+## `EricksonLopez.Security.GoogleCloud.GoogleCloudKmsKeyWrappingProvider.WrapKeyAsync`
 
-### `XmlDigitalSignatureService`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.Cryptography.XmlDSig;
-
-public sealed class XmlDigitalSignatureService
-{
-    // W3C XML Digital Signatures (RFC 3275) enveloped & enveloping signatures
-}
+public ValueTask<Result<byte[]>> WrapKeyAsync(
+    ReadOnlyMemory<byte> plaintextKey,
+    ReadOnlyMemory<byte> associatedData = default,
+    CancellationToken cancellationToken = default);
 ```
 
-### `IXmlDigitalSignatureVerifier` & `XmlDigitalSignatureVerifier`
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `plaintextKey` | `ReadOnlyMemory<byte>` | Data Encryption Key (DEK) plaintext bytes to envelope-wrap under Cloud KMS. | Must not be empty. | Required |
+| `associatedData` | `ReadOnlyMemory<byte>` | Optional AAD cryptographically verified during `UnwrapKeyAsync`. | Required by `requireAssociatedData: true` providers; must match verbatim on unwrap. | `default` |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Propagated to Cloud KMS SDK / HTTP call. | `default` |
+
+### 3. Returns
+`ValueTask<Result<byte[]>>` wrapping the cloud-encrypted DEK ciphertext bytes.
+
+### 4. Exceptions & Failure Contracts
+- Catches KMS SDK faults and converts failures cleanly into `Result<byte[]>.Failure(...)`.
+
+### 5. Remarks
+Shares identical `IKmsKeyWrappingProvider` abstraction across `GoogleCloud`, `Azure` (`AzureKeyVaultOptions`), `Aws` (`AwsSecurityOptions`), `HashiCorpVault` (`HashiCorpVaultOptions`), and `LocalAesGcmKmsKeyWrappingProvider`.
+
+### 6. Basic Example
 ```csharp
-namespace EricksonLopez.Security.Cryptography.XmlDSig;
+using System.Security.Cryptography;
+using EricksonLopez.Security.KeyManagement;
 
-public interface IXmlDigitalSignatureVerifier
-{
-    Result<bool> VerifyXml(string xmlContent, X509Certificate2? expectedCertificate = null);
-    Result<bool> VerifyXml(string xmlContent, X509Certificate2? expectedCertificate, XmlVerificationOptions? options);
-    Result<bool> VerifyXml(XmlDocument document, X509Certificate2? expectedCertificate = null);
-    Result<bool> VerifyXml(XmlDocument document, X509Certificate2? expectedCertificate, XmlVerificationOptions? options);
-    Result<XmlVerificationResult> VerifyAndExtractSignedElement(
-        XmlDocument document,
-        X509Certificate2? expectedCertificate = null,
-        XmlVerificationOptions? options = null);
-}
-
-public sealed class XmlDigitalSignatureService : IXmlDigitalSignatureVerifier, IXmlDigitalSigner
-{
-    public static XmlDigitalSignatureService Instance { get; }
-    public Result<string> SignXml(string xmlContent, X509Certificate2 signingCertificate, XmlSigningOptions? options = null);
-    public Result<string> SignXml(XmlDocument document, X509Certificate2 signingCertificate, XmlSigningOptions? options = null);
-    public Result<bool> VerifyXml(string xmlContent, X509Certificate2? expectedCertificate = null);
-    public Result<bool> VerifyXml(string xmlContent, X509Certificate2? expectedCertificate, XmlVerificationOptions? options);
-    public Result<bool> VerifyXml(XmlDocument document, X509Certificate2? expectedCertificate = null);
-    public Result<bool> VerifyXml(XmlDocument document, X509Certificate2? expectedCertificate, XmlVerificationOptions? options);
-    public Result<XmlVerificationResult> VerifyAndExtractSignedElement(
-        XmlDocument document,
-        X509Certificate2? expectedCertificate = null,
-        XmlVerificationOptions? options = null);
-}
-
-public sealed class XmlVerificationOptions
-{
-    public bool RequireTrustedCertificate { get; set; } = true;
-    public IList<X509Certificate2> CustomTrustAnchors { get; set; } = new List<X509Certificate2>();
-    public Func<X509Certificate2, bool>? CertificateTrustEvaluator { get; set; }
-    public bool AllowUntrustedEmbeddedCertificate { get; set; }
-}
-
-public sealed class XmlVerificationResult
-{
-    public bool IsValid { get; }
-    public XmlElement? SignedElement { get; }
-    public string? ReferenceUri { get; }
-    public X509Certificate2? SigningCertificate { get; }
-
-    public XmlVerificationResult(
-        bool isValid,
-        XmlElement? signedElement,
-        string? referenceUri,
-        X509Certificate2? signingCertificate);
-}
+using var localKms = LocalAesGcmKmsKeyWrappingProvider.CreateEphemeral(requireAssociatedData: true);
+byte[] wrapped = (await localKms.WrapKeyAsync(RandomNumberGenerator.GetBytes(32), "tenant-1:dek"u8.ToArray())).Value;
 ```
+
+### 7. Advanced Example
+```csharp
+using EricksonLopez.Security.GoogleCloud;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddGoogleCloudKmsKeyWrapping(opts =>
+{
+    opts.ProjectId = "enterprise-proj";
+    opts.LocationId = "global";
+    opts.KeyRingId = "banking-keys";
+    opts.KmsCryptoKeyId = "master-kek";
+});
+```
+
+### 8. Best Practices
+- Always pass tenant/key identifier `associatedData` into `WrapKeyAsync` / `UnwrapKeyAsync` (`RsaKeyEnvelopeProtector` enforces this automatically).
+
+### 9. Performance Profile
+Cloud KMS RPC bound once per DEK generation/cache fill; runtime payload encryption stays local in memory.
+
+### 10. Common Errors
+- Omitting `opts.KmsClient` in offline unit tests triggers Google ADC credential lookup failures.
+
+### 11. When to Use
+Envelope wrapping of DEKs and RSA private keys under cloud-managed KMS / Cloud HSM hardware keys.
+
+### 12. When NOT to Use
+Per-record payload encryption (use `ISecretProtector` locally with DEKs instead of sending bulk user data to KMS RPCs).
 
 ---
 
-## 18. Hardware Security Modules
+## `EricksonLopez.Security.OpenTelemetry.SecurityOpenTelemetryExtensions.AddEricksonLopezSecurityInstrumentation`
 
-### `IDigitalSignatureEngine` (PKCS#11)
+### 1. Signature
 ```csharp
-// Interface defined in:
-namespace EricksonLopez.Security.Abstractions.Cryptography;
-
-public interface IDigitalSignatureEngine
-{
-    Result Sign(ReadOnlySpan<byte> payload, KeyIdentifier keyId, Span<byte> signatureDestination, out int bytesWritten);
-    Result Verify(ReadOnlySpan<byte> payload, ReadOnlySpan<byte> signature, KeyIdentifier keyId);
-}
-
-// Concrete PKCS#11 implementation:
-namespace EricksonLopez.Security.Cryptography.Pkcs11.Signing;
-
-public sealed class Pkcs11DigitalSignatureEngine : IDigitalSignatureEngine { /* ... */ }
+public static TracerProviderBuilder AddEricksonLopezSecurityInstrumentation(
+    this TracerProviderBuilder builder);
 ```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `builder` | `TracerProviderBuilder` | OpenTelemetry `TracerProviderBuilder` (or `MeterProviderBuilder` overload). | Must be non-null (`ArgumentNullException`). | Required |
+
+### 3. Returns
+The chained `TracerProviderBuilder` (or `MeterProviderBuilder`) subscribed to `SecurityActivitySource.SourceName` and `SecurityMeter.MeterName`.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `builder` is null.
+
+### 5. Remarks
+Pure AOT-safe instrumentation wiring BCL `System.Diagnostics.ActivitySource` (`EricksonLopez.Security`) and `System.Diagnostics.Metrics.Meter` without third-party runtime reflection.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Security.Diagnostics;
+using System.Diagnostics;
+
+using var activity = SecurityActivitySource.Instance.StartActivity(SecurityActivitySource.EncryptOperation);
+SecurityMeter.EncryptTotal.Add(1);
+```
+
+### 7. Advanced Example
+```csharp
+using EricksonLopez.Security.OpenTelemetry;
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
+
+// TracerProviderBuilder & MeterProviderBuilder registration:
+// tracerBuilder.AddEricksonLopezSecurityInstrumentation();
+// meterBuilder.AddEricksonLopezSecurityInstrumentation();
+```
+
+### 8. Best Practices
+- Export both traces (`ActivitySource`) and metrics (`Meter`) to monitor `security.key.revocations`, encryption latencies, and ABAC denials.
+
+### 9. Performance Profile
+Zero-allocation when no `ActivityListener` / exporter is attached; tag allocation avoided on hot paths.
+
+### 10. Common Errors
+- Attaching raw secrets into `Activity.SetTag` triggers compile-time error `ELS0005`.
+
+### 11. When to Use
+Every production ASP.NET Core / worker host consuming `EricksonLopez.Security`.
+
+### 12. When NOT to Use
+Standalone minimal console tools lacking an OpenTelemetry exporter (BCL `MeterListener` / `ActivityListener` works directly).
 
 ---
 
-## 19. ASP.NET Core Middleware & Context
+## `EricksonLopez.Security.Analyzers.DiagnosticIds`
 
-### `IRequestSecurityContext`
+### 1. Signature
 ```csharp
-namespace EricksonLopez.Security.AspNetCore.Context;
-
-public interface IRequestSecurityContext
-{
-    bool IsAuthenticated { get; }
-    string? ActorId { get; }
-    ApiKey? ApiKey { get; }
-    ClaimsPrincipal? Principal { get; }
-    bool HasScope(string scope);
-}
-```
-
-### Application Builder & DI Extensions
-```csharp
-namespace Microsoft.AspNetCore.Builder;
-
-public static class AspNetCoreSecurityExtensions
-{
-    public static IApplicationBuilder UseSecurityHeaders(this IApplicationBuilder app);
-    public static IApplicationBuilder UseApiKeyAuthentication(this IApplicationBuilder app);
-    public static IServiceCollection AddEricksonLopezIdentityPasswordHasher<TUser>(this IServiceCollection services)
-        where TUser : class;
-}
-```
-
-### `IdentityPasswordHasherBridge<TUser>`
-```csharp
-namespace EricksonLopez.Security.AspNetCore.Identity;
-
-public sealed class IdentityPasswordHasherBridge<TUser> : Microsoft.AspNetCore.Identity.IPasswordHasher<TUser>
-    where TUser : class
-{
-    public IdentityPasswordHasherBridge(EricksonLopez.Security.Abstractions.Passwords.IPasswordHasher hasher);
-    public string HashPassword(TUser user, string password);
-    public PasswordVerificationResult VerifyHashedPassword(TUser user, string hashedPassword, string providedPassword);
-}
-```
-Bridges ASP.NET Core Identity's `IPasswordHasher<TUser>` to `EricksonLopez.Security`'s `CompositePasswordHasher`, enabling transparent verification of legacy hashes and automatic rehash upgrades to PBKDF2/Argon2id.
-
----
-
-## 20. Cloud KMS Adapters
-
-> [!NOTE]
-> **Implementation Status (v1.x)**: In v1.x, the cloud adapters (`AzureKeyVaultKeyStore`, `AwsKmsKeyStore`, `HashiCorpVaultKeyStore`, `GoogleCloudKmsKeyStore` and their corresponding `ISecretStore` implementations) provide high-performance in-memory implementations (`ConcurrentDictionary`) that model the adapter contracts for development, local testing, and application architectural decoupling without cloud account prerequisites. Direct HTTP/gRPC integration with cloud vendor SDKs is scheduled on the v2.x roadmap.
-
-### Azure Key Vault (`EricksonLopez.Security.Azure`)
-```csharp
-namespace EricksonLopez.Security.Azure;
-
-public sealed class AzureKeyVaultOptions
-{
-    public Uri? VaultUri { get; set; }
-    public string SecretPrefix { get; set; } = string.Empty;
-    public bool EnableDevelopmentInMemoryStub { get; set; }
-    public global::Azure.Core.TokenCredential? Credential { get; set; }
-    public global::Azure.Security.KeyVault.Secrets.SecretClient? SecretClient { get; set; }
-    public global::Azure.Security.KeyVault.Keys.KeyClient? KeyClient { get; set; }
-}
-
-public sealed class AzureKeyVaultKeyStore : IKeyStore { /* ... */ }
-public sealed class AzureKeyVaultSecretStore : ISecretStore { /* ... */ }
-```
-- **Registration**: `services.AddAzureKeyVaultSecurity(Action<AzureKeyVaultOptions> configure)` registers `IKeyStore` and `ISecretStore` singleton adapters.
-
----
-
-### AWS KMS & Secrets Manager (`EricksonLopez.Security.Aws`)
-```csharp
-namespace EricksonLopez.Security.Aws;
-
-public sealed class AwsSecurityOptions
-{
-    public string Region { get; set; } = "us-east-1";
-    public string? KmsKeyId { get; set; }
-    public string SecretPrefix { get; set; } = string.Empty;
-    public bool EnableDevelopmentInMemoryStub { get; set; }
-    public Amazon.Runtime.AWSCredentials? Credentials { get; set; }
-    public Amazon.SecretsManager.IAmazonSecretsManager? SecretsManagerClient { get; set; }
-    public Amazon.KeyManagementService.IAmazonKeyManagementService? KmsClient { get; set; }
-}
-
-public sealed class AwsKmsKeyStore : IKeyStore { /* ... */ }
-public sealed class AwsSecretsManagerSecretStore : ISecretStore { /* ... */ }
-```
-- **Registration**: `services.AddAwsSecurity(Action<AwsSecurityOptions> configure)` registers `IKeyStore` and `ISecretStore` singleton adapters.
-
----
-
-### HashiCorp Vault (`EricksonLopez.Security.HashiCorpVault`)
-```csharp
-namespace EricksonLopez.Security.HashiCorpVault;
-
-public sealed class HashiCorpVaultOptions
-{
-    public Uri? VaultUrl { get; set; }
-    public string TransitMountPath { get; set; } = "transit";
-    public string KvMountPath { get; set; } = "secret";
-    public string SecretPathPrefix { get; set; } = string.Empty;
-    public bool EnableDevelopmentInMemoryStub { get; set; }
-    public string? Token { get; set; }
-    public string? RoleId { get; set; }
-    public string? SecretId { get; set; }
-    public string AppRoleMountPath { get; set; } = "approle";
-    public string? Namespace { get; set; }
-    public System.Net.Http.HttpClient? HttpClient { get; set; }
-}
-
-public sealed class HashiCorpVaultKeyStore : IKeyStore { /* ... */ }
-public sealed class HashiCorpVaultSecretStore : ISecretStore { /* ... */ }
-public sealed class HashiCorpVaultClient { /* ... */ }
-```
-- **Registration**: `services.AddHashiCorpVaultSecurity(Action<HashiCorpVaultOptions> configure)` registers `IKeyStore` and `ISecretStore` singleton adapters.
-
----
-
-### Google Cloud KMS & Secret Manager (`EricksonLopez.Security.GoogleCloud`)
-```csharp
-namespace EricksonLopez.Security.GoogleCloud;
-
-public sealed class GoogleCloudSecurityOptions
-{
-    public string? ProjectId { get; set; }
-    public string LocationId { get; set; } = "global";
-    public string? KeyRingId { get; set; }
-    public string SecretPrefix { get; set; } = string.Empty;
-    public bool EnableDevelopmentInMemoryStub { get; set; }
-    public Google.Cloud.SecretManager.V1.SecretManagerServiceClient? SecretManagerClient { get; set; }
-    public Google.Cloud.Kms.V1.KeyManagementServiceClient? KmsClient { get; set; }
-}
-
-public sealed class GoogleCloudKmsKeyStore : IKeyStore { /* ... */ }
-public sealed class GoogleCloudSecretManagerStore : ISecretStore { /* ... */ }
-```
-- **Registration**: `services.AddGoogleCloudSecurity(Action<GoogleCloudSecurityOptions> configure)` registers `IKeyStore` and `ISecretStore` singleton adapters.
-
----
-
-## 21. Testing Utilities & Static Analyzers
-
-### Testing Doubles (`EricksonLopez.Security.Testing`)
-- `FakeKeyStore`: In-memory thread-safe `IKeyStore` with programmatic fault injection.
-- `FakeSecretProtector`: In-memory dictionary-backed `ISecretProtector`.
-- `FakePasswordHasher`: Deterministic fast hasher for high-speed unit tests.
-- `DeterministicRandomNumberGenerator`: Fixed-seed CSPRNG double (`ICryptographicRandomNumberGenerator`).
-- `SecurityAssert`: Cryptographic assertion helpers verifying zeroization and constant-time execution.
-
-### Static Roslyn Security Analyzers (`EricksonLopez.Security.Analyzers`)
-| Diagnostic ID | Severity | Rule Description |
-|---|---|---|
-| `ELS0001` | Warning | Constant-time equality: Non-constant time comparison on sensitive bytes/strings. Use `CryptographicOperations.FixedTimeEquals` instead of `==` or `string.Equals`. |
-| `ELS0002` | Warning | SecretBuffer lifecycle: `SecretBuffer` instance created without enclosing `using` declaration or statement. Enforced by `UndisposedSecretBufferAnalyzer`. |
-| `ELS0003` | Warning | Hardcoded secret: Plaintext cryptographic key or secret literal assigned to a sensitive variable. Enforced by `HardcodedSecretAnalyzer`. |
-| `ELS0004` | Warning | Insecure password algorithm: MD5 or SHA-1 used in a password hashing context. Enforced by `InsecurePasswordAlgorithmAnalyzer`. |
-| `ELS0005` | Warning | Sensitive data exposure: `SecretBuffer`, `Secret<T>`, or `Redacted<T>` value passed directly to a logging format argument. Enforced by `LoggingRawSecretAnalyzer`. |
-
-#### `DiagnosticIds` constants
-```csharp
-namespace EricksonLopez.Security.Analyzers;
-
 public static class DiagnosticIds
 {
     public const string NonConstantTimeComparison = "ELS0001";
-    public const string UndisposedSecretBuffer    = "ELS0002";
-    public const string HardcodedSecret           = "ELS0003";
+    public const string UndisposedSecretBuffer = "ELS0002";
+    public const string HardcodedSecret = "ELS0003";
     public const string InsecurePasswordAlgorithm = "ELS0004";
-    public const string LoggingRawSecret          = "ELS0005";
+    public const string LoggingRawSecret = "ELS0005";
 }
 ```
 
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `None` | `DiagnosticIds` | Compile-time constant catalog evaluated by Roslyn `DiagnosticAnalyzer` rules (`OutputItemType="Analyzer"`). | Static compile-time rule IDs (`ELS0001`..`ELS0005`); not invoked with runtime arguments. | N/A |
+
+### 3. Returns
+Constant diagnostic rule strings (`ELS0001`..`ELS0005`) targeting `netstandard2.0` Roslyn hosts (`Release -warnaserror` compatible).
+
+### 4. Exceptions & Failure Contracts
+- Emits compiler `Diagnostic` warnings/errors during MSBuild / IDE editing whenever security invariants are violated.
+
+### 5. Remarks
+Pairs with `EricksonLopez.Security.Testing` (`FakeKeyStore`, `FakePasswordHasher`, `FakeSecretProtector`, `DeterministicRandomNumberGenerator`, `TestHttpMessageHandler`, `FakeLogger<T>`, `SecurityAssert`) to verify runtime invariants both at compile time and in tests.
+
+### 6. Basic Example
+```xml
+<ProjectReference Include="..\..\src\EricksonLopez.Security.Analyzers\EricksonLopez.Security.Analyzers.csproj"
+                  OutputItemType="Analyzer"
+                  ReferenceOutputAssembly="false" />
+```
+
+### 7. Advanced Example
+```csharp
+using System.Security.Cryptography;
+using EricksonLopez.Security.Abstractions.Primitives;
+using EricksonLopez.Security.Cryptography;
+using EricksonLopez.Security.Memory;
+
+// Complies with ELS0001..ELS0005:
+using var buffer = SecretBuffer.CreateRandom(32); // ELS0002 satisfied
+byte[] digestA = RandomNumberGenerator.GetBytes(32); // ELS0003/ELS0004 satisfied
+byte[] digestB = RandomNumberGenerator.GetBytes(32);
+bool equal = ConstantTimeComparer.Shared.FixedTimeEquals(digestA, digestB); // ELS0001 satisfied
+var safeLog = new Redacted<string>("sensitive-token-value"); // ELS0005 satisfied
+```
+
+### 8. Best Practices
+- Enable `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` so `ELS0001`..`ELS0005` block insecure builds in CI.
+
+### 9. Performance Profile
+Incremental `IOperation` semantic analysis during build only; zero runtime footprint (`ReferenceOutputAssembly="false"`).
+
+### 10. Common Errors
+- Forgetting `OutputItemType="Analyzer" ReferenceOutputAssembly="false"` treats the `netstandard2.0` analyzer project as a runtime binary instead of loading Roslyn diagnostics.
+
+### 11. When to Use
+Always wire into every application, library, and sample project consuming `EricksonLopez.Security`.
+
+### 12. When NOT to Use
+Never suppress `ELS0001`..`ELS0005` globally; fix the underlying code (wrap in `Redacted<T>`, use `using`, load keys from configuration, or use constant-time equality).
+
 ---
 
-## 22. Core Primitives Supplement
+## Package-Wide Type Cross-Reference (All 23 Packages)
 
-### `Fingerprint`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Primitives;
+For the full 2,788-symbol AST table across all 23 packages, see [`docs/showcase/api-inventory.md`](./showcase/api-inventory.md) and [`docs/nuget-packages.md`](./nuget-packages.md). Core exported types by layer:
 
-public readonly record struct Fingerprint : IEquatable<Fingerprint>, IComparable<Fingerprint>
-```
-Strongly-typed immutable SHA-256 cryptographic fingerprint for tokens, certificates, and artifact integrity.
-
-| Member | Description |
+| Package | Key Public Types |
 |---|---|
-| `public string HexValue { get; }` | Uppercase hex-encoded SHA-256 fingerprint string. |
-| `public static Fingerprint FromUtf8String(string input)` | Computes SHA-256 from a UTF-8 string. |
-| `public static Fingerprint FromBytes(ReadOnlySpan<byte> data)` | Computes SHA-256 from raw bytes. |
-| `public Fingerprint(string hexValue)` | Constructs from existing hex string (normalized to uppercase). |
-| `public int CompareTo(Fingerprint other)` | Ordinal comparison for sorting and sets. |
-
----
-
-### `SecurityStamp`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Primitives;
-
-public readonly record struct SecurityStamp : IEquatable<SecurityStamp>
-```
-Strongly-typed immutable security stamp for invalidating user sessions, refresh tokens, and authorization caches.
-
-| Member | Description |
-|---|---|
-| `public string Value { get; }` | The raw stamp string. |
-| `public static SecurityStamp New()` | Generates a new random UUIDv4 security stamp. |
-| `public static bool TryCreate(string? value, out SecurityStamp stamp)` | Safe factory without exceptions. |
-| `implicit operator SecurityStamp(string)` | Implicit conversion from string. |
-| `implicit operator string(SecurityStamp)` | Implicit conversion to string. |
-
----
-
-### `PasswordHash`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Passwords;
-
-public readonly record struct PasswordHash : IEquatable<PasswordHash>
-```
-Strongly-typed immutable container for a stored, self-describing password hash string. `ToString()` always returns `"[REDACTED PASSWORD HASH]"` to prevent leakage.
-
-| Member | Description |
-|---|---|
-| `public string Value { get; }` | The raw modular crypt format string (authorized access only). |
-| `public override string ToString()` | Always returns `"[REDACTED PASSWORD HASH]"`. |
-| `implicit operator PasswordHash(string)` | Wraps a hash string. |
-| `implicit operator string(PasswordHash)` | Unwraps the inner hash string. |
-
----
-
-### `ApiKeyId`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Primitives;
-
-public readonly record struct ApiKeyId : IEquatable<ApiKeyId>, IComparable<ApiKeyId>
-```
-Strongly-typed identifier for API keys, string-backed, with implicit string conversion.
-
-| Member | Description |
-|---|---|
-| `public string Value { get; }` | The raw string ID. |
-| `public static ApiKeyId New()` | Generates a new random compact UUID identifier. |
-| `implicit operator ApiKeyId(string)` | Implicit conversion from string. |
-| `implicit operator string(ApiKeyId)` | Implicit conversion to string. |
-
----
-
-### `ApiKey`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Primitives;
-
-public sealed record ApiKey(
-    ApiKeyId Id,
-    string OwnerId,
-    string Name,
-    string DisplayPrefix,
-    string HashedSecret,
-    DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? ExpiresAtUtc = null,
-    DateTimeOffset? RevokedAtUtc = null,
-    IReadOnlySet<string>? Scopes = null)
-```
-Immutable entity representing a persisted API key. Never stores the plaintext secret — only the salted cryptographic hash.
-
-| Member | Description |
-|---|---|
-| `bool IsRevoked` | `true` if `RevokedAtUtc` is set. |
-| `bool IsActive(DateTimeOffset? nowUtc = null)` | `true` if key is not revoked and not expired. |
-| `bool HasScope(string scope)` | `true` if the key has been granted the specified scope. |
-
----
-
-## 23. Enumerations
-
-### `KeyPurpose`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Primitives;
-
-public enum KeyPurpose { Encryption = 1, Signing = 2, Hashing = 3, TokenProtection = 4, SecretProtection = 5, KeyWrapping = 6 }
-```
-Purpose-binding enum preventing key reuse across incompatible cryptographic operations (ADR-007 Misuse Resistance).
-
-### `KeyStatus`
-```csharp
-public enum KeyStatus { Active = 1, Retired = 2, Revoked = 3, Destroyed = 4 }
-```
-Key lifecycle state machine. Active keys may encrypt; Retired keys may only decrypt; Revoked keys are prohibited for all operations.
-
-### `PasswordHashAlgorithm`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Passwords;
-
-public enum PasswordHashAlgorithm : byte { Pbkdf2HmacSha512 = 1, Argon2id = 2, BCrypt = 3 }
-```
-Identifies the adaptive KDF algorithm used to generate a stored password hash.
-
-### `AeadAlgorithm`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Cryptography;
-
-public enum AeadAlgorithm : byte
-{
-    Aes256Gcm = 1,
-    ChaCha20Poly1305 = 2,
-    HkdfAes256Gcm = 3
-}
-```
-Identifies the authenticated encryption scheme bound to a `SecurityEnvelope`. The canonical identifier for the HKDF-enhanced scheme is `HkdfAes256Gcm = 3`. Full ML-KEM-768 encapsulation support is planned for a future release (see ADR-025).
-
-### `PasswordVerificationResult`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Passwords;
-
-public enum PasswordVerificationResult { Success = 1, SuccessRehashNeeded = 2, Failed = 3 }
-```
-Result of a `IPasswordHasher.VerifyPassword()` call. `SuccessRehashNeeded` signals that the hash must be upgraded transparently on next login. **Note**: `Failed` has value `3`, not `0` — do not compare by numeric value.
-
----
-
-## 24. Concrete Password Implementations
-
-### `Argon2idPasswordHasher`
-```csharp
-namespace EricksonLopez.Security.Passwords;
-
-public sealed class Argon2idPasswordHasher : IPasswordHasher
-```
-Password hasher that produces hashes encoded in the Argon2id modular crypt format
-(`$argon2id$v=19$m={memory},t={iterations},p={parallelism}$...`).
-
-> **Cryptographic substrate**: The underlying derivation function is **PBKDF2-HMAC-SHA512**
-> (effective iterations = `time_cost × 70,000`; default: 210,000). The `m=` and `p=` parameters
-> are stored as format metadata for rehash detection but are **not** used by the derivation function.
-> The class is not memory-hard in the Argon2id sense. See `<remarks>` in the source XML for details.
-
-| Member | Description |
-|---|
----|
-| `public static readonly Argon2idPasswordHasher Default` | Singleton: 64 MB, 3 time-cost iterations (210k PBKDF2 rounds), 4-lane parallelism header. |
-| `public Argon2idPasswordHasher(int memorySizeKb = 65536, int iterations = 3, int parallelism = 4, int saltSizeBytes = 16)` | Custom cost parameters. `iterations` is the PBKDF2 multiplier (×70,000). |
-| `public string HashPassword(ReadOnlySpan<char> password)` | Returns a modular crypt format string. |
-| `public PasswordVerificationResult VerifyPassword(ReadOnlySpan<char> password, string hashedPassword)` | Constant-time PBKDF2 verification. |
-| `public bool NeedsRehash(string hashedPassword)` | Returns `true` if format cost parameters don't match current config. |
-
-**Best practice:** Use `Argon2idPasswordHasher.Default` for new deployments. Adjust `memorySizeKb` and `iterations` based on server throughput targets measured against 300–500ms hash time.
-
----
-
-### `Pbkdf2PasswordHasher`
-```csharp
-namespace EricksonLopez.Security.Passwords;
-
-public sealed class Pbkdf2PasswordHasher : IPasswordHasher
-```
-PBKDF2-HMAC-SHA512 password hasher per RFC 8018 and OWASP recommendations (`$pbkdf2-sha512$i=210000$...`).
-
-| Member | Description |
-|---|---|
-| `public static readonly Pbkdf2PasswordHasher Default` | Singleton (210,000 iterations). |
-| `public const int DefaultIterations = 210_000` | OWASP-recommended minimum. |
-| `public Pbkdf2PasswordHasher(int iterations = 210_000, int saltSizeBytes = 16, int derivedKeySizeBytes = 32)` | Custom cost parameters. |
-
----
-
-### `CompositePasswordHasher`
-```csharp
-namespace EricksonLopez.Security.Passwords;
-
-public sealed class CompositePasswordHasher : IPasswordHasher
-```
-Transparent multi-algorithm password hasher. Inspects modular crypt prefixes to route verification to the correct algorithm engine. Signals `SuccessRehashNeeded` when the primary algorithm differs from the stored hash (enabling zero-downtime algorithm migration).
-
-| Member | Description |
-|---|---|
-| `public CompositePasswordHasher(IPasswordHasher? primaryHasher = null, IEnumerable<IPasswordHasher>? additionalHashers = null)` | Default primary is `Pbkdf2PasswordHasher`. |
-| `public PasswordHashAlgorithm Algorithm` | Delegates to the primary hasher. |
-| `public PasswordVerificationResult VerifyPassword(...)` | Routes to matching prefix hasher; returns `SuccessRehashNeeded` for non-primary matches. |
-
----
-
-### `LegacyPbkdf2PasswordHasher`
-```csharp
-namespace EricksonLopez.Security.Passwords;
-
-public sealed class LegacyPbkdf2PasswordHasher : IPasswordHasher
-```
-Dedicated legacy password hasher emitting the `$legacy-pbkdf2$` modular crypt prefix and transparently verifying legacy `$argon2id$` hashes produced by earlier framework versions per ADR-030. Always returns `SuccessRehashNeeded` upon valid verification to promote migration to the primary hasher.
-
-| Member | Description |
-|---|---|
-| `public static readonly LegacyPbkdf2PasswordHasher Default` | Singleton: 64 MB memory metadata, 3 iterations (210,000 PBKDF2 rounds), 4 lanes. |
-| `public LegacyPbkdf2PasswordHasher(int memorySizeKb = 65536, int iterations = 3, int parallelism = 4, int saltSizeBytes = 16)` | Custom cost parameters. |
-| `public PasswordHashAlgorithm Algorithm` | Returns `PasswordHashAlgorithm.Pbkdf2HmacSha512`. |
-| `public string HashPassword(ReadOnlySpan<char> password)` | Emits hash with `$legacy-pbkdf2$` modular crypt prefix. |
-| `public PasswordVerificationResult VerifyPassword(ReadOnlySpan<char> password, string hashedPassword)` | Constant-time PBKDF2 verification; signals `SuccessRehashNeeded` on match. |
-| `public bool NeedsRehash(string hashedPassword)` | Returns `true` if stored format or parameters warrant rehash. |
-
----
-
-## 25. Token Security
-
-### `ITokenHasher`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Tokens;
-
-public interface ITokenHasher
-{
-    string HashToken(ReadOnlySpan<char> token);
-    bool VerifyToken(ReadOnlySpan<char> token, string expectedHash);
-}
-```
-Deterministic cryptographic hashing for tokens enabling indexed database lookups without storing reversible token plaintext.
-
-### `HmacSha256TokenHasher`
-```csharp
-namespace EricksonLopez.Security.Tokens;
-
-public sealed class HmacSha256TokenHasher : ITokenHasher
-```
-Token hasher producing lowercase hex digests using HMAC-SHA256 (with optional pepper) or plain SHA-256.
-
-| Member | Description |
-|---|---|
-| `public HmacSha256TokenHasher()` | SHA-256 mode (no pepper key). |
-| `public HmacSha256TokenHasher(ReadOnlySpan<byte> pepperKey)` | HMAC-SHA256 mode with server-side pepper. Prevents DB dump attacks. |
-| `public string HashToken(ReadOnlySpan<char> token)` | Returns lowercase hex digest. |
-| `public bool VerifyToken(ReadOnlySpan<char> token, string expectedHash)` | Constant-time comparison via `ConstantTimeComparer`. |
-
----
-
-## 26. API Key Store
-
-### `IApiKeyStore`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Tokens;
-
-public interface IApiKeyStore
-{
-    ValueTask<Result<ApiKey>> GetByIdAsync(ApiKeyId keyId, CancellationToken cancellationToken = default);
-    ValueTask<Result> SaveAsync(ApiKey apiKey, CancellationToken cancellationToken = default);
-    ValueTask<Result> RevokeAsync(ApiKeyId keyId, CancellationToken cancellationToken = default);
-}
-```
-
-### `InMemoryApiKeyStore`
-```csharp
-namespace EricksonLopez.Security.Tokens;
-
-public sealed class InMemoryApiKeyStore : IApiKeyStore
-```
-Thread-safe in-memory `IApiKeyStore` using `ConcurrentDictionary` for testing, development, and containerized deployments.
-
----
-
-## 27. Secret Resolution
-
-### `ISecretResolver`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Secrets;
-
-public interface ISecretResolver
-{
-    ValueTask<Result<Redacted<string>>> ResolveAsync(string secretReference, CancellationToken cancellationToken = default);
-}
-```
-Resolves secret URI references across multiple backend stores. Supported schemes:
-- `raw:VALUE` — inline plaintext (dev/test only)
-- `env:VAR_NAME` — environment variable
-- `store:SECRET_NAME` — registered `ISecretStore`
-
-### `CompositeSecretResolver`
-```csharp
-namespace EricksonLopez.Security.Secrets;
-
-public sealed class CompositeSecretResolver : ISecretResolver
-```
-Multi-scheme resolver delegating to `EnvironmentSecretStore` and a registered `ISecretStore` based on URI prefix.
-
-| Constructor | Description |
-|---|---|
-| `CompositeSecretResolver(ISecretStore secretStore, EnvironmentSecretStore? envStore = null)` | If `envStore` is `null`, creates an unprefixed `EnvironmentSecretStore`. |
-
----
-
-### `EnvironmentSecretStore`
-```csharp
-namespace EricksonLopez.Security.Secrets;
-
-public sealed class EnvironmentSecretStore : ISecretStore
-```
-`ISecretStore` implementation reading and writing secrets from environment variables. Normalizes key names to `UPPER_CASE` with `.`, `:`, `-` replaced by `_`.
-
-| Member | Description |
-|---|---|
-| `public EnvironmentSecretStore(string prefix = "")` | Optional prefix prepended to all key names (e.g. `"APP_"`). |
-| `GetSecretAsync(string secretName, ...)` | Returns `SecretNotFound` if env var is absent. |
-| `SetSecretAsync(string secretName, string secretValue, ...)` | Writes to `Environment.SetEnvironmentVariable`. |
-
----
-
-## 28. Diagnostics & Observability (Core)
-
-### `SecurityActivitySource`
-```csharp
-namespace EricksonLopez.Security.Diagnostics;
-
-public static class SecurityActivitySource
-```
-Central `System.Diagnostics.ActivitySource` for all EricksonLopez.Security distributed tracing. Zero OTel SDK dependency — uses BCL inbox `System.Diagnostics` only (ADR-019).
-
-| Member | Value | Description |
-|---|---|---|
-| `SourceName` | `"EricksonLopez.Security"` | Subscribe with `ActivityListener.ShouldListenTo`. |
-| `SourceVersion` | `"1.0.0"` | Instrumentation version. |
-| `Instance` | `ActivitySource` | Shared singleton. |
-| `EncryptOperation` | `"security.encrypt"` | Span name for AEAD encrypt. |
-| `DecryptOperation` | `"security.decrypt"` | Span name for AEAD decrypt. |
-| `HashPasswordOperation` | `"security.password.hash"` | Span name for password hashing. |
-| `VerifyPasswordOperation` | `"security.password.verify"` | Span name for password verification. |
-| `ProtectSecretOperation` | `"security.secret.protect"` | Span name for secret wrapping. |
-| `UnprotectSecretOperation` | `"security.secret.unprotect"` | Span name for secret unwrapping. |
-| `WrapKeyOperation` | `"security.key.wrap"` | Span name for KMS key wrap operations. |
-| `UnwrapKeyOperation` | `"security.key.unwrap"` | Span name for KMS key unwrap operations. |
-| `TagAlgorithm` | `"security.algorithm"` | Tag key for the AEAD algorithm. |
-| `TagKeyVersion` | `"security.key.version"` | Tag key for the key version. |
-| `TagHashAlgorithm` | `"security.hash.algorithm"` | Tag key for the hash algorithm. |
-| `TagResult` | `"security.result"` | Tag key for the operation result. |
-| `TagErrorCode` | `"security.error.code"` | Tag key for the error code. |
-
----
-
-### `SecurityMeter`
-```csharp
-namespace EricksonLopez.Security.Diagnostics;
-
-public static class SecurityMeter
-```
-Central `System.Diagnostics.Metrics.Meter` for all EricksonLopez.Security metrics. Zero OTel SDK dependency. Subscribe via `MeterListener` or the `EricksonLopez.Security.OpenTelemetry` package.
-
-| C# Property | OTel Instrument Name | Type | Description |
-|---|---|---|---|
-| `MeterName` | `"EricksonLopez.Security"` | — | Subscribe with `MeterListener.InstrumentPublished`. |
-| `Instance` | — | `Meter` | Shared singleton. |
-| `EncryptTotal` | `security.encrypt.total` | `Counter<long>` | Count of AEAD encrypt operations. Tags: `security.algorithm`. |
-| `DecryptTotal` | `security.decrypt.total` | `Counter<long>` | Count of AEAD decrypt operations. Tags: `security.algorithm`, `security.key.version`. |
-| `KeyRotationsTotal` | `security.key.rotations_total` | `Counter<long>` | Count of key rotation events. |
-| `KeyRevocationsTotal` | `security.key.revocations_total` | `Counter<long>` | Count of key revocation events. |
-| `ApiKeyValidationsTotal` | `security.apikey.validations_total` | `Counter<long>` | Count of API key validation attempts. Tags: `security.result`. |
-| `PasswordVerificationsTotal` | `security.password.verifications_total` | `Counter<long>` | Count of password verification attempts. Tags: `security.result`, `security.hash.algorithm`. |
-| `Argon2HashingDurationMs` | `security.argon2id.hashing_duration_ms` | `Histogram<double>` | Latency of Argon2idPasswordHasher hashing in milliseconds. Use for PBKDF2 iteration cost tuning. |
-| `Pbkdf2HashingDurationMs` | `security.pbkdf2.hashing_duration_ms` | `Histogram<double>` | Latency of PBKDF2 hashing in milliseconds. |
-
-> **Note**: The C# property name (e.g. `PasswordVerificationsTotal`) is the instrument accessor. The OTel instrument name (e.g. `security.password.verifications_total`) is the name emitted to your metrics backend and used in dashboards, alerts, and OTEL collector configuration.
-
----
-
-## 29. Memory Primitives — Concrete Implementations
-
-### `SecretBuffer` (factory methods)
-```csharp
-namespace EricksonLopez.Security.Memory;
-
-public sealed class SecretBuffer : ISecretBuffer
-```
-
-| Member | Description |
-|---|---|
-| `static SecretBuffer FromSpan(ReadOnlySpan<byte> source)` | Allocates a new `SecretBuffer` and copies `source` into it. Throws `ArgumentException` if source is empty. |
-| `static SecretBuffer CreateRandom(int sizeBytes)` | Allocates a new `SecretBuffer` filled with cryptographically random bytes via `RandomNumberGenerator.Fill`. |
-| `static SecretBuffer FromUtf8(ReadOnlySpan<char> chars)` | Allocates a new `SecretBuffer` by UTF-8 encoding a `ReadOnlySpan<char>`. Avoids creating an intermediate managed `string` allocation — critical for capturing passwords directly from UI input without string interning. Throws `ArgumentException` if `chars` is empty. |
-| `Span<byte> GetWritableSpan()` | Returns a writable span over the buffer for in-place mutation (e.g. filling from a KDF). Throws `ObjectDisposedException` if disposed. |
-| `bool FixedTimeEquals(ReadOnlySpan<byte> other)` | Constant-time comparison against another byte span. |
-
-> **Lifecycle**: Always use `SecretBuffer` inside a `using` block. The Roslyn analyzer `ELS0002` enforces this at compile time.
-
-> **`FromUtf8` vs `new SecretBuffer`**: Prefer `SecretBuffer.FromUtf8(passwordSpan)` over `new SecretBuffer(Encoding.UTF8.GetBytes(password))` because the latter creates a temporary `byte[]` and, if `password` is a `string`, that string may be interned and survive GC indefinitely. `FromUtf8` encodes directly into the pooled buffer with no intermediate allocation.
-
-### `ChaCha20Poly1305EncryptionEngine`
-```csharp
-namespace EricksonLopez.Security.Cryptography;
-
-public sealed class ChaCha20Poly1305EncryptionEngine : IAuthenticatedEncryptionEngine
-```
-
-| Member | Description |
-|---|---|
-| `static readonly ChaCha20Poly1305EncryptionEngine Shared` | Shared singleton instance. |
-| `static bool IsSupported` | `true` if the current platform and OS kernel support ChaCha20-Poly1305 (delegates to `System.Security.Cryptography.ChaCha20Poly1305.IsSupported`). Always check before use — returns `SecurityError.UnsupportedAlgorithm` when `false`. |
-| `AeadAlgorithm Algorithm` | Returns `AeadAlgorithm.ChaCha20Poly1305`. |
-| `int KeySizeBytes` | `32` (256-bit key). |
-| `int NonceSizeBytes` | `12` (96-bit nonce per RFC 8439). |
-| `int TagSizeBytes` | `16` (128-bit Poly1305 tag). |
-
-> **Platform support**: ChaCha20-Poly1305 requires kernel-level support. It is universally available on Linux 4.8+ and Windows 10 1803+ (KB4493437). Always check `ChaCha20Poly1305EncryptionEngine.IsSupported` before first use in your application startup.
-
----
-
-## 30. Real-Time Key Revocation & Cache Eviction
-
-### `IKeyRevocationNotifier`
-```csharp
-namespace EricksonLopez.Security.Abstractions.KeyManagement;
-
-public interface IKeyRevocationNotifier
-{
-    ValueTask NotifyRevokedAsync(KeyIdentifier keyId, KeyVersion version, KeyPurpose purpose, CancellationToken cancellationToken = default);
-    IDisposable Subscribe(Action<KeyIdentifier, KeyVersion, KeyPurpose> handler);
-}
-```
-
-#### Purpose & Architecture
-Defines the authoritative contract for dispatching and receiving real-time key revocation signals across in-process `KeyRing` caches and distributed cluster nodes. When a key is compromised, this interface bypasses cache TTL expiration to evict keys immediately.
-
-#### Members
-- `NotifyRevokedAsync`: Broadcasts key revocation notifications asynchronously to all registered listeners.
-- `Subscribe`: Registers a revocation listener callback invoked immediately when a revocation signal is received. Returns an `IDisposable` unsubscription token.
-
----
-
-### `InProcessKeyRevocationNotifier`
-```csharp
-namespace EricksonLopez.Security.KeyManagement;
-
-public sealed class InProcessKeyRevocationNotifier : IKeyRevocationNotifier
-```
-
-#### Remarks
-Thread-safe, zero-allocation, high-performance in-process implementation of `IKeyRevocationNotifier`. Employs defensive subscriber isolation so that a failing subscriber callback cannot block or interrupt other listeners.
-
-#### Basic Example
-```csharp
-var notifier = new InProcessKeyRevocationNotifier();
-using var sub = notifier.Subscribe((keyId, version, purpose) =>
-{
-    Console.WriteLine($"Key {keyId}:{version} revoked for purpose {purpose}");
-});
-
-await notifier.NotifyRevokedAsync(new KeyIdentifier("key_1"), KeyVersion.Initial, KeyPurpose.SecretProtection);
-```
-
-#### Best Practices
-- Automatically registered by `services.AddSecurity()` as singleton.
-- Inject into custom `KeyLifecycleManager` or cluster message bus adapters (RabbitMQ, Kafka, Redis Pub/Sub).
-
----
-
-### `IKeyRing` Invalidation Methods
-```csharp
-namespace EricksonLopez.Security.Abstractions.KeyManagement;
-
-public interface IKeyRing
-{
-    void InvalidateKey(KeyIdentifier keyId, KeyVersion version);
-    void InvalidateActiveKey(KeyPurpose purpose);
-    void InvalidateAll();
-}
-```
-
-#### Members
-- `InvalidateKey(KeyIdentifier keyId, KeyVersion version)`: Immediately evicts and scrubs a specific versioned key from the local cache using `CryptographicOperations.ZeroMemory()`.
-- `InvalidateActiveKey(KeyPurpose purpose)`: Immediately evicts and scrubs the active cached key for the specified purpose.
-- `InvalidateAll()`: Immediately clears and scrubs all cached keys and metadata from the local cache.
-
-#### When to Use
-- When reacting to out-of-band security incidents.
-- When performing manual key rotation or hot swapping encryption keys without restarting application hosts.
-
-#### When NOT to Use
-- During normal high-throughput read operations. KeyRing caches keys automatically; explicit invalidation is intended for lifecycle events and revocation.
-
----
-
-## 31. Distributed TOTP Replay Prevention
-
-### `DelegateTotpReplayStore`
-```csharp
-namespace EricksonLopez.Security.Mfa;
-
-public sealed class DelegateTotpReplayStore : ITotpReplayStore
-{
-    public DelegateTotpReplayStore(Func<string, DateTimeOffset, CancellationToken, ValueTask<bool>> asyncHandler);
-    public DelegateTotpReplayStore(
-        Func<string, DateTimeOffset, CancellationToken, ValueTask<bool>> asyncHandler,
-        Func<string, DateTimeOffset, bool>? syncHandler);
-}
-```
-
-#### Purpose
-Provides a delegate-driven implementation of `ITotpReplayStore` allowing application teams to connect multi-node distributed caches (e.g. Redis, distributed memory, SQL) directly into the MFA TOTP verification pipeline without writing subclass boilerplate.
-
-#### Parameters
-- `asyncHandler`: Asynchronous delegate invoked with `(key, expiresAt, cancellationToken)` returning `ValueTask<bool>` (`true` if key was successfully recorded for the first time, `false` if key was already present indicating a replay attack).
-- `syncHandler`: Optional synchronous delegate invoked when non-async verification methods are executed.
-
-#### Basic Example
-```csharp
-var clusterDict = new ConcurrentDictionary<string, DateTimeOffset>();
-var store = new DelegateTotpReplayStore(
-    asyncHandler: (key, expiry, ct) => ValueTask.FromResult(clusterDict.TryAdd(key, expiry)),
-    syncHandler: (key, expiry) => clusterDict.TryAdd(key, expiry));
-
-var totpService = new TotpService(TimeProvider.System, store);
-var isValid = await totpService.VerifyCodeAsync(secret, code, DateTimeOffset.UtcNow, new TotpOptions { PreventReplay = true });
-```
-
----
-
-### `SecurityMfaServiceCollectionExtensions.AddDistributedTotpReplayStore`
-```csharp
-namespace EricksonLopez.Security.Mfa;
-
-public static class SecurityMfaServiceCollectionExtensions
-{
-    public static IServiceCollection AddDistributedTotpReplayStore<TStore>(this IServiceCollection services)
-        where TStore : class, ITotpReplayStore;
-
-    public static IServiceCollection AddDistributedTotpReplayStore(
-        this IServiceCollection services,
-        Func<string, DateTimeOffset, CancellationToken, ValueTask<bool>> asyncHandler,
-        Func<string, DateTimeOffset, bool>? syncHandler = null);
-}
-```
-
-#### Remarks
-Replaces the default `InMemoryTotpReplayStore` registered by `services.AddSecurityMfa()` with the configured distributed replay store singleton.
-
-#### When to Use
-- In any load-balanced or Kubernetes deployment where multiple backend replicas handle 2FA logins.
-
----
-
-## 31. Cryptographic Binding Context
-
-### `AuthenticatedContext`
-```csharp
-namespace EricksonLopez.Security.Abstractions.Cryptography;
-
-public readonly struct AuthenticatedContext : IEquatable<AuthenticatedContext>
-```
-Strongly-typed container for Authenticated Associated Data (AAD) used in AEAD encryption. Binds encrypted envelopes cryptographically to specific tenants, request contexts, or application domains — making ciphertext produced for one context invalid when presented in another.
-
-#### Static Factories
-| Member | Description |
-|---|---|
-| `static AuthenticatedContext Empty` | Returns the default empty context (no AAD). |
-| `static AuthenticatedContext ForTenant(string tenantId)` | Creates an AAD binding for a specific tenant. Encodes `"tenant:<tenantId>"` as UTF-8 bytes. Throws `ArgumentException` if `tenantId` is null or whitespace. |
-| `static AuthenticatedContext FromBytes(ReadOnlySpan<byte> contextBytes)` | Creates an AAD binding from raw bytes. Returns `Empty` if the span is empty. |
-
-#### Properties
-| Member | Description |
-|---|---|
-| `ReadOnlySpan<byte> Span` | Gets the raw AAD bytes (empty span for `Empty` context). |
-| `bool IsEmpty` | `true` if no AAD bytes are bound. |
-
-#### Equality
-- `Equals(AuthenticatedContext other)` — constant-time comparison via `CryptographicOperations.FixedTimeEquals`.
-- Supports `==` and `!=` operators.
-- `GetHashCode()` uses `HashCode.AddBytes` over the AAD span.
-
-#### Basic Example
-```csharp
-// Per-tenant envelope binding
-var ctx = AuthenticatedContext.ForTenant("acme-corp");
-byte[] ciphertext = (await protector.ProtectAsync(plaintext, KeyPurpose.SecretProtection, ctx)).Value;
-
-// Custom request-scoped binding
-var requestCtx = AuthenticatedContext.FromBytes(
-    Encoding.UTF8.GetBytes($"request:{requestId};region:{region}"));
-
-// No AAD (backward compatibility or low-risk scenarios)
-var noCtx = AuthenticatedContext.Empty;
-```
-
-#### When to Use
-- Bind encrypted database fields to their owning tenant to prevent cross-tenant decryption.
-- Domain-separate ciphertexts across environments (e.g. `env:prod` vs `env:staging`).
-- Include request or session identifiers as AAD to bind ephemeral tokens to their issuing context.
-
-#### When NOT to Use
-- Do NOT pass user-controlled input as AAD without validation — AAD is authenticated but not secret; it appears in the envelope metadata.
-- Do NOT use `AuthenticatedContext.Empty` for multi-tenant systems — missing AAD allows cross-tenant decryption attacks.
-
-> **Consistency requirement**: AAD used at encryption time must be byte-for-byte identical at decryption time. Any change to AAD bytes causes an `AuthenticationTagMismatch` error, which is the security guarantee. Serialize context fields deterministically (UTF-8, fixed byte order) to ensure reproducibility.
+| `EricksonLopez.Security.Abstractions` | `KeyIdentifier`, `KeyVersion`, `KeyPurpose`, `KeyStatus`, `CryptographicKey`, `Redacted<T>`, `Secret<T>`, `ProtectedSecret`, `ISecretBuffer`, `ApiKeyId`, `ApiKey`, `OpaqueToken`, `Nonce`, `Salt`, `Fingerprint`, `SecurityEnvelope`, `SecurityError` |
+| `EricksonLopez.Security` | `AesGcmEncryptionEngine`, `ChaCha20Poly1305EncryptionEngine`, `HkdfAesGcmEncryptionEngine`, `BinarySecurityEnvelopeSerializer`, `KeyLifecycleManager`, `KeyRing`, `InMemoryKeyStore`, `EnvironmentSecretStore`, `InMemoryApiKeyStore`, `Argon2idPasswordHasher`, `Pbkdf2PasswordHasher`, `ConstantTimeComparer`, `TimingSafeString`, `CryptographicRandom` |
+| `EricksonLopez.Security.Cryptography` | `AesGcmAuthenticatedEncryptionEngine`, `CryptographicRandomNumberGenerator`, `CryptographyServiceCollectionExtensions` |
+| `EricksonLopez.Security.AspNetCore` | `SecurityHeadersMiddleware`, `ApiKeyAuthenticationMiddleware`, `DPoPProofValidator`, `RequestSecurityContext`, `TmpfsSecretConfigurationProvider`, `AspNetCoreSecurityExtensions` |
+| `EricksonLopez.Security.Mediator` | `ZeroTrustAuthorizationBehavior<TRequest, TResponse>`, `ZeroTrustMediatorOptions`, `SecurityMediatorServiceCollectionExtensions` |
+| `EricksonLopez.Security.ZeroTrust` | `AbacPolicyEngine`, `AbacPolicy`, `AbacRule`, `AbacContext`, `AbacDecision`, `ITokenRevocationStore` |
+| `EricksonLopez.Security.ZeroTrust.PostgreSql` | `PostgreSqlTokenRevocationStore`, `ZeroTrustPostgreSqlOptions`, `ZeroTrustPostgreSqlServiceCollectionExtensions` |
+| `EricksonLopez.Security.Network` | `SafeSocketsHttpHandler`, `SafeDnsResolver`, `IpAddressRange`, `SsrfProtectionOptions` |
+| `EricksonLopez.Security.Pki` | `CertificateChainValidator`, `PkiOptions`, `CertificateValidationOptions`, `OcspRequestOptions`, `CrlCheckOptions`, `TimeStampRequestOptions` |
+| `EricksonLopez.Security.Mfa` | `ITotpService`, `TotpService`, `IRecoveryCodeGenerator`, `RecoveryCodeGenerator`, `DelegateTotpReplayStore`, `InMemoryTotpReplayStore`, `Base32Encoding`, `TotpOptions` |
+| `EricksonLopez.Security.WebAuthn.Fido2` | `WebAuthnCeremonyService`, `PackedAttestationVerifier`, `TpmAttestationVerifier`, `AndroidSafetyNetAttestationVerifier`, `FidoU2FAttestationVerifier` |
+| `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | `IMds3MetadataService`, `HttpMds3MetadataService`, `Mds3Options`, `AuthenticatorMetadata` |
+| `EricksonLopez.Security.Saml2` | `Saml2Service`, `Saml2XswValidator`, `Saml2AssertionDecryptor`, `Saml2Options` |
+| `EricksonLopez.Security.Privacy.Hibp` | `HaveIBeenPwnedClient`, `PasswordPwnedValidator`, `HibpOptions` |
+| `EricksonLopez.Security.Cryptography.XmlDSig` | `XmlDigitalSignatureService`, `IXmlDigitalSignatureVerifier`, `IXmlDigitalSigner`, `XmlSigningOptions`, `XmlVerificationOptions`, `XmlVerificationResult` |
+| `EricksonLopez.Security.Cryptography.Pkcs11` | `Pkcs11DigitalSignatureEngine` |
+| `EricksonLopez.Security.Azure` / `Aws` / `GoogleCloud` / `HashiCorpVault` | `AzureKeyVaultOptions`, `AwsSecurityOptions`, `GoogleCloudSecurityOptions`, `GoogleCloudKmsKeyWrappingProvider`, `HashiCorpVaultOptions` |
+| `EricksonLopez.Security.OpenTelemetry` | `SecurityOpenTelemetryExtensions`, `SecurityActivitySource`, `SecurityMeter` |
+| `EricksonLopez.Security.Testing` | `FakeKeyStore`, `FakePasswordHasher`, `FakeSecretProtector`, `DeterministicRandomNumberGenerator`, `TestHttpMessageHandler`, `FakeLogger<T>`, `SecurityAssert` |
+| `EricksonLopez.Security.Analyzers` | `DiagnosticIds` (`ELS0001`–`ELS0005`) |

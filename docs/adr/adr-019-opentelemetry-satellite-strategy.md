@@ -21,8 +21,7 @@ Enterprise teams that adopt `EricksonLopez.Security` need observability into sec
 - **Authentication signals** — How many failed API key validations occur per minute?
 - **Encryption volume** — How many encrypt/decrypt operations per service instance?
 
-Currently, none of this is instrumented. The library is a black box from an observability standpoint.
-Competitors do not offer this either — making it a genuine differentiator if implemented.
+Competitors rarely provide cohesive out-of-the-box security metrics and distributed traces without pulling heavy SDK dependencies into domain assemblies.
 
 However, introducing OpenTelemetry (OTel) into the core packages would violate two critical invariants:
 1. **`EricksonLopez.Security.Abstractions` must be zero-dependency** (ADR-001).
@@ -42,57 +41,54 @@ Introduce a new optional NuGet package: **`EricksonLopez.Security.OpenTelemetry`
 2. **Core uses `System.Diagnostics.Activity` source pattern** — The core package publishes `ActivitySource` named `"EricksonLopez.Security"` for opt-in tracing. This uses the zero-dependency BCL `System.Diagnostics.DiagnosticSource` which is inbox in .NET 5+. No OTel reference needed in core.
 3. **The satellite is strictly additive** — Adding or removing the OTel package does not change any behavior in the core. It only subscribes to the `ActivitySource` and `Meter` events emitted by core.
 
-#### Instrumentation Plan
+#### Shipped Instrumentation Surface
 
-| Signal | Instrument | Operation |
+| Signal | Instrument | Name |
 |---|---|---|
-| Trace span | `Activity` | `Encrypt`, `Decrypt`, `ProtectSecret`, `UnprotectSecret` |
-| Trace span | `Activity` | `HashPassword`, `VerifyPassword` |
-| Trace span | `Activity` | `WrapKey`, `UnwrapKey`, `KmsEncrypt`, `KmsDecrypt` (cloud adapters) |
-| Counter | `ObservableCounter<long>` | `security.key.rotations_total` |
-| Counter | `ObservableCounter<long>` | `security.key.revocations_total` |
-| Counter | `Counter<long>` | `security.apikey.validations_total{result=success\|failure}` |
-| Counter | `Counter<long>` | `security.password.verifications_total{result=success\|rehash_needed\|failure}` |
-| Histogram | `Histogram<double>` | `security.argon2id.hashing_duration_ms` |
-| Histogram | `Histogram<double>` | `security.kms.operation_duration_ms{provider=azure\|aws\|hashicorp}` |
+| Trace span | `Activity` | `security.encrypt`, `security.decrypt`, `security.secret.protect`, `security.secret.unprotect` |
+| Trace span | `Activity` | `security.password.hash`, `security.password.verify` |
+| Trace span | `Activity` | `security.key.wrap`, `security.key.unwrap` |
+| Counter | `Counter<long>` | `security.encrypt.total`, `security.decrypt.total` |
+| Counter | `Counter<long>` | `security.key.rotations_total`, `security.key.revocations_total`, `security.key.destructions_total` (zero high-cardinality `security.key.version` metric tags) |
+| Counter | `Counter<long>` | `security.apikey.validations_total` (`security.result`) |
+| Counter | `Counter<long>` | `security.password.verifications_total` (`security.result`, `security.hash.algorithm`) |
+| Histogram | `Histogram<double>` | `security.passwords.argon2id.duration` (`SecurityMeter.Argon2idHashingDurationMs`) |
+| Histogram | `Histogram<double>` | `security.pbkdf2.hashing_duration_ms`, `security.legacypbkdf2.hashing_duration_ms` |
 
-#### Attribute Conventions (OTEL Semantic Conventions)
+#### Attribute Conventions
 
-- `security.algorithm` — e.g., `aes-256-gcm`, `argon2id`, `ml-kem-768`
-- `security.key.purpose` — e.g., `SecretProtection`, `TokenSigning`
-- `security.key.version` — key version integer
-- `error.type` — `SecurityError` discriminant on failure spans
+- `security.algorithm` — e.g., `aes-256-gcm`, `chacha20-poly1305`, `hkdf-aes-256-gcm`
+- `security.hash.algorithm` — e.g., `argon2id`, `pbkdf2-sha512`
+- `security.key.version` — trace span attribute only (never attached to `Meter` counters/histograms to prevent cardinality exhaustion)
+- `security.error.code` — `SecurityError` discriminant on failure spans
 
 #### DI Registration
 
 ```csharp
-// services.AddOpenTelemetry() — existing user code
 builder.Services.AddOpenTelemetry()
-    .WithTracing(t => t.AddEricksonLopezSecurityInstrumentation())
-    .WithMetrics(m => m.AddEricksonLopezSecurityMetrics());
+    .WithTracing(t => t.AddEricksonLopezSecurityInstrumentation()) // or .AddSecurityInstrumentation()
+    .WithMetrics(m => m.AddEricksonLopezSecurityInstrumentation()); // or .AddSecurityInstrumentation()
 ```
 
-#### ActivitySource Naming Convention in Core
+#### ActivitySource & Meter in Core
 
-The core package will add (in a future minor update):
+`EricksonLopez.Security.Diagnostics` exposes:
 
 ```csharp
-internal static readonly ActivitySource SecurityActivitySource =
-    new("EricksonLopez.Security", "1.0.0");
+public static class SecurityActivitySource
+{
+    public const string SourceName = "EricksonLopez.Security";
+    public static readonly ActivitySource Instance = new(SourceName, "1.1.0");
+}
 ```
 
-This is a zero-dependency addition using BCL types. OTel SDK subscribes to this source only when the satellite package is registered.
+This is a zero-dependency addition using inbox BCL types. The OpenTelemetry SDK subscribes to `SecurityActivitySource.SourceName` and `SecurityMeter.MeterName` only when `EricksonLopez.Security.OpenTelemetry` is registered.
 
 ---
 
-## Timeline
+## Implementation Status
 
-**LATER-1 (Target: H1 2027)**. This feature is low-urgency because:
-- No competitor offers it (no catch-up pressure).
-- Core instrumentation additions (ActivitySource/Meter) require minor version bumps.
-- The team bandwidth in NOW and NEXT is allocated to documentation and SAML/WebAuthn parity.
-
-**Prerequisite gate**: All NOW-phase items (documentation, migration guides, samples) must be shipped before any LATER investment begins.
+**Implemented & Shipped (`v1.0.0` – `v2.0.0`)** in `src/EricksonLopez.Security/Diagnostics/` and `src/EricksonLopez.Security.OpenTelemetry/`.
 
 ---
 

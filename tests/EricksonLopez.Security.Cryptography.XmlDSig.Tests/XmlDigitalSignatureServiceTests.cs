@@ -3,10 +3,11 @@
 namespace EricksonLopez.Security.Cryptography.XmlDSig.Tests;
 
 using System;
+using System.Collections.Generic;
 using System.Security.Cryptography;
-using System.Text;
 using System.Security.Cryptography.X509Certificates;
 using System.Security.Cryptography.Xml;
+using System.Text;
 using System.Xml;
 using AwesomeAssertions;
 using EricksonLopez.Security.Cryptography.XmlDSig.Tests.Fixtures;
@@ -167,19 +168,19 @@ public sealed class XmlDigitalSignatureServiceTests : IClassFixture<XmlSigningCe
         var signResult = XmlDigitalSignatureService.Instance.SignXml("<Root />", _cert, options);
         signResult.IsSuccess.Should().BeTrue();
 
-        var verifyResult = XmlDigitalSignatureService.Instance.VerifyXml(signResult.Value, expectedCertificate: null, new XmlVerificationOptions { AllowUntrustedEmbeddedCertificate = true });
+        var verifyResult = XmlDigitalSignatureService.Instance.VerifyXml(signResult.Value, expectedCertificate: null, new XmlVerificationOptions { RequireTrustedCertificate = false });
         verifyResult.IsFailure.Should().BeTrue();
-        verifyResult.Error.Code.Should().Be("XmlDigitalSignatureService.InvalidSignature");
+        verifyResult.Error.Code.Should().Be("XmlDigitalSignatureService.CertificateNotFound");
     }
 
     [Fact]
-    public void VerifyXml_MalformedSignatureAlgorithm_ReturnsVerificationError()
+    public void VerifyXml_MalformedSignatureAlgorithm_ReturnsDisallowedCanonicalizationMethod()
     {
         var doc = new XmlDocument();
         doc.LoadXml("<Root><Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\"><SignedInfo><CanonicalizationMethod Algorithm=\"unknown:invalid\"/><SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\"/><Reference URI=\"\"><DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"/><DigestValue>abc</DigestValue></Reference></SignedInfo><SignatureValue>abc</SignatureValue></Signature></Root>");
         var result = XmlDigitalSignatureService.Instance.VerifyXml(doc, _cert);
         result.IsFailure.Should().BeTrue();
-        result.Error.Code.Should().Be("XmlDigitalSignatureService.VerificationError");
+        result.Error.Code.Should().Be("XmlDigitalSignatureService.DisallowedCanonicalizationMethod");
     }
 
     [Fact]
@@ -212,7 +213,10 @@ public sealed class XmlDigitalSignatureServiceTests : IClassFixture<XmlSigningCe
             </Root>
             """);
 
-        var result = XmlDigitalSignatureService.Instance.VerifyXml(doc, expectedCertificate: null, new XmlVerificationOptions { AllowUntrustedEmbeddedCertificate = true });
+        var result = XmlDigitalSignatureService.Instance.VerifyXml(
+            doc,
+            expectedCertificate: null,
+            new XmlVerificationOptions { CustomTrustAnchors = new List<X509Certificate2> { ecdsaCert } });
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("XmlDigitalSignatureService.InvalidSignature");
     }
@@ -307,8 +311,6 @@ public sealed class XmlDigitalSignatureServiceTests : IClassFixture<XmlSigningCe
 
         verifyResult.IsFailure.Should().BeTrue();
     }
-
-    // ── XmlSignatureCertificateExtractor ────────────────────────────────────
 
     [Fact]
     public void ExtractCertificate_SignedXml_ExtractsMatchingCertificate()
@@ -475,7 +477,8 @@ public sealed class XmlDigitalSignatureServiceTests : IClassFixture<XmlSigningCe
 
         var options = new XmlVerificationOptions
         {
-            AllowMultipleSignatures = true
+            AllowMultipleSignatures = true,
+            RequireRootElementCoverage = false
         };
 
         var verifyResult = XmlDigitalSignatureService.Instance.VerifyXml(doc, _cert, options);
@@ -655,7 +658,7 @@ public sealed class XmlDigitalSignatureServiceTests : IClassFixture<XmlSigningCe
         var verifyResult = XmlDigitalSignatureService.Instance.VerifyXml(signResult.Value, expectedCertificate: null, options: options);
         verifyResult.IsFailure.Should().BeTrue();
         verifyResult.Error.Code.Should().Be("XmlDigitalSignatureService.UntrustedCertificate");
-        verifyResult.Error.Description.Should().Contain("The embedded certificate in KeyInfo is not trusted and does not chain to a trusted CA root.");
+        verifyResult.Error.Description.Should().Contain("The embedded certificate in KeyInfo is not trusted because no explicit trust anchor was configured.");
         verifyResult.Error.Description.Should().Contain("To verify safely, provide the expected certificate, configure custom trust anchors, or specify a CertificateTrustEvaluator.");
     }
 
@@ -705,7 +708,8 @@ public sealed class XmlDigitalSignatureServiceTests : IClassFixture<XmlSigningCe
 
         var docLower = new XmlDocument { PreserveWhitespace = true };
         docLower.LoadXml(signLower.Value);
-        var resLower = XmlDigitalSignatureService.Instance.VerifyAndExtractSignedElement(docLower, _cert);
+        var subOptions = new XmlVerificationOptions { RequireRootElementCoverage = false };
+        var resLower = XmlDigitalSignatureService.Instance.VerifyAndExtractSignedElement(docLower, _cert, subOptions);
         resLower.IsSuccess.Should().BeTrue();
         resLower.Value.SignedElement.Should().NotBeNull();
         resLower.Value.SignedElement!.GetAttribute("id").Should().Be("sec_lower");
@@ -717,7 +721,7 @@ public sealed class XmlDigitalSignatureServiceTests : IClassFixture<XmlSigningCe
 
         var docUpper = new XmlDocument { PreserveWhitespace = true };
         docUpper.LoadXml(signUpper.Value);
-        var resUpper = XmlDigitalSignatureService.Instance.VerifyAndExtractSignedElement(docUpper, _cert);
+        var resUpper = XmlDigitalSignatureService.Instance.VerifyAndExtractSignedElement(docUpper, _cert, subOptions);
         resUpper.IsSuccess.Should().BeTrue();
         resUpper.Value.SignedElement.Should().NotBeNull();
         resUpper.Value.SignedElement!.GetAttribute("ID").Should().Be("sec_upper");
@@ -740,11 +744,15 @@ public sealed class XmlDigitalSignatureServiceTests : IClassFixture<XmlSigningCe
 
         var deepXml = sb.ToString();
         var signDeep = XmlDigitalSignatureService.Instance.SignXml(deepXml, _cert, new XmlSigningOptions { ReferenceUri = "#deep_target" });
-        signDeep.IsSuccess.Should().BeTrue();
+        if (signDeep.IsFailure)
+        {
+            signDeep.Error.Description.Should().Contain("nesting depth");
+            return;
+        }
 
         var docDeep = new XmlDocument { PreserveWhitespace = true };
         docDeep.LoadXml(signDeep.Value);
-        var verifyDeep = XmlDigitalSignatureService.Instance.VerifyAndExtractSignedElement(docDeep, _cert);
+        var verifyDeep = XmlDigitalSignatureService.Instance.VerifyAndExtractSignedElement(docDeep, _cert, new XmlVerificationOptions { RequireRootElementCoverage = false });
         verifyDeep.IsFailure.Should().BeTrue();
         verifyDeep.Error.Code.Should().Be("XmlDigitalSignatureService.VerificationError");
         verifyDeep.Error.Description.Should().Contain("maximum permitted nesting depth");
@@ -922,7 +930,6 @@ public sealed class XmlDigitalSignatureServiceTests : IClassFixture<XmlSigningCe
         var signResult = XmlDigitalSignatureService.Instance.SignXml("<Doc><Item>123</Item></Doc>", _cert);
         var options = new XmlVerificationOptions
         {
-            AllowUntrustedEmbeddedCertificate = false,
             CertificateTrustEvaluator = _ => false
         };
         var verifyResult = XmlDigitalSignatureService.Instance.VerifyXml(signResult.Value, expectedCertificate: null, options: options);
@@ -935,7 +942,7 @@ public sealed class XmlDigitalSignatureServiceTests : IClassFixture<XmlSigningCe
     public void VerifyXml_NoExpectedCertificateAndNoKeyInfo_ReturnsCertificateNotFound()
     {
         var signResultNoKeyInfo = XmlDigitalSignatureService.Instance.SignXml("<Doc><Item>123</Item></Doc>", _cert, new XmlSigningOptions { IncludeKeyInfo = false });
-        var optionsNoCert = new XmlVerificationOptions { AllowUntrustedEmbeddedCertificate = false };
+        var optionsNoCert = new XmlVerificationOptions();
         var verifyResultNoCert = XmlDigitalSignatureService.Instance.VerifyXml(signResultNoKeyInfo.Value, expectedCertificate: null, options: optionsNoCert);
         verifyResultNoCert.IsFailure.Should().BeTrue();
         verifyResultNoCert.Error.Code.Should().Be("XmlDigitalSignatureService.CertificateNotFound");

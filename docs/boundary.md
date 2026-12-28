@@ -21,8 +21,11 @@
 - Authenticated binary envelopes (`SecurityEnvelope`), multi-version key rings, password hashers, token security, and secret protection pipelines.
 
 ### Cloud Key & Secret Satellite Adapters (`EricksonLopez.Security.Aws`, `Azure`, `HashiCorpVault`, `GoogleCloud`)
-- SPI provider implementations for remote key management.
-- **v1.x Status**: Provider doubles/stubs backed by thread-safe `ConcurrentDictionary` for testing and deterministic validation without external cloud SDK overhead. Full SDK integration scheduled for future milestones.
+- SPI provider implementations for remote key management (`IKeyStore` with KMS/Transit envelope wrapping) and secret retrieval (`ISecretStore`).
+- **v2.0.0 Status**: Live production integrations backed by official cloud vendor SDKs (`Azure.Security.KeyVault.*`, `AWSSDK.*`, `Google.Cloud.*`) and HashiCorp Vault REST APIs. Strictly isolated from core domain assemblies and mutually isolated from one another (`ArchitectureRulesTests`).
+
+### Application & Web Perimeter Integrations (`EricksonLopez.Security.AspNetCore`, `Mediator`, `Network`)
+- HTTP security headers, RFC 9449 DPoP proof validation, fail-closed `ZeroTrustAuthorizationBehavior` mediator pipeline, and socket-level SSRF defense (`SafeSocketsHttpHandler`).
 
 ### Protocol & Identity Engines (`EricksonLopez.Security.Saml2`, `WebAuthn.Fido2`, `ZeroTrust`)
 - Protocol-specific ceremony runners: SAML 2.0 Service Provider with Anti-XSW protection, FIDO2/WebAuthn Level 3 Passkeys orchestrator, and NIST SP 800-162 / XACML ABAC evaluator.

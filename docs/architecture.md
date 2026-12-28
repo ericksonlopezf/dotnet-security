@@ -1,301 +1,257 @@
 # Architecture Guide — EricksonLopez.Security
 
-> **Version**: v1.0.0  
-> **Target Frameworks**: .NET 8.0 \| .NET 9.0 \| .NET 10.0  
-> **Core Architectural Patterns**: Clean Architecture, Ports & Adapters (Hexagonal), Zero Trust (ABAC NIST SP 800-162), Memory Scrubbing, Native AOT.
+> **Version**: v2.0.0  
+> **Target Frameworks**: `.NET 10.0` (`net10.0` across 22 runtime/testing packages) and `netstandard2.0` (`EricksonLopez.Security.Analyzers`)  
+> **Core Architectural Patterns**: Clean Architecture, Ports and Adapters, Zero Trust (NIST SP 800-162 ABAC), Fail-Closed Security, Memory Scrubbing, Native AOT (`JsonSerializerContext`), Compile-Time Roslyn Analyzers  
+> **Source of Truth**: [api-inventory.md](./showcase/api-inventory.md) and [functional-map.md](./showcase/functional-map.md)
 
 ---
 
 ## 1. System Overview
 
-`EricksonLopez.Security` is the foundational enterprise security and cryptography ecosystem for modern .NET applications. It provides high-performance, allocation-conscious cryptographic primitives, guaranteed Native AOT compatibility, misuse-resistant APIs, versioned binary security envelopes, zero-downtime multi-version key lifecycle management, WebAuthn/Passkeys Level 3 authentication, SAML 2.0 Service Provider federation with anti-XSW defense, and dynamic Attribute-Based Access Control (ABAC).
-
-The architecture is designed around a fundamental tenet: **make secure software the path of least resistance**. Insecure ciphers (AES-CBC, ECB) are excluded by design; secrets are automatically redacted in logs and scrubbed from RAM upon disposal; and core crypto pipelines execute in constant time with zero heap allocations.
-
-> [!NOTE]
-> **Architectural Governance & Implementation Status (v1.x)**:
-> - **Core & Cryptography**: Fully operational production engines with zero-allocation span pipelines and Native AOT guarantees.
-> - **Cloud Adapters (AWS KMS, Azure Key Vault, HashiCorp Vault, Google Cloud KMS)**: Production-ready satellite adapters providing live cloud SDK integrations (`Azure.Security.KeyVault.*`, `AWSSDK.*`, `Google.Cloud.*`, HashiCorp Vault HTTP API) for enterprise KMS and Secret Stores, with an optional thread-safe in-memory test double (`EnableDevelopmentInMemoryStub`) for local development without cloud dependencies (ADR-011, ADR-012, ADR-013).
-> - **Argon2id, PQC & Legacy Status**: Documented per ADR-025, ADR-030, and ADR-031. `Argon2idPasswordHasher` implements genuine memory-hard RFC 9106 Argon2id (64 MiB RAM, 3 iterations, 4 parallelism lanes) via `Konscious.Security.Cryptography.Argon2id`; HKDF-enhanced engine uses HKDF-SHA512 key isolation pending .NET FIPS 203 ML-KEM-768 stabilization (`HkdfAesGcmEncryptionEngine`, with `HybridAes256GcmMlKem` preserved as an obsolete alias); legacy ASP.NET Identity hashes are handled via dedicated `LegacyPbkdf2PasswordHasher` (`$legacy-pbkdf2$`).
+`EricksonLopez.Security` is an invariant-driven enterprise security and cryptography ecosystem spanning **23 modular packages** (all strong-name signed, `<ImplicitUsings>disable</ImplicitUsings>`, zero `[Obsolete]` technical debt). Rather than delegating safety to caller discipline, every boundary enforces secure defaults: unauthenticated cipher modes (ECB, CBC without MAC) are excluded from the API surface, logs wrap credentials in `Redacted<T>` (enforced at compile time by `ELS0005`), secret buffers scrub managed memory on `Dispose()` (`ELS0002`), and distributed stores fail closed upon partial outages.
 
 ---
 
-## 2. Package Decomposition & Layer Architecture
-
-The ecosystem comprises 21 specialized packages organized into distinct architectural layers:
-
-```mermaid
-graph TD
-    subgraph PresentationLayer ["Presentation & Integration Layer"]
-        AspNetCore["EricksonLopez.Security.AspNetCore"]
-        Network["EricksonLopez.Security.Network"]
-        OTel["EricksonLopez.Security.OpenTelemetry"]
-    end
-
-    subgraph CoreEngineLayer ["Core Security & Cryptography Engine"]
-        Core["EricksonLopez.Security"]
-        Crypto["EricksonLopez.Security.Cryptography"]
-        Mfa["EricksonLopez.Security.Mfa"]
-        ZeroTrust["EricksonLopez.Security.ZeroTrust"]
-        Fido2["EricksonLopez.Security.WebAuthn.Fido2"]
-        Saml2["EricksonLopez.Security.Saml2"]
-    end
-
-    subgraph AbstractionsLayer ["Abstractions & Domain Contracts"]
-        Abstractions["EricksonLopez.Security.Abstractions"]
-        Result["EricksonLopez.Result"]
-    end
-
-    subgraph InfrastructureAdapters ["Cloud KMS, HSM & Satellite Adapters"]
-        Azure["EricksonLopez.Security.Azure"]
-        Aws["EricksonLopez.Security.Aws"]
-        Vault["EricksonLopez.Security.HashiCorpVault"]
-        Gcp["EricksonLopez.Security.GoogleCloud"]
-        Pkcs11["EricksonLopez.Security.Cryptography.Pkcs11"]
-        XmlDSig["EricksonLopez.Security.Cryptography.XmlDSig"]
-        Mds3["EricksonLopez.Security.WebAuthn.Fido2.Mds3"]
-        Pki["EricksonLopez.Security.Pki"]
-        Hibp["EricksonLopez.Security.Privacy.Hibp"]
-    end
-
-    subgraph ToolingAndTesting ["Tooling & Quality Assurance"]
-        Testing["EricksonLopez.Security.Testing"]
-        Analyzers["EricksonLopez.Security.Analyzers"]
-    end
-
-    PresentationLayer --> CoreEngineLayer
-    CoreEngineLayer --> AbstractionsLayer
-    InfrastructureAdapters --> AbstractionsLayer
-    AbstractionsLayer --> Result
-    ToolingAndTesting -.-> CoreEngineLayer
-```
-
-### Layer Responsibilities
-
-| Layer / Package | Classification | Primary Architectural Responsibility |
-|---|---|---|
-| `EricksonLopez.Security.Abstractions` | Domain / Ports | Immutable domain primitives (`KeyIdentifier`, `KeyVersion`, `Redacted<T>`, `Nonce`, `Salt`), contracts, policies, domain events, `ISimplePasswordHasher`, `IKeyRevocationNotifier`, and `SecurityError` catalog. Zero third-party dependencies. |
-| `EricksonLopez.Security` | Core Engine | Central cryptographic orchestration: AES-256-GCM, ChaCha20-Poly1305, HKDF-Enhanced AES-256-GCM (`HkdfAesGcmEncryptionEngine`, see [ADR-025](./adr/adr-025-hkdf-enhanced-encryption-engine-pqc-roadmap.md)), `BinarySecurityEnvelopeSerializer`, `KeyLifecycleManager`, `InProcessKeyRevocationNotifier`, `DelegateKeyRevocationNotifier` for distributed key revocation broadcasting, `KeyRing` with automated cache eviction, `CompositePasswordHasher` with PBKDF2, Argon2id, and `LegacyPbkdf2PasswordHasher` (see [ADR-030](./adr/adr-030-explicit-legacy-pbkdf2-password-hasher-format-segregation.md)), `ApiKeyGenerator`. |
-| `EricksonLopez.Security.Cryptography` | Core Engine | Direct cryptographic engines, constant-time primitives (`ConstantTimeComparer`, `TimingSafeString`), and CSPRNG provider. |
-| `EricksonLopez.Security.Mfa` | Core Protocols | Multi-factor authentication: RFC 6238 TOTP, HOTP, `DelegateTotpReplayStore` for distributed replay prevention, `IRecoveryCodeGenerator` DI abstraction & `RecoveryCodeGenerator` static utility (see [ADR-026](./adr/adr-026-recovery-code-generator-static-utility-design.md), [ADR-029](./adr/adr-029-recovery-code-generator-dependency-injection-abstraction.md)), and `otpauth://` QR URI generation. |
-| `EricksonLopez.Security.ZeroTrust` | Core Engine | Dynamic Attribute-Based Access Control (ABAC) evaluation engine compliant with NIST SP 800-162 and XACML Deny-Overrides. |
-| `EricksonLopez.Security.WebAuthn.Fido2` | Core Protocols | WebAuthn Level 3 Passkeys ceremony orchestration, CBOR parsing, attestation validation (Packed, TPM 2.0, SafetyNet, FIDO-U2F). |
-| `EricksonLopez.Security.Saml2` | Core Protocols | Enterprise SAML 2.0 Service Provider (SP), SP/IdP-initiated SSO, Single Logout (SLO), anti-XSW signature validation, and SP metadata generation. |
-| `EricksonLopez.Security.AspNetCore` | Integration | Web security headers middleware (`SecurityHeadersMiddleware`), API key authentication middleware, scoped `IRequestSecurityContext`, and `IdentityPasswordHasherBridge<TUser>` for ASP.NET Core Identity. |
-| `EricksonLopez.Security.Network` | Perimeter Defense | Socket-level Server-Side Request Forgery (SSRF) defense (`SafeSocketsHttpHandler`) and CIDR prohibited IP filtering. |
-| `EricksonLopez.Security.Pki` | Infrastructure | X.509 certificate chain validation, custom trust anchors, and CRL/OCSP revocation checking. |
-| `EricksonLopez.Security.Privacy.Hibp` | Integration | Have I Been Pwned k-anonymity password breach verification client. |
-| `EricksonLopez.Security.Cryptography.XmlDSig` | Infrastructure | W3C XML Digital Signatures (RFC 3275) enveloped, enveloping, and detached signing with canonicalization, strict anti-XSW element binding, and X.509 trust anchor validation via `XmlVerificationOptions` and `XmlVerificationResult` (see [ADR-028](./adr/adr-028-xml-signature-wrapping-defense-and-certificate-validation.md)). |
-| `EricksonLopez.Security.Cryptography.Pkcs11` | Infrastructure | Hardware Security Module (HSM) and smartcard interop via standard PKCS#11 (Cryptoki) C-API. |
-| `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | Infrastructure | FIDO Alliance Metadata Service v3 HTTP client, BLOB parser, and status verification. |
-| `EricksonLopez.Security.Azure` | Cloud Adapter | Azure Key Vault Key Store (`IKeyStore`) and Secret Store (`ISecretStore`) adapters (v1.x in-memory stub). |
-| `EricksonLopez.Security.Aws` | Cloud Adapter | AWS KMS Key Store and AWS Secrets Manager Secret Store adapters (v1.x in-memory stub). |
-| `EricksonLopez.Security.HashiCorpVault` | Cloud Adapter | HashiCorp Vault Transit Encryption Engine and KV v2 Secret Store adapters (v1.x in-memory stub). |
-| `EricksonLopez.Security.GoogleCloud` | Cloud Adapter | Google Cloud KMS Key Store (`IKeyStore`) and Secret Manager Secret Store (`ISecretStore`) adapters (v1.x in-memory stub). |
-| `EricksonLopez.Security.OpenTelemetry` | Observability | Registration of `SecurityActivitySource` and `SecurityMeter` into the OpenTelemetry telemetry pipeline. |
-| `EricksonLopez.Security.Testing` | Testing / Fakes | In-memory test doubles (`FakeKeyStore`, `FakePasswordHasher`), deterministic RNG, and `SecurityAssert`. |
-| `EricksonLopez.Security.Analyzers` | Static Analysis | Roslyn Diagnostic Analyzers (`ELS0001`–`ELS0005`) targeting `netstandard2.0` for compile-time security guardrails. |
-
----
-
-## 3. Cryptographic Key Lifecycle State Machine
-
-Keys transition through a deterministic state machine managed by `IKeyLifecycleManager`:
-
-```mermaid
-stateDiagram-v2
-    [*] --> Active: GenerateAndActivateKeyAsync()
-    Active --> Retired: RotateKeyAsync()
-    Active --> Revoked: RevokeKeyAsync(Compromise)
-    Retired --> Revoked: RevokeKeyAsync(Compromise)
-    Retired --> Destroyed: ZeroMemory() & Delete
-    Revoked --> Destroyed: ZeroMemory() & Delete
-    
-    note right of Active: Encrypts new payloads & decrypts existing
-    note right of Retired: Strictly allowed for historical decryption only
-    note right of Revoked: Emergency kill-switch: rejected immediately for all operations
-```
-
-### State Semantics
-- **`Active`**: Allowed to encrypt new payloads and decrypt existing payloads. Only one key version is active per purpose at any time.
-- **`Retired`**: Prohibited for new encryption passes; retained strictly for decrypting legacy historical records.
-- **`Revoked`**: Immediate emergency kill-switch. All cryptographic operations fail fast with `SecurityError.KeyRevoked`.
-- **`Destroyed`**: Key material is wiped from memory via `CryptographicOperations.ZeroMemory` and permanently deleted from persistence.
-
----
-
-## 4. Protection & Envelope Serialization Pipeline
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Client as API / Service Layer
-    participant Protector as AesGcmSecretProtector
-    participant KeyRing as KeyRing / IKeyStore
-    participant Engine as AesGcmEncryptionEngine
-    participant Serializer as BinarySecurityEnvelopeSerializer
-
-    Client->>Protector: ProtectAsync(plaintext, purpose, aad)
-    Protector->>KeyRing: GetActiveKeyAsync(purpose)
-    KeyRing-->>Protector: CryptographicKey (Active, Version 2)
-    Protector->>Engine: Encrypt(plaintext, key, aad)
-    Engine-->>Protector: EncryptedData (Ciphertext, Tag, Nonce)
-    Protector->>Serializer: Serialize(SecurityEnvelope)
-    Serializer-->>Protector: byte[] (Versioned Binary Envelope)
-    Protector-->>Client: Result<byte[]>.Success(envelope)
-```
-
-### Binary Security Envelope Layout
-Envelopes are serialized with an immutable, versioned binary structure:
-```text
-+--------+--------+----------------+----------------+----------------+----------------+----------------+----------------+----------------+----------------+
-| Ver(1) | Alg(1) | KeyIdLen(2 LE) | KeyId (UTF-8)  | KeyVer(4 LE)   | Nonce (12)     | Tag (16)       | AADLen(4 LE)   | AAD (Bytes)    | Ciphertext (N) |
-+--------+--------+----------------+----------------+----------------+----------------+----------------+----------------+----------------+----------------+
-```
-- **AAD Context Binding**: Ensures that ciphertexts encrypted for tenant A cannot be decrypted in the context of tenant B, even if keys are shared.
-
----
-
-## 5. Zero Trust Attribute-Based Access Control (ABAC) Architecture
-
-`EricksonLopez.Security.ZeroTrust` implements dynamic authorization compliant with NIST SP 800-162 and XACML:
-
-```mermaid
-graph LR
-    PEP[Policy Enforcement Point\nController / Middleware] -->|Request Context| PDP[Policy Decision Point\nAbacPolicyEngine]
-    PDP -->|Load Policies| PR[Policy Repository\nIAbacPolicyStore]
-    PDP -->|Evaluate Attributes| Rules[Attribute Rules\nSubject / Resource / Environment]
-    Rules -->|Combine Verdicts| Combiner[Deny-Overrides\nCombining Algorithm]
-    Combiner -->|Authorization Verdict| PEP
-```
-
-- **Subject Attributes**: Actor ID, Roles, Clearances, Tenant.
-- **Resource Attributes**: Resource Type, Owner, Classification, Sensitivity Level.
-- **Environment Attributes**: Client IP, Time of Day, Network Security Zone.
-- **Resolution Strategy**: Strict **Deny-Overrides** — any matching `Deny` rule unconditionally vetoes the authorization request.
-
----
-
-## 6. Network SSRF Prevention Architecture
-
-`EricksonLopez.Security.Network` provides defense-in-depth against Server-Side Request Forgery via `SafeSocketsHttpHandler`:
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant App as Outbound HttpClient
-    participant Handler as SafeSocketsHttpHandler
-    participant Resolver as SafeDnsResolver
-    participant Target as Destination Server
-
-    App->>Handler: SendAsync(HttpRequestMessage)
-    Handler->>Resolver: ResolveAsync(hostname)
-    Resolver-->>Handler: IPAddress[]
-    Handler->>Handler: ValidateAgainstProhibitedCidrRanges()
-    alt Prohibited IP (127.0.0.1, 169.254.169.254, RFC 1918)
-        Handler-->>App: SecurityError.SsrfTargetProhibited
-    else Valid Public IP
-        Handler->>Target: ConnectAsync(IPAddress, Port)
-        Target-->>Handler: Socket Connected
-        Handler-->>App: HttpResponseMessage
-    end
-```
-
-- **DNS Rebinding Defense**: Pinning occurs at socket connect time using resolved and verified IP addresses, neutralizing TTL manipulation attacks.
-
----
-
-## 7. Security Invariants & Performance Engineering
-
-1. **Native AOT & Reflection-Free Core**: Core cryptographic pipelines completely eliminate `System.Reflection` and runtime code generation. All projects build cleanly with `TreatWarningsAsErrors=true` and `EnableTrimAnalyzer=true`.
-2. **Side-Channel Timing Attack Resistance**: All credential, token, API key, and signature comparisons use `CryptographicOperations.FixedTimeEquals` via `ConstantTimeComparer`.
-3. **Deterministic Memory Scrubbing**: Sensitive buffers implement `ISecretBuffer` or `SecretBuffer`, calling `CryptographicOperations.ZeroMemory` immediately upon `Dispose()`.
-4. **Misuse Resistance**: Unauthenticated cipher modes (CBC, ECB) are completely omitted from the API surface. Envelopes strictly require authenticated encryption with authentication tags.
-5. **Zero Heap Allocations**: Cryptographic hotpaths provide `ReadOnlySpan<byte>` overloads, stack allocation for short buffers, and memory pooling via `ArrayPool<byte>.Shared`.
-
----
-
-## 8. Supplemental Architectural Flows
-
-### 8.1 CompositePasswordHasher — Transparent Algorithm Migration
+## 2. Diagram 1: Package & Layer Topology (All 23 `src/` Packages)
 
 ```mermaid
 flowchart TD
-    A["User Login\npassword: 'MySecure123!'"] --> B["CompositePasswordHasher\n.VerifyPassword(password, storedHash)"]
+    subgraph AbstractionsLayer ["Domain Contracts & Zero-Dependency Core"]
+        Res["EricksonLopez.Result"]
+        Abst["EricksonLopez.Security.Abstractions"]
+    end
 
-    B --> C{"Inspect modular crypt prefix\nof storedHash"}
+    subgraph CoreEngines ["Core Security & Cryptography Engines"]
+        Core["EricksonLopez.Security"]
+        Crypto["EricksonLopez.Security.Cryptography"]
+        ZeroTrust["EricksonLopez.Security.ZeroTrust"]
+        Mfa["EricksonLopez.Security.Mfa"]
+        Net["EricksonLopez.Security.Network"]
+    end
 
-    C -- "$argon2id$" --> D["Argon2idPasswordHasher\n.VerifyPassword()"]
-    C -- "$pbkdf2-sha512$" --> E["Pbkdf2PasswordHasher\n.VerifyPassword()"]
-    C -- "$legacy-pbkdf2$ or $pbkdf2$" --> F["LegacyPbkdf2PasswordHasher\n.VerifyPassword()"]
+    subgraph Protocols ["Identity & Cryptographic Protocol Engines"]
+        Fido2["EricksonLopez.Security.WebAuthn.Fido2"]
+        Saml2["EricksonLopez.Security.Saml2"]
+        XmlDSig["EricksonLopez.Security.Cryptography.XmlDSig"]
+        Pki["EricksonLopez.Security.Pki"]
+    end
 
-    D --> G{"Match?"}
-    E --> H{"Is Primary?"}
-    F --> I{"Match?"}
+    subgraph WebAndCqrs ["ASP.NET Core, CQRS & Observability"]
+        Asp["EricksonLopez.Security.AspNetCore"]
+        Med["EricksonLopez.Security.Mediator"]
+        Otel["EricksonLopez.Security.OpenTelemetry"]
+    end
 
-    G -- "No" --> J["Failed"]
-    G -- "Yes, Primary" --> K["Success"]
-    G -- "Yes, Not Primary" --> L["SuccessRehashNeeded"]
+    subgraph Adapters ["Cloud KMS, HSM, Data & External Satellites"]
+        Azure["EricksonLopez.Security.Azure"]
+        Aws["EricksonLopez.Security.Aws"]
+        Gcp["EricksonLopez.Security.GoogleCloud"]
+        Vault["EricksonLopez.Security.HashiCorpVault"]
+        Pkcs11["EricksonLopez.Security.Cryptography.Pkcs11"]
+        Mds3["EricksonLopez.Security.WebAuthn.Fido2.Mds3"]
+        Pg["EricksonLopez.Security.ZeroTrust.PostgreSql"]
+        Hibp["EricksonLopez.Security.Privacy.Hibp"]
+    end
 
-    H -- "Yes" --> M["Success"]
-    H -- "No" --> N["SuccessRehashNeeded"]
+    subgraph Tooling ["Roslyn Compile-Time Analyzers & Testing Doubles"]
+        Anl["EricksonLopez.Security.Analyzers (ELS0001..ELS0005)"]
+        Tst["EricksonLopez.Security.Testing"]
+    end
 
-    I -- "No" --> J
-    I -- "Yes" --> N
-
-    L --> O["Application: Re-hash\nwith primary on next login"]
-    N --> O
-
-    O --> P["Stored hash upgraded\nto primary hasher transparently"]
+    Core --> Abst
+    Crypto --> Abst
+    ZeroTrust --> Abst
+    Mfa --> Abst
+    Net --> Abst
+    Fido2 --> Abst
+    Saml2 --> Abst
+    Saml2 --> Crypto
+    XmlDSig --> Abst
+    Pki --> Abst
+    Asp --> Core
+    Asp --> ZeroTrust
+    Med --> Abst
+    Otel --> Core
+    Azure --> Core
+    Aws --> Core
+    Gcp --> Core
+    Vault --> Core
+    Pkcs11 --> Abst
+    Mds3 --> Fido2
+    Pg --> ZeroTrust
+    Hibp --> Abst
+    Tst --> Core
+    Abst --> Res
+    Anl -.-> Core
+    Anl -.-> Asp
 ```
 
 ---
 
-### 8.2 CompositeSecretResolver — Multi-Scheme URI Resolution
+## 3. Diagram 2: Archetype II End-to-End Pipeline Flow
 
 ```mermaid
 flowchart LR
-    A["CompositeSecretResolver\n.ResolveAsync(secretReference)"] --> B{"Inspect URI scheme prefix"}
-
-    B -- "raw:VALUE" --> C["Return Redacted<string>(VALUE)\ndirectly — dev/test only"]
-    B -- "env:VAR_NAME" --> D["EnvironmentSecretStore\n.GetSecretAsync(VAR_NAME)"]
-    B -- "store:SECRET_NAME" --> E["ISecretStore\n.GetSecretAsync(SECRET_NAME)"]
-    B -- "fallback" --> E
-
-    D --> F{"Env var present?"}
-    F -- "Yes" --> G["Redacted<string>(value)"]
-    F -- "No" --> H["SecurityError.SecretNotFound"]
-
-    E --> I{"Store lookup"}
-    I -- "Found" --> G
-    I -- "Not found" --> H
+    Ingress["1. Application Ingress (HttpContext / Mediator Command)"] --> Policy["2. ABAC & Pipeline Guard (AbacPolicyEngine / ZeroTrustAuthorizationBehavior)"]
+    Policy --> Acquire["3. Resource Acquisition (KeyRing / DPoP jti / Maker-Checker Grant)"]
+    Acquire --> CryptoExec["4. Core Execution & Storage (AEAD / KMS / HSM / PostgreSQL)"]
+    CryptoExec --> Telemetry["5. Observability & Result Wrapping (SecurityActivitySource / SecurityMeter / Redacted&lt;T&gt;)"]
+    Telemetry --> Release["6. Deterministic Release (SecretBuffer.Dispose / KeyRing Invalidation)"]
 ```
 
 ---
 
-### 8.3 HmacSha256TokenHasher — Token Hashing for Database Lookup
+## 4. Diagram 3: Runtime Interaction Sequence (Protection, Envelope Sealing & Revocation)
 
 ```mermaid
 sequenceDiagram
-    participant App as Application
-    participant Hasher as HmacSha256TokenHasher
-    participant DB as Database
+    autonumber
+    actor App as Application Service
+    participant Guard as ZeroTrustAuthorizationHandler
+    participant PgStore as PostgreSqlTokenRevocationStore
+    participant Prot as "AesGcmSecretProtector / VersionedAesGcmSecretProtector"
+    participant Keys as "KeyRing (IKeyStore + IKmsKeyWrappingProvider)"
+    participant Eng as "AesGcmEncryptionEngine / HkdfAesGcmEncryptionEngine"
+    participant Ser as BinarySecurityEnvelopeSerializer
 
-    Note over Hasher: Initialized with optional pepperKey
-
-    App->>Hasher: HashToken(rawToken.AsSpan())
-    alt Without pepper key
-        Hasher->>Hasher: SHA256.HashData(tokenBytes, hash)
-    else With pepper key
-        Hasher->>Hasher: HMACSHA256(pepperKey).TryComputeHash(tokenBytes, hash)
-    end
-    Hasher-->>App: lowercase hex digest
-
-    App->>DB: INSERT(tokenHash) -- never plaintext
-    Note over DB: Only hash stored. Plaintext token never persisted.
-
-    App->>Hasher: VerifyToken(candidate.AsSpan(), storedHash)
-    Hasher->>Hasher: Recompute hash(candidate)
-    Hasher->>Hasher: ConstantTimeComparer.FixedTimeEquals(computed, stored)
-    Hasher-->>App: true | false (constant-time)
+    App->>Guard: "HandleRequirementAsync(authContext, ZeroTrustRequirement)"
+    Guard->>PgStore: "IsTokenRevokedAsync(jti, cancellationToken)"
+    PgStore-->>Guard: "Result<bool>.Success(false)"
+    Guard-->>App: "Authorized (SecurityPlane + AAL Verified)"
+    App->>Prot: "ProtectAsync(plaintextBytes, KeyPurpose.SecretProtection, aad)"
+    Prot->>Keys: "GetActiveEncryptionKeyAsync(KeyPurpose.SecretProtection)"
+    Keys-->>Prot: "Result<CryptographicKey> (Active Version)"
+    Prot->>Eng: "Encrypt(plaintextSpan, keyMaterialSpan, aadSpan)"
+    Eng-->>Prot: "Result<EncryptedData> (Ciphertext, Nonce, Tag)"
+    Prot->>Ser: "Serialize(SecurityEnvelope)"
+    Ser-->>Prot: "byte[] (Versioned Binary Envelope)"
+    Prot-->>App: "Result<byte[]>.Success(sealedEnvelope)"
 ```
+
+---
+
+## 5. Diagram 4: Key Lifecycle, Envelope Verification & Anti-Rollback State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Active: "KeyLifecycleManager.GenerateAndActivateKeyAsync()"
+    Active --> Retired: "RotateKeyAsync() -> Historical Decrypt Only"
+    Active --> Revoked: "RevokeKeyAsync() + IKeyRevocationNotifier.NotifyRevokedAsync()"
+    Retired --> Revoked: "RevokeKeyAsync() -> Emergency Kill Switch"
+    Retired --> Destroyed: "Dispose() -> CryptographicOperations.ZeroMemory()"
+    Revoked --> Destroyed: "Dispose() -> CryptographicOperations.ZeroMemory()"
+
+    state VersionedSecretCheck {
+        [*] --> EnvelopeParsed: "VersionedAesGcmSecretProtector.Unprotect()"
+        EnvelopeParsed --> VersionRejected: "Envelope.KeyVersion < MinimumDecryptionKeyVersion"
+        EnvelopeParsed --> TagCheck: "Envelope.KeyVersion >= MinimumDecryptionKeyVersion"
+        TagCheck --> Decrypted: "GCM Tag Verified & AAD Matched"
+        TagCheck --> TagMismatch: "SecurityError.AuthenticationTagMismatch"
+    }
+```
+
+---
+
+## 6. Diagram 5: Structural Contract & Ports Model
+
+```mermaid
+classDiagram
+    class ISecretProtector {
+        <<interface>>
+        +ProtectAsync(ReadOnlyMemory~byte~ secret, KeyPurpose purpose, AuthenticatedContext expectedAssociatedData, CancellationToken cancellationToken) ValueTask~Result~byte[]~~
+        +UnprotectAsync(ReadOnlyMemory~byte~ protectedData, AuthenticatedContext expectedAssociatedData, CancellationToken cancellationToken) ValueTask~Result~byte[]~~
+    }
+
+    class AesGcmSecretProtector {
+        <<sealed class>>
+        +Protect(ReadOnlySpan~byte~ secret, KeyPurpose purpose, AuthenticatedContext expectedAssociatedData) Result~byte[]~
+        +ProtectToBase64Url(ReadOnlySpan~byte~ secret, KeyPurpose purpose, AuthenticatedContext expectedAssociatedData) Result~string~
+        +UnprotectFromBase64Url(string protectedBase64Url, AuthenticatedContext expectedAssociatedData) Result~byte[]~
+    }
+
+    class IKeyRing {
+        <<interface>>
+        +GetActiveKey(KeyPurpose purpose) Result~CryptographicKey~
+        +GetActiveKeyAsync(KeyPurpose purpose, CancellationToken cancellationToken) ValueTask~Result~CryptographicKey~~
+        +GetKey(KeyIdentifier keyId, KeyVersion version) Result~CryptographicKey~
+        +InvalidateKey(KeyIdentifier keyId, KeyVersion version) void
+    }
+
+    class ITokenRevocationStore {
+        <<interface>>
+        +RevokeTokenAsync(string jti, DateTimeOffset expiresAt, CancellationToken cancellationToken) ValueTask~Result~
+        +IsTokenRevokedAsync(string jti, CancellationToken cancellationToken) ValueTask~Result~bool~~
+        +RevokePrincipalAsync(string principalId, DateTimeOffset expiresAt, CancellationToken cancellationToken) ValueTask~Result~
+        +IsPrincipalRevokedAsync(string principalId, CancellationToken cancellationToken) ValueTask~Result~bool~~
+    }
+
+    class PostgreSqlTokenRevocationStore {
+        <<sealed class>>
+        +EnsureSchemaAsync(CancellationToken cancellationToken) ValueTask~Result~
+        +PurgeExpiredAsync(CancellationToken cancellationToken) ValueTask~Result~int~~
+    }
+
+    class IAbacPolicyEngine {
+        <<interface>>
+        +Evaluate(AbacContext context, IEnumerable~AbacPolicy~ policies) AbacDecision
+    }
+
+    ISecretProtector <|.. AesGcmSecretProtector
+    AesGcmSecretProtector --> IEncryptionKeyProvider
+    IKeyRing <|.. KeyRing
+    IEncryptionKeyProvider <|.. KeyRing
+    ITokenRevocationStore <|.. PostgreSqlTokenRevocationStore
+    IAbacPolicyEngine <|.. AbacPolicyEngine
+```
+
+---
+
+## 7. Diagram 6: Deterministic Decision & Error Handling Tree
+
+```mermaid
+flowchart TD
+    OpEntry["Security Operation Entry"] --> InputCheck{"Preconditions & Policy Valid?"}
+    InputCheck -- "Null / Out-of-Range Constructor" --> GuardThrow["Guard Exception (ArgumentNullException / ArgumentOutOfRangeException)"]
+    InputCheck -- "Conflicting Mediator / ABAC Attributes" --> FailForbidden["Result.Failure (Authorization.ConflictingPolicy / AbacDecision.Deny)"]
+    InputCheck -- "SSRF Target / Blocked CIDR" --> FailNetwork["HttpRequestException / IpAccessDecision.DeniedByMatchingRule"]
+    InputCheck -- "Valid Input" --> StoreCheck{"Key Active & Non-Revoked & Non-Replayed?"}
+
+    StoreCheck -- "Key Revoked / Expired / Below Min Version" --> FailKey["Result.Failure (SecurityError.KeyRevoked / KeyVersionMismatch)"]
+    StoreCheck -- "PostgreSQL Store / DenyList Unavailable" --> FailClosed["Result.Failure / PermissionSnapshot.Deny (Fail-Closed)"]
+    StoreCheck -- "DPoP jti or Maker-Checker Grant Replayed" --> FailReplay["Result.Failure (Replay Rejected)"]
+    StoreCheck -- "Active & Unconsumed" --> TagVerify{"AEAD Authentication Tag & AAD Valid?"}
+
+    TagVerify -- "Mismatch / Tampered" --> FailTag["Result.Failure (SecurityError.AuthenticationTagMismatch)"]
+    TagVerify -- "Valid" --> WrapSuccess["Result&lt;T&gt;.Success + SecretBuffer Scrubbed on Dispose()"]
+```
+
+---
+
+## 8. Package Decomposition Reference (23 Packages)
+
+| Package | Classification | Target Framework | Core Responsibility |
+|---|---|---|---|
+| `EricksonLopez.Security.Abstractions` | `CoreLibrary` | `net10.0` | Immutable primitives (`KeyIdentifier`, `Redacted<T>`, `Nonce`, `Salt`, `OpaqueToken`), `SecurityError`, policy models, and port interfaces |
+| `EricksonLopez.Security` | `CoreLibrary` | `net10.0` | `KeyLifecycleManager`, `KeyRing`, `RsaKeyRing`, `RsaKeyEnvelopeProtector`, `AesGcmSecretProtector`, `VersionedAesGcmSecretProtector`, `MakerCheckerGrantValidator`, `CompositePasswordHasher`, `ApiKeyValidator` |
+| `EricksonLopez.Security.Cryptography` | `CoreLibrary` | `net10.0` | `AesGcmAuthenticatedEncryptionEngine`, `BoundedPasswordHasher`, `HmacBlindIndexService`, `ConstantTimeComparer` |
+| `EricksonLopez.Security.ZeroTrust` | `CoreLibrary` | `net10.0` | NIST SP 800-162 `AbacPolicyEngine`, `AbacPolicy`, `AbacRule`, `AbacContext` |
+| `EricksonLopez.Security.ZeroTrust.PostgreSql` | `Infrastructure` | `net10.0` | `PostgreSqlTokenRevocationStore` (`NpgsqlDataSource`, AOT-safe parameterized fail-closed revocation store) |
+| `EricksonLopez.Security.Mfa` | `CoreLibrary` | `net10.0` | `TotpService`, `DelegateTotpReplayStore`, `Base32Encoding`, `RecoveryCodeGenerator` |
+| `EricksonLopez.Security.Network` | `CoreLibrary` | `net10.0` | `SafeHttpClientFactory`, `SafeSocketsHttpHandler`, `SafeDnsResolver`, `TenantIpAccessEvaluator`, `IpAddressRange` |
+| `EricksonLopez.Security.AspNetCore` | `Infrastructure` | `net10.0` | `SecurityHeadersMiddleware`, `ApiKeyAuthenticationMiddleware`, `DPoPProofValidator`, `GenerationalPermissionCache`, `KestrelDualPortExtensions`, `TmpfsSecretConfigurationProvider`, `NullByteSanitizingStringJsonConverter` |
+| `EricksonLopez.Security.Mediator` | `Infrastructure` | `net10.0` | Fail-closed `ZeroTrustAuthorizationBehavior<TRequest,TResponse>` and request policy attributes |
+| `EricksonLopez.Security.WebAuthn.Fido2` | `Infrastructure` | `net10.0` | WebAuthn / FIDO2 Level 3 attestation and assertion ceremony verification |
+| `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | `Infrastructure` | `net10.0` | FIDO Alliance MDS3 BLOB verification and authenticator status policy validation |
+| `EricksonLopez.Security.Saml2` | `Infrastructure` | `net10.0` | SAML 2.0 Service Provider SSO/SLO, metadata export, XML signature & anti-XSW defense |
+| `EricksonLopez.Security.Cryptography.XmlDSig` | `Infrastructure` | `net10.0` | W3C XMLDSig signing/verification and `CanonicalXmlSerializer` |
+| `EricksonLopez.Security.Cryptography.Pkcs11` | `Infrastructure` | `net10.0` | Native Cryptoki C-ABI session management, RSA hardware signing, and mechanism/return constants |
+| `EricksonLopez.Security.Pki` | `Infrastructure` | `net10.0` | X.509 `CertificateChainValidator`, `OcspClient`, `CrlCache`, `TimeStampClient` |
+| `EricksonLopez.Security.Privacy.Hibp` | `Infrastructure` | `net10.0` | Have I Been Pwned k-anonymity range check client and `PasswordPwnedValidator` |
+| `EricksonLopez.Security.Azure` | `Infrastructure` | `net10.0` | Azure Key Vault key store, KMS key wrapping, and secret store adapter |
+| `EricksonLopez.Security.Aws` | `Infrastructure` | `net10.0` | AWS KMS and AWS Secrets Manager adapter |
+| `EricksonLopez.Security.GoogleCloud` | `Infrastructure` | `net10.0` | Google Cloud KMS key wrapping and Secret Manager adapter |
+| `EricksonLopez.Security.HashiCorpVault` | `Infrastructure` | `net10.0` | HashiCorp Vault Transit & KV v2 REST adapter |
+| `EricksonLopez.Security.OpenTelemetry` | `Infrastructure` | `net10.0` | `SecurityActivitySource` and `SecurityMeter` instrumentation registration |
+| `EricksonLopez.Security.Testing` | `Infrastructure` | `net10.0` | `FakeKeyStore`, `FakePasswordHasher`, `FakeSecretProtector`, `DeterministicRandomNumberGenerator`, `FakeLogger<T>`, `SecurityAssert` |
+| `EricksonLopez.Security.Analyzers` | `Internal (Roslyn)` | `netstandard2.0` | Compile-time security diagnostics (`ELS0001`..`ELS0005`) |

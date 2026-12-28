@@ -338,6 +338,15 @@ public sealed class Saml2ModelAndExtensionsTests
         Assert.ThrowsAny<ArgumentException>(() => new Saml2SubjectConfirmation(null!));
         Assert.ThrowsAny<ArgumentException>(() => new Saml2SubjectConfirmation("   "));
 
+        // Saml2RequestId CSPRNG creation and XML NCName validation (INV-12)
+        var reqId1 = Saml2RequestId.Create();
+        var reqId2 = Saml2RequestId.Create();
+        reqId1.Value.Should().StartWith("_").And.HaveLength(33);
+        reqId2.Value.Should().NotBe(reqId1.Value);
+        Assert.ThrowsAny<ArgumentException>(() => new Saml2RequestId("1invalid_digit_start"));
+        Assert.ThrowsAny<ArgumentException>(() => new Saml2RequestId("_invalid'quote"));
+        Assert.ThrowsAny<ArgumentException>(() => new Saml2RequestId("_invalid:colon"));
+
         // Extension null guards
         var ex1 = Assert.Throws<ArgumentNullException>("services", () => Saml2ServiceCollectionExtensions.AddSaml2Security(null!, _ => { }));
         ex1.StackTrace.Should().NotContain("Configure");

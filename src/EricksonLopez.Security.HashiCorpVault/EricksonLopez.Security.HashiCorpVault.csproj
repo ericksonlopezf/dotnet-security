@@ -2,7 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.Security.HashiCorpVault</AssemblyName>
     <RootNamespace>EricksonLopez.Security.HashiCorpVault</RootNamespace>
     <PackageId>EricksonLopez.Security.HashiCorpVault</PackageId>

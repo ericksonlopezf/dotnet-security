@@ -15,7 +15,7 @@ public static class DiagnosticIds
     public const string NonConstantTimeComparison = "ELS0001";
 
     /// <summary>
-    /// Represents the diagnostic identifier reported when a secret buffer is instantiated without proper disposal (ELS0002).
+    /// Represents the diagnostic identifier reported when a secret buffer or cryptographic key is instantiated without proper disposal (ELS0002).
     /// </summary>
     public const string UndisposedSecretBuffer = "ELS0002";
 
@@ -25,12 +25,12 @@ public static class DiagnosticIds
     public const string HardcodedSecret = "ELS0003";
 
     /// <summary>
-    /// Represents the diagnostic identifier reported when insecure or deprecated password hashing algorithms are utilized (ELS0004).
+    /// Represents the diagnostic identifier reported when insecure cryptographic, random, or password hashing algorithms are utilized (ELS0004).
     /// </summary>
     public const string InsecurePasswordAlgorithm = "ELS0004";
 
     /// <summary>
-    /// Represents the diagnostic identifier reported when sensitive cryptographic material is passed unredacted to logging sinks (ELS0005).
+    /// Represents the diagnostic identifier reported when sensitive cryptographic material is passed unredacted to logging or telemetry sinks (ELS0005).
     /// </summary>
     public const string LoggingRawSecret = "ELS0005";
 }

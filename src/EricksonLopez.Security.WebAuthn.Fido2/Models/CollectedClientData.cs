@@ -42,8 +42,8 @@ public sealed record CollectedClientData
     /// <param name="origin">The fully-qualified origin of the caller.</param>
     /// <param name="rawClientDataJson">The raw UTF-8 bytes of the client data JSON.</param>
     /// <param name="crossOrigin">The optional value indicating whether the request was executed in a cross-origin iframe context.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="rawClientDataJson"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="type"/>, <paramref name="challenge"/>, or <paramref name="origin"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="rawClientDataJson"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="type"/>, <paramref name="challenge"/>, or <paramref name="origin"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public CollectedClientData(string type, string challenge, string origin, byte[] rawClientDataJson, bool? crossOrigin = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(type);

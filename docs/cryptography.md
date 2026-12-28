@@ -16,10 +16,10 @@
    - **Tag Size**: 128 bits (16 bytes).
    - **Platform Availability**: Available on Linux, macOS, and Windows with compatible crypto providers via `ChaCha20Poly1305.IsSupported`.
 
-3. **HKDF-Enhanced Scheme & Post-Quantum Foundation (ADR-025)**:
+3. **Classical HKDF-Enhanced Per-Message Key Derivation (`ADR-025`)**:
    - **Identifier**: `AeadAlgorithm.HkdfAes256Gcm = 3`.
-   - **v1.x Implementation**: Implemented by `HkdfAesGcmEncryptionEngine` using per-operation ephemeral key derivation via HKDF-SHA512 combined with AES-256-GCM AEAD encryption. This guarantees cryptographic key isolation per operation.
-   - **Post-Quantum Roadmap**: The identifier and byte slot (`0x03`) reserve the format slot for full NIST FIPS 203 ML-KEM-768 encapsulation planned for v2.x (see [ADR-025](./adr/adr-025-hkdf-enhanced-encryption-engine-pqc-roadmap.md)).
+   - **v2.0.0 Implementation**: Implemented by `HkdfAesGcmEncryptionEngine` using classical per-operation ephemeral key derivation via HKDF-SHA256/512 combined with AES-256-GCM AEAD encryption. This guarantees cryptographic subkey isolation per message without claiming post-quantum resistance.
+   - **Post-Quantum Roadmap**: Byte slot `0x03` documents the future upgrade path once NIST FIPS 203 ML-KEM-768 (`System.Security.Cryptography.MLKem`) reaches stable, Native AOT-validated availability in .NET (see [ADR-025](./adr/adr-025-hkdf-enhanced-encryption-engine-pqc-roadmap.md)).
 
 ---
 
@@ -28,9 +28,9 @@
 Encrypted payloads produced by `AesGcmSecretProtector` are formatted as versioned binary streams via `BinarySecurityEnvelopeSerializer`:
 
 ```text
-+--------+--------+----------------+----------------+----------------+----------------+----------------+----------------+----------------+----------------+
-| Ver(1) | Alg(1) | KeyIdLen(2 LE) | KeyId (UTF-8)  | KeyVer(4 LE)   | Nonce (12)     | Tag (16)       | AADLen(4 LE)   | AAD (Bytes)    | Ciphertext (N) |
-+--------+--------+----------------+----------------+----------------+----------------+----------------+----------------+----------------+----------------+
++--------+--------+----------------+----------------+----------------+----------------+----------------+----------------+----------------+------------------+----------------+
+| Ver(1) | Alg(1) | KeyIdLen(2 LE) | KeyId (UTF-8)  | KeyVer(4 LE)   | Nonce (12)     | Tag (16)       | AADLen(4 LE)   | AAD (Bytes)    | CipherLen(4 LE)  | Ciphertext (N) |
++--------+--------+----------------+----------------+----------------+----------------+----------------+----------------+----------------+------------------+----------------+
 ```
 
 ### Byte Layout Breakdown
@@ -85,3 +85,11 @@ if (unprotectResult.IsSuccess)
     byte[] originalPlaintext = unprotectResult.Value;
 }
 ```
+
+---
+
+## 4. Password Key Derivation & Memory-Hard Hashing
+
+1. **`Pbkdf2PasswordHasher` (`$pbkdf2-sha512$`)**: Default primary hasher in `AddEricksonLopezSecurity()` using `PBKDF2-HMAC-SHA512` with **`210,000` default iterations** (aligned with OWASP / NIST SP 800-63B guidance) and 128-bit CSPRNG salts.
+2. **`Argon2idPasswordHasher` (`$argon2id$`, `ADR-031`)**: Genuine memory-hard RFC 9106 Argon2id (`IsMemoryHard => true`) powered by `Konscious.Security.Cryptography.Argon2` (`64 MiB` memory, `3` iterations, `4` lanes by default).
+3. **`LegacyPbkdf2PasswordHasher` (`$legacy-pbkdf2$`, `ADR-030`)**: Segregated legacy migration verifier that always signals `PasswordVerificationResult.SuccessRehashNeeded` so legacy hashes upgrade transparently on login.

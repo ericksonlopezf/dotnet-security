@@ -40,7 +40,7 @@ public sealed record Saml2AuthenticationResult
     /// </summary>
     /// <param name="principal">The authenticated claims principal constructed from the assertion.</param>
     /// <param name="assertion">The validated SAML 2.0 assertion.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="principal"/> or <paramref name="assertion"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="principal"/> or <paramref name="assertion"/> is <see langword="null"/>.</exception>
     public Saml2AuthenticationResult(ClaimsPrincipal principal, Saml2Assertion assertion)
     {
         Principal = principal ?? throw new ArgumentNullException(nameof(principal));

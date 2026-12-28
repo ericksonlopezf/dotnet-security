@@ -118,17 +118,23 @@ public sealed class DependencyInjectionTests
     }
 
     [Fact]
-    public void AddTokenSecurity_RegistersExpectedServices_And_InheritedSecurityCore()
+    public void AddTokenSecurity_RegistersExpectedServices_And_FailsClosedWithoutPepperOrKey()
     {
-        var services = new ServiceCollection();
-        var returned = services.AddTokenSecurity();
-        Assert.Same(services, returned);
+        var unconfiguredServices = new ServiceCollection();
+        var returned = unconfiguredServices.AddTokenSecurity();
+        Assert.Same(unconfiguredServices, returned);
 
-        using var provider = services.BuildServiceProvider();
-        // Assert SecurityCore services registered transitively
-        Assert.NotNull(provider.GetService<ICryptographicRandomNumberGenerator>());
+        using var unconfiguredProvider = unconfiguredServices.BuildServiceProvider();
+        Assert.NotNull(unconfiguredProvider.GetService<ICryptographicRandomNumberGenerator>());
+        Assert.NotNull(unconfiguredProvider.GetService<ITokenGenerator>());
+        Assert.NotNull(unconfiguredProvider.GetService<IApiKeyStore>());
 
-        // Assert TokenSecurity services
+        // ANTI-02: Resolving ITokenHasher without an explicit pepperKey or active IKeyRing key MUST fail closed!
+        Assert.Throws<InvalidOperationException>(() => unconfiguredProvider.GetRequiredService<ITokenHasher>());
+
+        var configuredServices = new ServiceCollection();
+        configuredServices.AddTokenSecurity(new byte[32]);
+        using var provider = configuredServices.BuildServiceProvider();
         Assert.NotNull(provider.GetService<ITokenGenerator>());
         Assert.NotNull(provider.GetService<ITokenHasher>());
         Assert.NotNull(provider.GetService<IApiKeyGenerator>());
@@ -163,7 +169,9 @@ public sealed class DependencyInjectionTests
     public void AddEricksonLopezSecurity_RegistersAllCoreServices()
     {
         var services = new ServiceCollection();
-        var returned = services.AddEricksonLopezSecurity();
+        var returned = services.AddEricksonLopezSecurity(new byte[32]);
+        // Calling AddEricksonLopezCryptographyCore alongside AddEricksonLopezSecurity uses TryAddSingleton idempotently
+        services.AddEricksonLopezCryptographyCore();
         Assert.Same(services, returned);
 
         using var provider = services.BuildServiceProvider();
@@ -190,16 +198,14 @@ public sealed class DependencyInjectionTests
     }
 
     [Fact]
-    public void AddTokenSecurity_WithEmptyPepperKey_RegistersUnpepperedHasher()
+    public void AddTokenSecurity_WithShortOrEmptyPepperKey_ThrowsArgumentOutOfRangeException_ANTI02()
     {
         var services = new ServiceCollection();
-        services.AddTokenSecurity(Array.Empty<byte>());
-        using var provider = services.BuildServiceProvider();
-        var hasher = provider.GetRequiredService<ITokenHasher>();
-        Assert.NotNull(hasher);
+        Assert.Throws<ArgumentOutOfRangeException>(() => services.AddTokenSecurity(Array.Empty<byte>()));
+        Assert.Throws<ArgumentOutOfRangeException>(() => services.AddTokenSecurity(new byte[16]));
 
         var services3 = new ServiceCollection();
-        services3.AddTokenSecurity(new byte[] { 1, 2, 3, 4 });
+        services3.AddTokenSecurity(new byte[32]);
         using var p3 = services3.BuildServiceProvider();
         var pepperedHasher = p3.GetRequiredService<ITokenHasher>() as HmacSha256TokenHasher;
         Assert.NotNull(pepperedHasher);

@@ -11,11 +11,8 @@
     "ignore-methods": [
       "*SetTag*",
       "*SetStatus*",
-      "*Record*",
       "*Counter*.Add*",
-      "*ArrayPool*",
-      "*Rent*",
-      "*Return*",
+      "*Log*",
       "ConfigureAwait"
     ],
     "ignore-mutations": [],

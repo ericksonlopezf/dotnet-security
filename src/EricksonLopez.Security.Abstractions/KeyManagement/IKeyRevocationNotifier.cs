@@ -19,8 +19,8 @@ public interface IKeyRevocationNotifier
     /// <param name="keyId">The identifier of the revoked key.</param>
     /// <param name="version">The version of the revoked key.</param>
     /// <param name="purpose">The purpose of the revoked key.</param>
-    /// <param name="cancellationToken">A token to observe while waiting for the task to complete.</param>
-    /// <returns>A <see cref="ValueTask"/> representing the asynchronous broadcast operation.</returns>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous (or synchronously completed) broadcast operation.</returns>
     ValueTask NotifyRevokedAsync(KeyIdentifier keyId, KeyVersion version, KeyPurpose purpose, CancellationToken cancellationToken = default);
 
     /// <summary>

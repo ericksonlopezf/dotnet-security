@@ -3,7 +3,6 @@
 namespace EricksonLopez.Security.Privacy.Hibp.DependencyInjection;
 
 using System;
-using System.Net.Http;
 using EricksonLopez.Security.Privacy.Hibp.Abstractions;
 using EricksonLopez.Security.Privacy.Hibp.Clients;
 using EricksonLopez.Security.Privacy.Hibp.Models;
@@ -18,12 +17,13 @@ using Microsoft.Extensions.Options;
 public static class HibpServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the Have I Been Pwned k-Anonymity client and password validator.
+    /// Registers <see cref="IHaveIBeenPwnedClient"/> (<see cref="HaveIBeenPwnedClient"/>) as a typed HTTP client and
+    /// <see cref="IPasswordPwnedValidator"/> (<see cref="PasswordPwnedValidator"/>) with a scoped lifetime via <c>TryAddScoped</c>.
     /// </summary>
     /// <param name="services">The service collection to register services into.</param>
     /// <param name="configureOptions">An optional configuration delegate for HIBP options.</param>
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddHaveIBeenPwned(
         this IServiceCollection services,
         Action<HibpOptions>? configureOptions = null)
@@ -42,9 +42,12 @@ public static class HibpServiceCollectionExtensions
         services.AddHttpClient<IHaveIBeenPwnedClient, HaveIBeenPwnedClient>((sp, client) =>
         {
             var options = sp.GetRequiredService<IOptions<HibpOptions>>().Value;
-            client.BaseAddress = new Uri(options.BaseUrl);
+            client.BaseAddress = HibpOptions.ValidateHttpsBaseUrl(options.BaseUrl, nameof(options));
             client.Timeout = options.Timeout;
-            client.DefaultRequestHeaders.UserAgent.ParseAdd(options.UserAgent);
+            if (!string.IsNullOrWhiteSpace(options.UserAgent) && client.DefaultRequestHeaders.UserAgent.Count == 0)
+            {
+                client.DefaultRequestHeaders.UserAgent.ParseAdd(options.UserAgent);
+            }
         });
 
         services.TryAddScoped<IPasswordPwnedValidator, PasswordPwnedValidator>();

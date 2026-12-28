@@ -49,8 +49,8 @@ public sealed class Saml2AssertionDecryptorTests
 
         var encryptedKey = new EncryptedKey
         {
-            EncryptionMethod = new EncryptionMethod(EncryptedXml.XmlEncRSA15Url),
-            CipherData = new CipherData(EncryptedXml.EncryptKey(aes.Key, rsa, false))
+            EncryptionMethod = new EncryptionMethod(EncryptedXml.XmlEncRSAOAEPUrl),
+            CipherData = new CipherData(EncryptedXml.EncryptKey(aes.Key, rsa, true))
         };
         encryptedData.KeyInfo.AddClause(new KeyInfoEncryptedKey(encryptedKey));
         encryptedData.CipherData.CipherValue = encryptedBytes;
@@ -60,7 +60,7 @@ public sealed class Saml2AssertionDecryptorTests
         encAssertionElem.AppendChild(envelopeDoc.ImportNode(encryptedData.GetXml(), true));
         envelopeDoc.AppendChild(encAssertionElem);
 
-        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey);
+        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey, outerResponseSignatureVerified: true);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.GetAttribute("ID").Should().Be("_decrypted_assert");
@@ -100,8 +100,8 @@ public sealed class Saml2AssertionDecryptorTests
 
         var encryptedKey = new EncryptedKey
         {
-            EncryptionMethod = new EncryptionMethod(EncryptedXml.XmlEncRSA15Url),
-            CipherData = new CipherData(EncryptedXml.EncryptKey(aes.Key, rsa, false))
+            EncryptionMethod = new EncryptionMethod(EncryptedXml.XmlEncRSAOAEPUrl),
+            CipherData = new CipherData(EncryptedXml.EncryptKey(aes.Key, rsa, true))
         };
         encryptedData.KeyInfo.AddClause(new KeyInfoEncryptedKey(encryptedKey));
         encryptedData.CipherData.CipherValue = encryptedBytes;
@@ -111,7 +111,7 @@ public sealed class Saml2AssertionDecryptorTests
         encAssertionElem.AppendChild(envelopeDoc.ImportNode(encryptedData.GetXml(), true));
         envelopeDoc.AppendChild(encAssertionElem);
 
-        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey);
+        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey, outerResponseSignatureVerified: true);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.DecryptionFailed");
@@ -140,11 +140,7 @@ public sealed class Saml2AssertionDecryptorTests
         using var rsa = RSA.Create(2048);
         var certReq = new CertificateRequest("CN=SamlDecryptionTest", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certWithKey = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
-#if NET9_0_OR_GREATER
         var certPub = X509CertificateLoader.LoadCertificate(certWithKey.Export(X509ContentType.Cert));
-#else
-        var certPub = new X509Certificate2(certWithKey.Export(X509ContentType.Cert));
-#endif
 
         var doc = new XmlDocument();
         var elem = doc.CreateElement("saml", "EncryptedAssertion", "urn:oasis:names:tc:SAML:2.0:assertion");
@@ -199,7 +195,7 @@ public sealed class Saml2AssertionDecryptorTests
         encAssertionElem.AppendChild(envelopeDoc.ImportNode(encryptedData.GetXml(), true));
         envelopeDoc.AppendChild(encAssertionElem);
 
-        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey);
+        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey, outerResponseSignatureVerified: true);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.GetAttribute("ID").Should().Be("_oaep_assert");
@@ -224,7 +220,7 @@ public sealed class Saml2AssertionDecryptorTests
         encAssertionElem.AppendChild(envelopeDoc.ImportNode(encryptedData.GetXml(), true));
         envelopeDoc.AppendChild(encAssertionElem);
 
-        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey);
+        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey, outerResponseSignatureVerified: true);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Description.Should().Contain("Could not resolve symmetric decryption key");
@@ -249,8 +245,8 @@ public sealed class Saml2AssertionDecryptorTests
 
         var encryptedKey = new EncryptedKey
         {
-            EncryptionMethod = new EncryptionMethod(EncryptedXml.XmlEncRSA15Url),
-            CipherData = new CipherData(EncryptedXml.EncryptKey(aes.Key, rsa, false))
+            EncryptionMethod = new EncryptionMethod(EncryptedXml.XmlEncRSAOAEPUrl),
+            CipherData = new CipherData(EncryptedXml.EncryptKey(aes.Key, rsa, true))
         };
         encryptedData.KeyInfo.AddClause(new KeyInfoEncryptedKey(encryptedKey));
         // Random corrupted ciphertext that fails PKCS7 padding on decrypt
@@ -261,10 +257,10 @@ public sealed class Saml2AssertionDecryptorTests
         encAssertionElem.AppendChild(envelopeDoc.ImportNode(encryptedData.GetXml(), true));
         envelopeDoc.AppendChild(encAssertionElem);
 
-        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey);
+        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey, outerResponseSignatureVerified: true);
 
         result.IsFailure.Should().BeTrue();
-        result.Error.Description.Should().Contain("Failed to decrypt SAML assertion");
+        result.Error.Description.Should().Contain("Failed to decrypt SAML assertion.");
     }
 
     [Fact]
@@ -292,7 +288,7 @@ public sealed class Saml2AssertionDecryptorTests
     }
 
     [Fact]
-    public void DecryptAssertion_EncryptedKeyWithoutEncryptionMethod_DefaultsToNonOaep()
+    public void DecryptAssertion_EncryptedKeyWithoutEncryptionMethod_FailsClosed_SEC082()
     {
         using var rsa = RSA.Create(2048);
         var certReq = new CertificateRequest("CN=SamlDecryptionTest", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -312,7 +308,6 @@ public sealed class Saml2AssertionDecryptorTests
         {
             CipherData = new CipherData(EncryptedXml.EncryptKey(aes.Key, rsa, false))
         };
-        // EncryptionMethod is null
         encryptedData.KeyInfo.AddClause(new KeyInfoEncryptedKey(encryptedKey));
 
         var plainDoc = new XmlDocument { XmlResolver = null };
@@ -325,8 +320,10 @@ public sealed class Saml2AssertionDecryptorTests
         encAssertionElem.AppendChild(envelopeDoc.ImportNode(encryptedData.GetXml(), true));
         envelopeDoc.AppendChild(encAssertionElem);
 
-        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey);
-        result.IsSuccess.Should().BeTrue();
+        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey, outerResponseSignatureVerified: true);
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Security.PolicyViolation");
+        result.Error.Description.Should().Contain("missing a required EncryptionMethod");
     }
 
     [Fact]
@@ -384,7 +381,7 @@ public sealed class Saml2AssertionDecryptorTests
 
         var result = _decryptor.DecryptAssertion(encAssertionElem, cert);
         result.IsFailure.Should().BeTrue();
-        result.Error.Description.Should().Contain("Unable to retrieve the decryption key");
+        result.Error.Description.Should().Contain("RSA private key");
     }
 
     [Fact]
@@ -427,7 +424,7 @@ public sealed class Saml2AssertionDecryptorTests
         encAssertionElem.AppendChild(envelopeDoc.ImportNode(encryptedData.GetXml(), true));
         envelopeDoc.AppendChild(encAssertionElem);
 
-        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey);
+        var result = _decryptor.DecryptAssertion(encAssertionElem, certWithKey, outerResponseSignatureVerified: true);
         result.IsSuccess.Should().BeTrue();
         result.Value.OwnerDocument!.PreserveWhitespace.Should().BeTrue();
     }

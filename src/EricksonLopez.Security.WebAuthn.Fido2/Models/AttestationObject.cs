@@ -35,7 +35,7 @@ public sealed record AttestationObject
     /// <param name="authenticatorData">The parsed authenticator data.</param>
     /// <param name="statement">The parsed attestation statement.</param>
     /// <param name="rawBytes">The raw CBOR-encoded attestation object bytes.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="authenticatorData"/>, <paramref name="statement"/>, or <paramref name="rawBytes"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="authenticatorData"/>, <paramref name="statement"/>, or <paramref name="rawBytes"/> is <see langword="null"/>.</exception>
     public AttestationObject(AuthenticatorData authenticatorData, AttestationStatement statement, byte[] rawBytes)
     {
         AuthenticatorData = authenticatorData ?? throw new ArgumentNullException(nameof(authenticatorData));

@@ -4,6 +4,7 @@ namespace EricksonLopez.Security.Mfa.Tests;
 
 using System;
 using System.Text;
+using System.Threading.Tasks;
 using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
@@ -11,7 +12,7 @@ using Xunit;
 public sealed class TotpServiceTests
 {
     private readonly FakeTimeProvider _timeProvider = new(new DateTimeOffset(2050, 8, 30, 12, 0, 0, TimeSpan.Zero));
-    private const string Secret = "JBSWY3DPEHPK3PXP"; // Base32 for "Hello!\xDE\xAD\xBE\xEF"
+    private const string Secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"; // 20-byte (160-bit) RFC 6238 seed "12345678901234567890"
 
     [Fact]
     public void DefaultConstructor_InitializesWithSystemTimeProvider()
@@ -49,12 +50,16 @@ public sealed class TotpServiceTests
         var setup = service.GenerateSetupInfo("EricksonLopez", "admin@company.com", Secret);
 
         setup.SecretKey.Should().Be(Secret);
-        setup.FormattedSecretKey.Should().Be("JBSW Y3DP EHPK 3PXP");
-        setup.AuthenticatorUri.Should().StartWith("otpauth://totp/EricksonLopez:admin%40company.com?secret=JBSWY3DPEHPK3PXP&issuer=EricksonLopez&algorithm=SHA1&digits=6&period=30");
+        setup.FormattedSecretKey.Should().Be("GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ");
+        setup.AuthenticatorUri.Should().StartWith("otpauth://totp/EricksonLopez:admin%40company.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=EricksonLopez&algorithm=SHA1&digits=6&period=30");
+        setup.ToString().Should().Contain("[REDACTED]").And.NotContain(Secret);
 
-        // Null checks
+        // Null and whitespace checks
         Assert.Throws<ArgumentNullException>("issuer", () => service.GenerateSetupInfo(null!, "account"));
         Assert.Throws<ArgumentNullException>("accountName", () => service.GenerateSetupInfo("issuer", null!));
+        Assert.Throws<ArgumentException>(() => service.GenerateSetupInfo("   ", "account"));
+        Assert.Throws<ArgumentException>(() => service.GenerateSetupInfo("issuer", "   "));
+        Assert.Throws<ArgumentException>(() => service.GenerateSetupInfo("issuer", "account", "JBSWY3DPEHPK3PXP")); // 10 bytes < 16 bytes
 
         // Auto generated key when secretKey is null
         var autoSetup = service.GenerateSetupInfo("Issuer", "Account", null);
@@ -72,10 +77,6 @@ public sealed class TotpServiceTests
         var customSetup = service.GenerateSetupInfo("Issuer", "Account", Secret, customOpt);
         customSetup.AuthenticatorUri.Should().Contain("algorithm=SHA256&digits=8&period=60");
     }
-
-    // ==========================================
-    // RFC 6238 Reference Test Vectors (Appendix B)
-    // ==========================================
 
     [Theory]
     // Mode: SHA1, Seed: "12345678901234567890" (20 bytes)
@@ -99,14 +100,15 @@ public sealed class TotpServiceTests
     [InlineData(TotpHashAlgorithm.Sha512, "1234567890123456789012345678901234567890123456789012345678901234", 1234567890L, "93441116")]
     [InlineData(TotpHashAlgorithm.Sha512, "1234567890123456789012345678901234567890123456789012345678901234", 2000000000L, "38618901")]
     [InlineData(TotpHashAlgorithm.Sha512, "1234567890123456789012345678901234567890123456789012345678901234", 20000000000L, "47863826")]
-    public void ComputeCode_Rfc6238TestVectors_ProduceExactExpectedCodes(
+    public async Task ComputeCode_Rfc6238TestVectors_ProduceExactExpectedCodes(
         TotpHashAlgorithm algorithm,
         string asciiKey,
         long unixTimeSeconds,
         string expectedCode)
     {
         var service = new TotpService(_timeProvider);
-        var base32Key = Base32Encoding.ToBase32String(Encoding.ASCII.GetBytes(asciiKey));
+        var rawSeedBytes = Encoding.ASCII.GetBytes(asciiKey);
+        var base32Key = Base32Encoding.ToBase32String(rawSeedBytes);
         var timestamp = DateTimeOffset.FromUnixTimeSeconds(unixTimeSeconds);
 
         var options = new TotpOptions
@@ -119,9 +121,15 @@ public sealed class TotpServiceTests
         var code = service.ComputeCode(base32Key, timestamp, options);
         code.Should().Be(expectedCode);
 
-        // Verification must succeed
+        // Direct HOTP counter verification for the same RFC 6238 vector
+        TotpService.ComputeHotpCode(rawSeedBytes, unixTimeSeconds / 30, 8, algorithm).Should().Be(expectedCode);
+
+        // Synchronous and asynchronous verification must both succeed
         var isValid = service.VerifyCode(base32Key, code, timestamp, options);
         isValid.Should().BeTrue();
+
+        var asyncService = new TotpService(_timeProvider);
+        (await asyncService.VerifyCodeAsync(base32Key, code, timestamp, options)).Should().BeTrue();
     }
 
     [Fact]
@@ -283,10 +291,6 @@ public sealed class TotpServiceTests
             "REMEDIATION VERIFIED: Flooding requests cannot evict or clear active unexpired replay tokens.");
     }
 
-    // ==========================================
-    // MUT-001: TOTP Step Arithmetic Regression (Stryker survivor: division vs multiplication)
-    // ==========================================
-
     [Theory]
     [InlineData(1_000_000, 30, 33333)]  // 1,000,000 / 30 = 33,333 steps
     [InlineData(60, 30, 2)]             // 60 / 30 = 2 steps
@@ -326,10 +330,6 @@ public sealed class TotpServiceTests
         code1.Should().NotBe(code2,
             "Adjacent TOTP time steps must produce different codes (MUT-001 arithmetic regression).");
     }
-
-    // ==========================================
-    // MUT-002: Drift Window Boundary Regression (Stryker survivor: subtraction vs addition)
-    // ==========================================
 
     [Theory]
     [InlineData(1, 30, 1)]   // drift=1: window of [-1, +1] = 3 steps
@@ -382,10 +382,6 @@ public sealed class TotpServiceTests
             "Current time step code must always be accepted.");
     }
 
-    // ==========================================
-    // MUT-003: Consumed Codes Buffer Pruning Coverage (Stryker: 20 NoCoverage mutants)
-    // ==========================================
-
     [Fact]
     public void TotpService_ConsumedCodes_TriggersPruningAfter1000Entries()
     {
@@ -407,7 +403,7 @@ public sealed class TotpServiceTests
         // We use AllowedDriftSteps=0 and different secrets to maximize unique replay keys.
         var uniqueOptions = new TotpOptions
         {
-            PeriodSeconds = 1, // 1-second period to get many unique time steps
+            PeriodSeconds = 15, // 15-second minimum period to get many unique time steps
             AllowedDriftSteps = 0,
             PreventReplay = true
         };
@@ -415,10 +411,10 @@ public sealed class TotpServiceTests
         // Use a unique service instance to fill replay cache
         var fillService = new TotpService(fakeTime);
 
-        // Generate 1001 unique codes by advancing time each step (1s period = 1 new code per second)
+        // Generate 1001 unique codes by advancing time each step (15s period = 1 new code per 15s)
         for (int i = 0; i < 1001; i++)
         {
-            fakeTime.Advance(TimeSpan.FromSeconds(1));
+            fakeTime.Advance(TimeSpan.FromSeconds(15));
             var nowTime = fakeTime.GetUtcNow();
             var code = fillService.ComputeCode(Secret, nowTime, uniqueOptions);
             // Verify once to consume it (adds to _consumedCodes)
@@ -438,10 +434,6 @@ public sealed class TotpServiceTests
         fillService.VerifyCode(Secret, currentCode, afterPruneTime, options).Should().BeFalse(
             "Replay must still be rejected after pruning executes (MUT-003).");
     }
-
-    // ==========================================
-    // P0-002 Regression: Expiry Calculation (Stryker: + vs / in expiry)
-    // ==========================================
 
     [Fact]
     public void TotpService_ReplayExpiry_IsMultiplicationNotDivision()
@@ -477,10 +469,6 @@ public sealed class TotpServiceTests
             "SECURITY: Replay within expiry window must be rejected. " +
             "If this fails, expiry uses division instead of multiplication, causing premature expiry (MUT-002).");
     }
-
-    // ==========================================
-    // Stryker Boundary Mutants (#180, #182, #183, #188, #189)
-    // ==========================================
 
     [Fact]
     public void TotpService_WindowBoundaries_StrictlyEnforced()
@@ -544,9 +532,10 @@ public sealed class TotpServiceTests
             PreventReplay = true
         };
 
-        string canonicalKey = "JBSWY3DPEHPK3PXP";
-        string lowercaseKey = "jbswy3dpehpk3pxp";
-        string paddedKey = "JBSWY3DPEHPK3PXP======";
+        // 16-byte (128-bit) secret "1234567890123456" -> 26 Base32 chars + 6 canonical '=' pad chars = 32 chars
+        string canonicalKey = "GEZDGNBVGY3TQOJQGEZDGNBVGY";
+        string lowercaseKey = "gezdgnbvgy3tqojqgezdgnbvgy";
+        string paddedKey = "GEZDGNBVGY3TQOJQGEZDGNBVGY======";
 
         var now = fakeTime.GetUtcNow();
         var code = service.ComputeCode(canonicalKey, now, options);
@@ -557,10 +546,10 @@ public sealed class TotpServiceTests
         // Replay attempt with same canonical key: MUST be blocked
         service.VerifyCode(canonicalKey, code, now, options).Should().BeFalse("Immediate replay with same key must be rejected.");
 
-        // SEC-001 Regression: Replay attempt with lowercase key: MUST be blocked
+        // Regression: Replay attempt with lowercase key: MUST be blocked
         service.VerifyCode(lowercaseKey, code, now, options).Should().BeFalse("SEC-001: Replay with lowercase key must be blocked.");
 
-        // SEC-001 Regression: Replay attempt with padded key: MUST be blocked
+        // Regression: Replay attempt with padded key: MUST be blocked
         service.VerifyCode(paddedKey, code, now, options).Should().BeFalse("SEC-001: Replay with padded key must be blocked.");
     }
 
@@ -1020,6 +1009,64 @@ public sealed class TotpServiceTests
         var code3 = service.ComputeCode(Secret, nextNextTime, options);
         var res = service.VerifyCode(Secret, code3, nextNextTime, options);
         res.Should().BeTrue("at capacity, throttle is bypassed so expired entries are pruned");
+    }
+
+    [Fact]
+    public async Task VerifyCode_And_VerifyCodeAsync_RejectSecretsUnder16Bytes_And_OverlongBase32()
+    {
+        var service = new TotpService(_timeProvider);
+        var now = _timeProvider.GetUtcNow();
+        const string tenByteSecret = "JBSWY3DPEHPK3PXP"; // 80 bits < 128-bit minimum
+        var overlongSecret = new string('A', 2050);
+
+        Assert.Throws<ArgumentException>(() => service.ComputeCode(tenByteSecret, now));
+        Assert.Throws<ArgumentException>(() => TotpService.ComputeHotpCode(new byte[15], 1));
+
+        service.VerifyCode(tenByteSecret, "123456", now).Should().BeFalse();
+        (await service.VerifyCodeAsync(tenByteSecret, "123456", now)).Should().BeFalse();
+
+        service.VerifyCode(overlongSecret, "123456", now).Should().BeFalse();
+        (await service.VerifyCodeAsync(overlongSecret, "123456", now)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task VerifyCode_And_VerifyCodeAsync_InvokeReplayStoreOnlyOnce_And_FailClosedOnStoreException()
+    {
+        var callCount = 0;
+        var countingStore = new DelegateTotpReplayStore(
+            (k, e, ct) =>
+            {
+                System.Threading.Interlocked.Increment(ref callCount);
+                return ValueTask.FromResult(true);
+            },
+            (k, e) =>
+            {
+                System.Threading.Interlocked.Increment(ref callCount);
+                return true;
+            });
+
+        var service = new TotpService(_timeProvider, countingStore);
+        var now = _timeProvider.GetUtcNow();
+        var options = new TotpOptions { AllowedDriftSteps = 2, PreventReplay = true };
+
+        // Mismatch: 0 store calls
+        (await service.VerifyCodeAsync(Secret, "000000", now, options)).Should().BeFalse();
+        callCount.Should().Be(0);
+
+        // Match at drift step -2: full window evaluated, store invoked ONCE
+        var pastCode = service.ComputeCode(Secret, now.AddSeconds(-60), options);
+        (await service.VerifyCodeAsync(Secret, pastCode, now, options)).Should().BeTrue();
+        callCount.Should().Be(1);
+
+        // Throwing replay store MUST fail closed (return false), never allow authentication
+        var throwingStore = new DelegateTotpReplayStore(
+            (k, e, ct) => throw new InvalidOperationException("Distributed Redis unavailable"),
+            (k, e) => throw new InvalidOperationException("Distributed Redis unavailable"));
+
+        var failingService = new TotpService(_timeProvider, throwingStore);
+        var validCode = failingService.ComputeCode(Secret, now, options);
+        failingService.VerifyCode(Secret, validCode, now, options).Should().BeFalse();
+        (await failingService.VerifyCodeAsync(Secret, validCode, now, options)).Should().BeFalse();
     }
 }
 

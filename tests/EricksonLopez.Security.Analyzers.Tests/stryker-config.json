@@ -18,15 +18,13 @@
       "!**/bin/**",
       "!**/obj/**"
     ],
-    "ignore-mutations": [
-      "string"
-    ],
+    "ignore-mutations": [],
     "ignore-methods": [
       "*SetTag*",
       "*SetStatus*",
-      "*Record*",
       "*Counter*.Add*",
-      "*Log*"
+      "*Log*",
+      "ConfigureAwait"
     ]
   }
 }

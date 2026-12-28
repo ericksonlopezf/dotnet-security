@@ -51,7 +51,7 @@ public interface IRecoveryCodeGenerator
 - **Positive**:
   - Full DI compatibility for Clean Architecture and domain service layers.
   - Zero breaking changes for existing consumers utilizing static utility methods.
-  - Seamless mocking and deterministic test fixtures in application test suites.
+  - Deterministic test doubles and fixed-seed fixtures in application test suites.
 - **Negative**:
   - Small addition to the public API surface in `EricksonLopez.Security.Mfa`.
 

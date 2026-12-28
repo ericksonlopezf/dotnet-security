@@ -10,17 +10,8 @@ using AwesomeAssertions;
 using EricksonLopez.Security.Mfa;
 using Xunit;
 
-/// <summary>
-/// Adversarial concurrency tests that exercise security-sensitive shared state under high load.
-/// These tests ensure thread-safety of replay caches and pruning logic under concurrent access.
-/// </summary>
 public class AdversarialConcurrencyTests
 {
-    /// <summary>
-    /// Validates that <see cref="TotpService"/> handles 100 concurrent threads each performing
-    /// 1,000 operations without deadlocks, exceptions, or corruption of the replay cache.
-    /// Tests the lock-free <c>ConcurrentDictionary</c> and <c>PruneExpiredCodes</c> interaction.
-    /// </summary>
     [Fact]
     public async Task TotpService_Handles_High_Concurrency_100_Threads()
     {

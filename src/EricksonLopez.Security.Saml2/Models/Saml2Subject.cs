@@ -24,7 +24,7 @@ public sealed record Saml2Subject
     /// </summary>
     /// <param name="nameId">The subject's NameID identifier.</param>
     /// <param name="confirmation">The optional subject confirmation details.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="nameId"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="nameId"/> is <see langword="null"/>.</exception>
     public Saml2Subject(Saml2NameId nameId, Saml2SubjectConfirmation? confirmation = null)
     {
         NameId = nameId ?? throw new ArgumentNullException(nameof(nameId));

@@ -17,7 +17,10 @@ public interface ISecretStore
     /// </summary>
     /// <param name="secretName">The unique secret key name.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result{T}"/> containing the secret value.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with the secret value.
+    /// </returns>
     ValueTask<Result<Redacted<string>>> GetSecretAsync(string secretName, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -26,6 +29,9 @@ public interface ISecretStore
     /// <param name="secretName">The unique secret key name.</param>
     /// <param name="secretValue">The secret value to persist.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result"/> indicating success or failure.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result"/> indicating success or failure.
+    /// </returns>
     ValueTask<Result> SetSecretAsync(string secretName, string secretValue, CancellationToken cancellationToken = default);
 }

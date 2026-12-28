@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using AwesomeAssertions;
 using EricksonLopez.Result;
 using EricksonLopez.Security.Abstractions.Errors;
 using EricksonLopez.Security.Abstractions.Events;
@@ -14,7 +15,6 @@ using EricksonLopez.Security.Abstractions.KeyManagement;
 using EricksonLopez.Security.Abstractions.Primitives;
 using EricksonLopez.Security.KeyManagement;
 using EricksonLopez.Security.Memory;
-using AwesomeAssertions;
 using Xunit;
 
 public sealed class KeyManagementTests
@@ -48,10 +48,6 @@ public sealed class KeyManagementTests
         public ValueTask<Result> UpdateStatusAsync(KeyIdentifier keyId, KeyVersion version, KeyStatus newStatus, CancellationToken cancellationToken = default) =>
             FailUpdate ? ValueTask.FromResult<Result>(SecurityError.KeyNotFound("store update fail")) : ValueTask.FromResult(Result.Success());
     }
-
-    // ==========================================
-    // InMemoryKeyStore Tests
-    // ==========================================
 
     [Fact]
     public async Task InMemoryKeyStore_Operations_WorkCorrectly()
@@ -131,10 +127,6 @@ public sealed class KeyManagementTests
         Assert.Equal(KeyStatus.Revoked, revokedKey.Value.Metadata.Status);
         Assert.NotNull(revokedKey.Value.Metadata.RevokedAtUtc);
     }
-
-    // ==========================================
-    // KeyRing Tests
-    // ==========================================
 
     [Fact]
     public async Task KeyRing_ResolvesActiveAndHistoricalKeys_And_ValidatesExceptions()
@@ -247,10 +239,6 @@ public sealed class KeyManagementTests
         Assert.Equal("Security.KeyRevoked", result.Error.Code);
         Assert.Contains("destroyed", result.Error.Description, StringComparison.OrdinalIgnoreCase);
     }
-
-    // ==========================================
-    // KeyLifecycleManager Tests
-    // ==========================================
 
     [Fact]
     public async Task KeyLifecycleManager_GenerateAndRotate_RetiresPreviousAndEmitsEvents()
@@ -445,8 +433,14 @@ public sealed class KeyManagementTests
     [Fact]
     public async Task KeyLifecycleManager_FailureBranches_HandledSafely()
     {
-        // 1. Generate fails on save
-        var failingStore = new FailingKeyStore { FailSave = true };
+        // 0. Generate fails when ListMetadataAsync fails
+        var listFailingStore = new FailingKeyStore { FailList = true, FailSave = false };
+        var lmListFail = new KeyLifecycleManager(listFailingStore);
+        var resListFail = await lmListFail.GenerateAndActivateKeyAsync(KeyPurpose.Encryption);
+        Assert.True(resListFail.IsFailure);
+
+        // 1. Generate fails on save (after ListMetadataAsync succeeds)
+        var failingStore = new FailingKeyStore { FailList = false, FailSave = true };
         var lm = new KeyLifecycleManager(failingStore);
 
         var resGenFail = await lm.GenerateAndActivateKeyAsync(KeyPurpose.Encryption);
@@ -455,6 +449,7 @@ public sealed class KeyManagementTests
         Assert.True(failingStore.LastSavedKey.IsDisposed);
 
         // 2. Rotate fails on list metadata
+        failingStore.FailList = true;
         var resRotateListFail = await lm.RotateKeyAsync(KeyPurpose.Encryption);
         Assert.True(resRotateListFail.IsFailure);
 
@@ -667,10 +662,6 @@ public sealed class KeyManagementTests
             ValueTask.FromResult(Result.Success());
     }
 
-    // ==========================================
-    // KM-003: Key bytes zeroed on revocation
-    // ==========================================
-
     [Fact]
     public async Task InMemoryKeyStore_RevokeKey_ZerosKeyBytes_KM003()
     {
@@ -723,11 +714,11 @@ public sealed class KeyManagementTests
         var destroyResult = await store.UpdateStatusAsync(keyId, version, KeyStatus.Destroyed);
         Assert.True(destroyResult.IsSuccess, "Destroy transition should succeed.");
 
+        Assert.True(store.AreStoredKeyBytesZeroedForTesting(keyId, version), "KM-003: Key bytes must be zeroed in store after Destroyed status.");
+
         var afterDestroy = await store.GetKeyAsync(keyId, version);
-        Assert.True(afterDestroy.IsSuccess);
-        var bytesAfterDestroy = afterDestroy.Value.GetKeyBytes().ToArray();
-        Assert.True(bytesAfterDestroy.All(b => b == 0), "KM-003: Key bytes must be zeroed after Destroyed status.");
-        afterDestroy.Value.Dispose();
+        Assert.True(afterDestroy.IsFailure, "Destroyed keys must not be retrievable via GetKeyAsync.");
+        Assert.Equal("Security.KeyRevoked", afterDestroy.Error.Code);
     }
 
     [Fact]
@@ -804,12 +795,6 @@ public sealed class KeyManagementTests
         secondResult.Value.Dispose();
     }
 
-    /// <summary>
-    /// KLM-03 Regression Test: RotateKeyAsync must retire ALL active keys for the purpose,
-    /// not just the highest-version active key. This covers the scenario where prior partial
-    /// rotations left multiple Active keys, and ensures the invariant "exactly one Active key
-    /// per purpose after rotation" holds in all cases.
-    /// </summary>
     [Fact]
     public async Task RotateKeyAsync_RetiresAllActiveKeys_NotJustMostRecent()
     {
@@ -911,12 +896,19 @@ public sealed class KeyManagementTests
 
         var encKey1 = await lifecycle.GenerateAndActivateKeyAsync(KeyPurpose.Encryption);
         encKey1.IsSuccess.Should().BeTrue();
-        encKey1.Value.Metadata.Version.Should().Be(KeyVersion.Initial);
+        var encKey1Id = encKey1.Value.Metadata.KeyId;
+        var encKey1Ver = encKey1.Value.Metadata.Version;
+        encKey1Ver.Should().Be(KeyVersion.Initial);
         encKey1.Value.Dispose();
 
-        // 2. Multiple versions exist (v1 and v3): MaxBy returns v3 -> Next() returns v4 (MinBy would return v2)
+        // Duplicate GenerateAndActivateKeyAsync while an Active key exists is rejected (must use RotateKeyAsync)
+        var duplicateGen = await lifecycle.GenerateAndActivateKeyAsync(KeyPurpose.Encryption);
+        duplicateGen.IsFailure.Should().BeTrue();
+
+        // Retire v1 and seed retired v3: MaxBy returns v3 -> Next() returns v4 (MinBy would return v2)
+        await store.UpdateStatusAsync(encKey1Id, encKey1Ver, KeyStatus.Retired);
         var v3 = new KeyVersion(3);
-        var encMeta3 = new KeyMetadata(encKey1.Value.Metadata.KeyId, v3, KeyPurpose.Encryption, KeyStatus.Retired, "AES", DateTimeOffset.UtcNow);
+        var encMeta3 = new KeyMetadata(encKey1Id, v3, KeyPurpose.Encryption, KeyStatus.Retired, "AES", DateTimeOffset.UtcNow);
         using var encBuf3 = SecretBuffer.CreateRandom(32);
         await store.SaveKeyAsync(new CryptographicKey(encMeta3, encBuf3));
 

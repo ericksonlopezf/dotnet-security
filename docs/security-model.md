@@ -21,8 +21,9 @@
 | **`EncryptedData`** | Plaintext must not be confused with ciphertext. | Distinct strongly-typed records; ciphertext is decoupled from raw plaintext byte buffers. |
 | **`SecurityEnvelope`** | Payloads must carry key lineage and algorithm metadata. | Deterministic binary layout with magic byte, version, algorithm ID, key ID, version, nonce, tag, and ciphertext. |
 | **`KeyRing`** | Historical data remains decryptable after key rotation. | Retains `Retired` keys for decrypt while routing new encryptions exclusively to the highest `Active` key. |
-| **`CompositePasswordHasher`**| Legacy password hashes must be upgraded transparently. | Returns `PasswordVerificationResult.SuccessRehashNeeded` upon valid legacy hash verification. |
-| **`ApiKeyGenerator`** | Plaintext secrets must never be recoverable from the DB. | Returns single-use plaintext on issuance; persists only SHA-256 / HMAC digests. |
+| **`CompositePasswordHasher`**| Legacy password hashes must be upgraded transparently. | Routes to `Pbkdf2PasswordHasher` (210k SHA-512), genuine RFC 9106 memory-hard `Argon2idPasswordHasher` (64 MiB), or `LegacyPbkdf2PasswordHasher` (`$legacy-pbkdf2$`), returning `SuccessRehashNeeded` on legacy hashes. |
+| **`ApiKeyGenerator`** | Plaintext secrets must never be recoverable from the DB. | Returns single-use plaintext on issuance; persists only keyed HMAC-SHA256 digests (`≥ 256-bit` pepper key). |
+| **`ZeroTrustAuthorizationBehavior`** | Mediator commands/queries must fail closed on authorization conflicts. | Enforces plane, tenant, and permission attributes ahead of anonymous overrides and returns typed `Result`/`Result<T>` failures. |
 | **`ConstantTimeComparer`** | Mismatched token lengths or values must not leak timing information. | Constant-time bitwise operations without early return branches. |
 
 ---

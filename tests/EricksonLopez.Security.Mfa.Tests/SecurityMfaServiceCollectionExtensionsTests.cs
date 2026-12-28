@@ -3,8 +3,8 @@
 namespace EricksonLopez.Security.Mfa.Tests;
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 public sealed class SecurityMfaServiceCollectionExtensionsTests

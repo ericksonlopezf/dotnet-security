@@ -26,13 +26,13 @@ To achieve full engineering parity with Tier-1 foundational repositories (`dotne
    - Configure exclusion patterns for test projects, benchmarks, and generated code.
 
 2. **Standardize NuGet Publish Workflow**:
-   - Trigger `publish.yml` on canonical SemVer Git tags (`push: tags: ['v*.*.*']`) and `workflow_dispatch`.
-   - Restore Strong Name key `EricksonLopez.snk` from `secrets.SNK_KEY`.
+   - Trigger `publish.yml` on canonical SemVer Git tags (`push: tags: ['v*.*.*']`) and `workflow_dispatch` (with strict anchored SemVer regex validation).
+   - Isolate private Strong Name key restoration (`secrets.SNK_KEY`) exclusively inside `publish.yml` (while PR/CI workflows build with `EricksonLopez.public.snk` + `PublicSign=true`).
    - Run full test suite with OpenCover coverage and upload to Codecov (`publish-gate`) before packaging.
-   - Deterministically pack each of the 21 packages with `-p:TreatWarningsAsErrors=true` and `-p:VersionPrefix=$VERSION`.
-   - Attest build provenance using Sigstore (`actions/attest-build-provenance@v2.2.3`).
-   - Authenticate to NuGet.org via official OIDC (`NuGet/login@v1`).
-   - Automatically generate GitHub Releases with structured Markdown tables detailing all 21 packages.
+   - Deterministically pack each of the 23 packages with `-p:TreatWarningsAsErrors=true` and `-p:VersionPrefix=$VERSION`.
+   - Attest build provenance using Sigstore (`actions/attest-build-provenance`).
+   - Authenticate to NuGet.org via official OIDC (`NuGet/login`).
+   - Automatically generate GitHub Releases with structured Markdown tables detailing all 23 packages.
 
 ## Consequences
 

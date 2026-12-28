@@ -1,7 +1,7 @@
 # API Design & Architectural Rationale — EricksonLopez.Security
 
-> **Version**: v1.0.0  
-> **Target Frameworks**: .NET 8.0 | .NET 9.0 | .NET 10.0  
+> **Version**: v2.0.0  
+> **Target Frameworks**: .NET 10.0 LTS (`net10.0`) | `netstandard2.0` (`EricksonLopez.Security.Analyzers`)  
 > **Core Paradigms**: Clean Architecture, Result Pattern, Native AOT, Span Ergonomics, Misuse Resistance.
 
 ---
@@ -21,7 +21,7 @@ The public API of `EricksonLopez.Security` adheres to the guiding principle:
 
 ---
 
-## 2. API Surface Catalog Across All 21 Packages
+## 2. API Surface Catalog Across All 23 Packages
 
 ### Tier 0: Abstractions & Domain Contracts
 - **`EricksonLopez.Security.Abstractions`**:
@@ -38,11 +38,11 @@ The public API of `EricksonLopez.Security` adheres to the guiding principle:
 
 ### Tier 1: Core Cryptographic & Security Engines
 - **`EricksonLopez.Security`**:
-  - `AesGcmEncryptionEngine`, `ChaCha20Poly1305EncryptionEngine`, `HybridPostQuantumEncryptionEngine` (HKDF-SHA512 ephemeral key isolation; ML-KEM-768 format slot reserved for v2.x per ADR-025).
+  - `AesGcmEncryptionEngine`, `ChaCha20Poly1305EncryptionEngine`, `HkdfAesGcmEncryptionEngine` (classical HKDF-SHA256/512 per-message key isolation + AES-256-GCM; ML-KEM-768 roadmap documented in ADR-025).
   - `BinarySecurityEnvelopeSerializer` (Compact binary stream encoding).
   - `KeyLifecycleManager`, `KeyRing` (Multi-version key state transitions).
-  - `Pbkdf2PasswordHasher`, `Argon2idPasswordHasher`, `CompositePasswordHasher`.
-  - `OpaqueTokenGenerator`, `ApiKeyGenerator`, `ApiKeyValidator`.
+  - `Pbkdf2PasswordHasher` (210k SHA-512 default), `Argon2idPasswordHasher` (RFC 9106 memory-hard via `Konscious`), `LegacyPbkdf2PasswordHasher`, `CompositePasswordHasher`.
+  - `OpaqueTokenGenerator`, `HmacSha256TokenHasher` (mandatory ≥ 256-bit key), `ApiKeyGenerator`, `ApiKeyValidator`.
   - `AesGcmSecretProtector`, `CompositeSecretResolver`.
 - **`EricksonLopez.Security.Cryptography`**:
   - `ConstantTimeComparer`, `TimingSafeString`.
@@ -54,8 +54,11 @@ The public API of `EricksonLopez.Security` adheres to the guiding principle:
   - `RecoveryCodeGenerator` (Single-use high-entropy emergency codes).
   - `Base32Encoding`, `OtpUriBuilder` (Authenticator app QR URI generator).
 - **`EricksonLopez.Security.ZeroTrust`**:
-  - `AbacPolicyEngine`, `AbacContext`, `AbacPolicy`, `AbacRule`.
+  - `AbacPolicyEngine`, `AbacContext`, `AbacPolicy`, `AbacRule`, `ITokenRevocationStore`.
   - NIST SP 800-162 & XACML Deny-Overrides evaluation logic.
+- **`EricksonLopez.Security.ZeroTrust.PostgreSql`**:
+  - `PostgreSqlTokenRevocationStore`, `ZeroTrustPostgreSqlOptions`, `AddZeroTrustPostgreSqlRevocationStore(...)`.
+  - Durable Native AOT `NpgsqlDataSource` token revocation persistence.
 - **`EricksonLopez.Security.WebAuthn.Fido2`**:
   - `WebAuthnCeremonyService` (Registration & assertion ceremonies).
   - `AuthenticatorDataParser`, `CoseKeyParser`.
@@ -68,49 +71,51 @@ The public API of `EricksonLopez.Security` adheres to the guiding principle:
   - `Saml2XswValidator` (Anti-XML Signature Wrapping validation).
   - `Saml2SignatureValidator`, `Saml2AssertionDecryptor`, `Saml2ClaimsMapper`.
 
-### Tier 2: Web & Network Perimeter Integration
+### Tier 2: Web, Mediator & Network Perimeter Integration
 - **`EricksonLopez.Security.AspNetCore`**:
   - `SecurityHeadersMiddleware`, `SecurityHeadersOptions` (CSP, HSTS, X-Frame-Options, XCTO).
-  - `ApiKeyAuthenticationMiddleware`, `ApiKeyAuthenticationOptions`.
+  - `DPoPProofValidator` (RFC 9449 proof-of-possession JWT binding).
+  - `ApiKeyAuthenticationMiddleware`, `ApiKeyAuthenticationOptions`, `IdentityPasswordHasherBridge<TUser>`.
   - `IRequestSecurityContext`, `RequestSecurityContext`.
+- **`EricksonLopez.Security.Mediator`**:
+  - `ZeroTrustAuthorizationBehavior<TRequest, TResponse>`, `ZeroTrustMediatorOptions`, `AddZeroTrustMediatorAuthorization()` (fail-closed plane, tenant, and permission enforcement over `Result` / `Result<T>`).
 - **`EricksonLopez.Security.Network`**:
   - `SafeSocketsHttpHandler` (Socket-level SSRF defense with DNS rebinding mitigation).
-  - `SafeDnsResolver`, `IpAddressRange` (CIDR filtering for RFC 1918, loopback, link-local, cloud metadata).
+  - `SafeDnsResolver`, `IpAddressRange`, `TenantIpAccessEvaluator` (IANA special-purpose CIDR filtering).
 
 ### Tier 3: Enterprise Infrastructure, Cloud KMS & HSM Adapters
 - **`EricksonLopez.Security.Pki`**:
-  - `CertificateChainValidator`, `PkiValidationOptions` (Custom trust anchors, CRL/OCSP validation).
+  - `CertificateChainValidator`, `PkiOptions`, `CertificateValidationOptions`, `OcspRequestOptions`, `CrlCheckOptions`, `TimeStampRequestOptions` (Custom trust anchors, CRL/OCSP/TSA validation).
 - **`EricksonLopez.Security.Privacy.Hibp`**:
   - `HaveIBeenPwnedClient`, `PasswordPwnedValidator` (k-Anonymity SHA-1 breach verification).
 - **`EricksonLopez.Security.Cryptography.XmlDSig`**:
   - `XmlDigitalSignatureService`, `XmlDSigOptions` (W3C XML-DSig RFC 3275 enveloped, enveloping, detached).
 - **`EricksonLopez.Security.Cryptography.Pkcs11`**:
-  - `Pkcs11KeyStore`, `Pkcs11HsmSession`, `Pkcs11SignatureEngine` (Hardware Security Module Cryptoki interop).
+  - `Pkcs11DigitalSignatureEngine`, `Pkcs11SessionManager`, `Pkcs11Options` (Hardware Security Module Cryptoki interop).
 - **`EricksonLopez.Security.Azure`**:
-  - `AzureKeyVaultKeyStore`, `AzureKeyVaultSecretStore` (`Azure.Security.KeyVault.*` integration).
+  - `AzureKeyVaultKeyStore`, `AzureKeyVaultSecretStore` (`Azure.Security.KeyVault.*` KMS envelope wrapping & secrets integration).
 - **`EricksonLopez.Security.Aws`**:
-  - `AwsKmsKeyStore`, `AwsSecretsManagerStore` (`AWSSDK.*` integration).
+  - `AwsKmsKeyStore`, `AwsSecretsManagerSecretStore` (`AWSSDK.*` KMS envelope wrapping & secrets integration).
 - **`EricksonLopez.Security.GoogleCloud`**:
-  - `GoogleCloudKeyStore`, `GoogleCloudSecretStore` (`Google.Cloud.Kms.V1` and `Google.Cloud.SecretManager.V1` integration).
+  - `GoogleCloudKmsKeyStore`, `GoogleCloudSecretManagerStore` (`Google.Cloud.Kms.V1` and `Google.Cloud.SecretManager.V1` integration).
 - **`EricksonLopez.Security.HashiCorpVault`**:
-  - `HashiCorpVaultTransitEngine`, `HashiCorpVaultKvStore` (Vault HTTP API integration).
+  - `HashiCorpVaultKeyStore`, `HashiCorpVaultSecretStore`, `HashiCorpVaultClient` (Vault Transit & KV v2 REST API integration).
 - **`EricksonLopez.Security.OpenTelemetry`**:
-  - `SecurityOpenTelemetryExtensions.AddEricksonLopezSecurityInstrumentation()` (OTel Tracer & Meter integration).
+  - `SecurityOpenTelemetryExtensions.AddEricksonLopezSecurityInstrumentation()` / `AddSecurityInstrumentation()` (OTel Tracer & Meter integration).
 
 ### Tier 4: Tooling, Testing & Static Analysis
 - **`EricksonLopez.Security.Testing`**:
-  - `FakeKeyStore`, `FakeSecretStore`, `FakePasswordHasher`, `DeterministicRandomGenerator`, `SecurityAssert`.
+  - `FakeKeyStore`, `FakeSecretStore`, `FakeSecretProtector`, `FakePasswordHasher`, `DeterministicRandomNumberGenerator`, `SecurityAssert`.
 - **`EricksonLopez.Security.Analyzers`**:
-  - Roslyn Diagnostic Analyzers: `ELS0001` (constant-time comparison), `ELS0002` (`SecretBuffer` disposal), `ELS0003` (hardcoded credentials), `ELS0004` (insecure password hashers), `ELS0005` (unredacted logging).
+  - Semantic `IOperation` Roslyn Diagnostic Analyzers: `ELS0001` (`Warning`, constant-time comparison), `ELS0002` (`Warning`, `SecretBuffer` disposal), `ELS0003` (`Warning`, hardcoded credentials), `ELS0004` (`Error`, weak ciphers/hashes/PRNG), `ELS0005` (`Error`, unredacted logging/telemetry).
 
 ---
 
 ## 3. Backwards Compatibility & SemVer Governance
 
 1. **Semantic Versioning 2.0.0**:
-   - `MAJOR`: Breaking API contract alterations or algorithm deprecation removals.
+   - `MAJOR`: Breaking API contract alterations or removal of insecure legacy fallbacks (documented with migration examples in `CHANGELOG.md`).
    - `MINOR`: Backward-compatible feature additions, new cryptographic engines, or satellite adapters.
    - `PATCH`: Backward-compatible bug fixes and internal performance optimizations.
-2. **Deprecation Strategy**:
-   - Deprecated methods or types are annotated with `[Obsolete("...", error: false)]` for at least one minor release prior to removal.
-   - Migration pathways must be fully documented in `docs/` before deprecation release.
+2. **Clean-Surface Policy**:
+   - Active major releases enforce zero `[Obsolete]` symbols in the shipping solution (`scripts/verify-compliance.ps1`), providing clean breaking-change migration guides in `CHANGELOG.md` across major version boundaries.

@@ -18,6 +18,9 @@ public interface ISecretResolver
     /// </summary>
     /// <param name="secretReference">The reference URI or key string.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result{T}"/> containing the secret value.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with the secret value.
+    /// </returns>
     ValueTask<Result<Redacted<string>>> ResolveAsync(string secretReference, CancellationToken cancellationToken = default);
 }

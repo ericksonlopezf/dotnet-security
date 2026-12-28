@@ -1,6 +1,6 @@
 # Best Practices — EricksonLopez.Security
 
-> **Version**: v1.0.0  
+> **Version**: v2.0.0  
 > **Format**: Actionable security and implementation guidelines derived from the public API.
 
 ---
@@ -27,7 +27,7 @@ Set `ValidityPeriod` based on your threat model. Rotate at least every 90 days f
 `InMemoryKeyStore` is designed for development, testing, and transient workloads. In multi-instance production environments, replace it with a persistent or distributed key store.
 
 > [!IMPORTANT]
-> **Cloud Adapter Status in v1.x (ADR-011/012/013/028)**: The satellite packages `EricksonLopez.Security.Azure`, `Aws`, `HashiCorpVault`, and `GoogleCloud` currently provide in-memory `ConcurrentDictionary` test doubles and stubs to preserve Native AOT and eliminate third-party SDK dependencies in v1.x. For production deployments requiring real cloud KMS/Secret endpoints, connect via audited cloud SDKs or implement custom `IKeyStore` / `ISecretStore` implementations using your cloud provider's official libraries.
+> **Cloud KMS & Secret Adapters (`ADR-011`/`012`/`013`)**: In production, register a live cloud KMS/Vault adapter (`AddAzureKeyVaultSecurity`, `AddAwsSecurity`, `AddGoogleCloudSecurity`, or `AddHashiCorpVaultSecurity`) so data-encryption keys are envelope-wrapped by hardware/cloud KEKs. Reserve `FakeKeyStore` and `FakeSecretProtector` (`EricksonLopez.Security.Testing`) strictly for offline unit tests.
 
 ---
 
@@ -41,7 +41,7 @@ services.AddSingleton<IPasswordHasher>(sp =>
         primaryHasher: sp.GetRequiredService<Argon2idPasswordHasher>(),
         additionalHashers: [sp.GetRequiredService<Pbkdf2PasswordHasher>()]));
 ```
-Argon2id format prefix reserves the migration slot for future native memory-hard upgrades (ADR-024).
+`Argon2idPasswordHasher` implements genuine memory-hard RFC 9106 Argon2id (`64 MiB` memory, `3` iterations, `4` lanes by default via `Konscious.Security.Cryptography.Argon2`, [ADR-031](./adr/adr-031-konscious-argon2id-rfc9106-adoption.md)).
 
 > [!NOTE]
 > `AddPasswordSecurity()` registers `Pbkdf2PasswordHasher` (210,000 iterations) as primary by default. To designate `Argon2idPasswordHasher` as primary for new user credentials, configure `CompositePasswordHasher` as shown above.
@@ -83,7 +83,7 @@ await db.SaveAsync(tokenHash); // Store hash only
 var pepperKey = await keyVault.GetKeyAsync("token-pepper-key"); // byte[32]
 var hasher = new HmacSha256TokenHasher(pepperKey);
 ```
-Without pepper, a DB dump exposes all token hashes to offline attacks (rainbow tables).
+`HmacSha256TokenHasher` enforces a minimum 32-byte (256-bit) pepper key at construction time (unkeyed hashing is rejected) so a database dump never exposes token digests to offline rainbow-table attacks.
 
 ### ✅ DO: Use `OpaqueToken` for log-safe token handling
 `OpaqueToken.ToString()` returns `[REDACTED]`. Pass `OpaqueToken` through the call stack; access `.Value` only at the HTTP response boundary.
@@ -136,10 +136,10 @@ services.AddSingleton<IApiKeyStore>(sp => new DatabaseApiKeyStore(connectionStri
 
 ### ✅ DO: Replace `InMemoryKeyStore` with a persistent store in production
 ```csharp
-// Example: Custom database or cloud-backed store
-services.AddSingleton<IKeyStore>(sp => new DatabaseKeyStore(connectionString));
+// Example: Live Azure Key Vault KMS adapter or custom database store
+services.AddAzureKeyVaultSecurity(options => options.VaultUri = new Uri("https://prod-kv.vault.azure.net/"));
 ```
-*(Note: As documented in ADR-011, `AzureKeyVaultKeyStore` in v1.x is an in-memory stub; implement against Azure.Security.KeyVault.Keys for real cloud endpoints).*
+*(For offline unit tests without cloud accounts, use `FakeKeyStore` from `EricksonLopez.Security.Testing`).*
 
 ---
 
@@ -154,8 +154,8 @@ services.AddSingleton<IKeyStore>(sp => new DatabaseKeyStore(connectionString));
 ```
 Load with `CompositeSecretResolver.ResolveAsync()`. This allows switching between backends (env in dev, vault in prod) without code changes.
 
-### ❌ DON'T: Use `raw:` scheme in production
-`raw:VALUE` embeds the secret inline. Reserve it for unit tests and local development only.
+### ❌ DON'T: Enable `raw:` scheme in production
+`raw:VALUE` is disabled by default (`allowRawSecrets: false`) in `CompositeSecretResolver`. Never enable `allowRawSecrets: true` outside isolated local unit tests.
 
 ---
 
@@ -193,8 +193,8 @@ using var listener = new ActivityListener
 ActivitySource.AddActivityListener(listener);
 ```
 
-### ✅ DO: Monitor `Argon2HashingDurationMs` histogram in production
-A sudden increase signals server overload or a DoS attack targeting the password hashing endpoint. Alert on P99 > 2000ms.
+### ✅ DO: Monitor `SecurityMeter.Argon2idHashingDurationMs` histogram in production
+A sudden increase in `"security.passwords.argon2id.duration"` signals server overload or a DoS attack targeting the password hashing endpoint. Alert on P99 > 2000ms.
 
 ### ✅ DO: Alert on spikes in `PasswordVerificationsTotal` with `result=Failed` tag
 Unusual volumes of failed verifications indicate a credential stuffing attack.

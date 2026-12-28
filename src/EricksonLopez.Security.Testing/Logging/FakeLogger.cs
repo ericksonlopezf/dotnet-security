@@ -11,6 +11,9 @@ using Microsoft.Extensions.Logging;
 /// <summary>
 /// Provides a thread-safe test double implementation of <see cref="ILogger{TCategoryName}"/> for capturing and asserting on structured log output.
 /// </summary>
+/// <remarks>
+/// <c>WARNING — TEST DOUBLE ONLY (INV-24):</c> Retains unbounded log records in memory for test assertions; never use in production.
+/// </remarks>
 /// <typeparam name="TCategoryName">The logger category type.</typeparam>
 public sealed class FakeLogger<TCategoryName> : ILogger<TCategoryName>
 {
@@ -46,7 +49,7 @@ public sealed class FakeLogger<TCategoryName> : ILogger<TCategoryName>
     /// </summary>
     /// <param name="substring">The substring to look for.</param>
     /// <returns><see langword="true"/> if a matching entry was logged; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="substring"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="substring"/> is <see langword="null"/>.</exception>
     public bool HasMessage(string substring)
     {
         ArgumentNullException.ThrowIfNull(substring);
@@ -59,7 +62,7 @@ public sealed class FakeLogger<TCategoryName> : ILogger<TCategoryName>
     /// <param name="level">The expected log level.</param>
     /// <param name="substring">The substring to look for.</param>
     /// <returns><see langword="true"/> if a matching entry was logged; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="substring"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="substring"/> is <see langword="null"/>.</exception>
     public bool HasMessage(LogLevel level, string substring)
     {
         ArgumentNullException.ThrowIfNull(substring);

@@ -11,7 +11,7 @@ using EricksonLopez.Security.Abstractions.Primitives;
 /// <summary>
 /// Provides a distributed-ready adapter for <see cref="IKeyRevocationNotifier"/> that forwards key revocation broadcasts
 /// to an external message broker or distributed cache (such as Redis Pub/Sub, RabbitMQ, Kafka, or Azure Service Bus)
-/// while coordinating local in-process notification across active <see cref="IKeyRing"/> instances.
+/// while coordinating non-cancellable local in-process notification across active <see cref="IKeyRing"/> instances.
 /// </summary>
 public sealed class DelegateKeyRevocationNotifier : IKeyRevocationNotifier
 {
@@ -22,7 +22,7 @@ public sealed class DelegateKeyRevocationNotifier : IKeyRevocationNotifier
     /// Initializes a new instance of the <see cref="DelegateKeyRevocationNotifier"/> class.
     /// </summary>
     /// <param name="publishHandler">The asynchronous delegate invoked to broadcast key revocation events to an external message broker.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="publishHandler"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="publishHandler"/> is <see langword="null"/>.</exception>
     public DelegateKeyRevocationNotifier(
         Func<KeyIdentifier, KeyVersion, KeyPurpose, CancellationToken, ValueTask> publishHandler)
     {
@@ -36,8 +36,8 @@ public sealed class DelegateKeyRevocationNotifier : IKeyRevocationNotifier
         KeyPurpose purpose,
         CancellationToken cancellationToken = default)
     {
-        // 1. Invalidate local in-process key rings immediately.
-        await _localNotifier.NotifyRevokedAsync(keyId, version, purpose, cancellationToken).ConfigureAwait(false);
+        // 1. Invalidate local in-process key rings unconditionally (non-cancellable fail-closed containment).
+        await _localNotifier.NotifyRevokedAsync(keyId, version, purpose, CancellationToken.None).ConfigureAwait(false);
 
         // 2. Broadcast revocation notice to external distributed broker.
         await _publishHandler(keyId, version, purpose, cancellationToken).ConfigureAwait(false);

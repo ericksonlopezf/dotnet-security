@@ -1,12 +1,12 @@
 # Security & Cryptography Cookbook — EricksonLopez.Security
 
-> **Version**: v1.1.0  
-> **Target Frameworks**: .NET 8.0 \| .NET 9.0 \| .NET 10.0  
-> **Format**: Problem $\rightarrow$ Solution $\rightarrow$ Code Example $\rightarrow$ Technical Explanation $\rightarrow$ Common Pitfalls.
+> **Version**: v2.0.0  
+> **Target Frameworks**: `.NET 10.0 LTS` (`net10.0`) and `netstandard2.0` (`EricksonLopez.Security.Analyzers`)  
+> **Schema**: Problem, Solution, Complete Code (explicit `using`s), Explanation, Best Practices, and Common Pitfalls
 
 ---
 
-## Recipe Table of Contents
+## Table of Contents
 
 1. [Recipe 1: Encrypting and Decrypting PII with Automatic Key Lifecycle](#recipe-1-encrypting-and-decrypting-pii-with-automatic-key-lifecycle)
 2. [Recipe 2: Zero-Downtime Hot Key Rotation with Historical Decryption](#recipe-2-zero-downtime-hot-key-rotation-with-historical-decryption)
@@ -17,937 +17,1128 @@
 7. [Recipe 7: Hardening ASP.NET Core with Security Response Headers](#recipe-7-hardening-aspnet-core-with-security-response-headers)
 8. [Recipe 8: Dynamic Zero Trust Attribute-Based Access Control (ABAC)](#recipe-8-dynamic-zero-trust-attribute-based-access-control-abac)
 9. [Recipe 9: Zero-Allocation In-Memory Encryption with `SecretBuffer`](#recipe-9-zero-allocation-in-memory-encryption-with-secretbuffer)
-10. [Recipe 10: Multi-Cloud KMS Integration (Azure, AWS, HashiCorp Vault & Google Cloud)](#recipe-10-multi-cloud-kms-integration-azure-aws-hashicorp-vault--google-cloud)
-11. [Recipe 11: Zero-Downtime Password Hash Algorithm Migration (Argon2id Upgrade)](#recipe-11-zero-downtime-password-hash-algorithm-migration-argon2id-upgrade)
-12. [Recipe 12: Multi-Scheme Secret Resolution with CompositeSecretResolver](#recipe-12-multi-scheme-secret-resolution-with-compositesecretresolver)
+10. [Recipe 10: Multi-Cloud KMS Configuration (Azure, AWS, HashiCorp Vault & Google Cloud)](#recipe-10-multi-cloud-kms-configuration-azure-aws-hashicorp-vault--google-cloud)
+11. [Recipe 11: Zero-Downtime Password Hash Algorithm Migration (`CompositePasswordHasher`)](#recipe-11-zero-downtime-password-hash-algorithm-migration-compositepasswordhasher)
+12. [Recipe 12: Multi-Scheme Secret Resolution with `CompositeSecretResolver`](#recipe-12-multi-scheme-secret-resolution-with-compositesecretresolver)
 13. [Recipe 13: Token Hashing for Database-Safe Storage](#recipe-13-token-hashing-for-database-safe-storage)
 14. [Recipe 14: Hardened XML Digital Signature Verification with Anti-XSW Defenses](#recipe-14-hardened-xml-digital-signature-verification-with-anti-xsw-defenses)
-15. [Recipe 15: Outbound Webhook Security with SafeHttpClientFactory](#recipe-15-outbound-webhook-security-with-safehttpclientfactory)
-16. [Recipe 16: Tenant-Scoped Encrypted Fields with `AuthenticatedContext`](#recipe-16-tenant-scoped-encrypted-fields-with-authenticatedcontext)
-17. [Recipe 17: Zero-String Password Capture with `SecretBuffer.FromUtf8`](#recipe-17-zero-string-password-capture-with-secretbufferfromutf8)
-18. [Recipe 18: SSRF-Safe Hostname Resolution with `SafeDnsResolver`](#recipe-18-ssrf-safe-hostname-resolution-with-safednsresolver)
+15. [Recipe 15: Outbound Webhook Security with `SafeHttpClientFactory`](#recipe-15-outbound-webhook-security-with-safehttpclientfactory)
+16. [Recipe 16: Real-Time Key Revocation Notification and Immediate Cache Eviction](#recipe-16-real-time-key-revocation-notification-and-immediate-cache-eviction)
+17. [Recipe 17: Multi-Node Distributed TOTP Replay Prevention using `DelegateTotpReplayStore`](#recipe-17-multi-node-distributed-totp-replay-prevention-using-delegatetotpreplaystore)
+18. [Recipe 18: Tenant-Scoped Encrypted Fields with `AuthenticatedContext`](#recipe-18-tenant-scoped-encrypted-fields-with-authenticatedcontext)
+19. [Recipe 19: Zero-String Password Capture with `SecretBuffer.FromUtf8`](#recipe-19-zero-string-password-capture-with-secretbufferfromutf8)
+20. [Recipe 20: SSRF-Safe Hostname Resolution with `SafeDnsResolver`](#recipe-20-ssrf-safe-hostname-resolution-with-safednsresolver)
+21. [Recipe 21: Dual-Control Maker-Checker Grants & Service Credential Evaluation](#recipe-21-dual-control-maker-checker-grants--service-credential-evaluation)
+22. [Recipe 22: Versioned Secrets, Anti-Rollback Cutover & Native AOT Serialization](#recipe-22-versioned-secrets-anti-rollback-cutover--native-aot-serialization)
+23. [Recipe 23: Durable Fail-Closed PostgreSQL Revocation, DPoP & Generational Permission Caching](#recipe-23-durable-fail-closed-postgresql-revocation-dpop--generational-permission-caching)
+24. [Recipe 24: Fail-Closed CQRS Mediator Zero-Trust & Compile-Time Roslyn Analyzers](#recipe-24-fail-closed-cqrs-mediator-zero-trust--compile-time-roslyn-analyzers)
 
 ---
 
 ## Recipe 1: Encrypting and Decrypting PII with Automatic Key Lifecycle
 
 ### Problem
-You need to store Personally Identifiable Information (PII) or credit card tokens complying with PCI-DSS and GDPR, ensuring confidentiality, integrity, and tenant context isolation.
+You need to encrypt Personally Identifiable Information (PII) or sensitive billing references at rest with authenticated encryption (AEAD) and deterministic tenant context binding.
 
 ### Solution
-Use `ISecretProtector` registered via `AddEricksonLopezSecurity()`. The protector wraps AES-256-GCM and generates a versioned binary security envelope (`SecurityEnvelope`).
+Register `AddEricksonLopezSecurity()`, activate a `KeyPurpose.SecretProtection` key through `IKeyLifecycleManager`, and seal payloads using `ISecretProtector` bound to `AuthenticatedContext.ForTenant(...)`.
 
-### Code Example
+### Complete Code
 ```csharp
+using System;
 using System.Text;
-using EricksonLopez.Security;
+using System.Threading.Tasks;
 using EricksonLopez.Security.Abstractions.Cryptography;
 using EricksonLopez.Security.Abstractions.KeyManagement;
+using EricksonLopez.Security.Abstractions.Primitives;
 using EricksonLopez.Security.Abstractions.Secrets;
 using Microsoft.Extensions.DependencyInjection;
 
-// 1. Configure Dependency Injection
 var services = new ServiceCollection();
 services.AddEricksonLopezSecurity();
-using var provider = services.BuildServiceProvider();
+await using var provider = services.BuildServiceProvider();
 
 var keyLifecycle = provider.GetRequiredService<IKeyLifecycleManager>();
 var protector = provider.GetRequiredService<ISecretProtector>();
 
-// Ensure an active key exists for SecretProtection
-await keyLifecycle.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection);
+using var activeKey = (await keyLifecycle.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection)).Value;
 
-// 2. Protect sensitive data with tenant context (Associated Data - AAD)
-byte[] plaintext = Encoding.UTF8.GetBytes("TaxId: 123-45-6789; Card: 4111-2222-3333-4444");
-// AuthenticatedContext is a strongly-typed AAD struct — use ForTenant() to bind the tenant identifier
-var tenantContext = AuthenticatedContext.ForTenant("hospital-42");
+byte[] plaintext = Encoding.UTF8.GetBytes("CustomerRef: acct-9041-pii");
+var tenantAad = AuthenticatedContext.ForTenant("tenant-hospital-42");
 
-var protectResult = await protector.ProtectAsync(
-    secret: plaintext,
-    purpose: KeyPurpose.SecretProtection,
-    expectedAssociatedData: tenantContext);
-if (protectResult.IsFailure)
+var sealedResult = await protector.ProtectAsync(plaintext, KeyPurpose.SecretProtection, tenantAad);
+if (sealedResult.IsFailure)
 {
-    Console.WriteLine($"Encryption error: {protectResult.Error.Description}");
+    Console.WriteLine($"Protection failed: {sealedResult.Error.Description}");
     return;
 }
 
-byte[] encryptedEnvelope = protectResult.Value;
-
-// 3. Unprotect sensitive data
-var unprotectResult = await protector.UnprotectAsync(
-    protectedData: encryptedEnvelope,
-    expectedAssociatedData: tenantContext);
+var unprotectResult = await protector.UnprotectAsync(sealedResult.Value, tenantAad);
 if (unprotectResult.IsSuccess)
 {
-    string recovered = Encoding.UTF8.GetString(unprotectResult.Value);
-    Console.WriteLine($"Recovered PII: {recovered}");
+    var recovered = new Redacted<string>(Encoding.UTF8.GetString(unprotectResult.Value));
+    Console.WriteLine($"Recovered payload (redacted): {recovered}, Bytes={unprotectResult.Value.Length}");
 }
-
-// 4. Zero-allocation synchronous span overload
-var syncResult = protector.Protect(
-    secret: plaintext.AsSpan(),
-    purpose: KeyPurpose.SecretProtection,
-    expectedAssociatedData: tenantContext);
 ```
 
-### Technical Explanation
-- The protector binds the `tenantContext` as Authenticated Associated Data (AAD). If an attacker attempts to replay the ciphertext in a different tenant context, decryption fails immediately with `SecurityError.AuthenticationTagMismatch`.
-- Nonce generation is guaranteed unique via the system CSPRNG.
+### Explanation
+`ISecretProtector` resolves the currently `Active` key for `KeyPurpose.SecretProtection` from `KeyRing`, generates a fresh 12-byte CSPRNG nonce, seals plaintext with AES-256-GCM, and encodes metadata plus ciphertext into a self-describing versioned binary envelope (`BinarySecurityEnvelopeSerializer`). Binding `AuthenticatedContext.ForTenant(...)` prevents cross-tenant ciphertext transplantation.
+
+### Best Practices
+- Always pass an explicit `AuthenticatedContext` (`ForTenant`, `ForPurpose`, or `FromSegments`) when protecting multi-tenant data.
+- Wrap plaintext strings or sensitive values in `Redacted<T>` before logging (`ELS0005` enforcement).
 
 ### Common Pitfalls
-- **Mismatched AAD**: Supplying different AAD bytes during `UnprotectAsync` results in authentication tag mismatch. Always store or reconstruct the exact context.
+- Attempting to unprotect using a different `AuthenticatedContext` fails with `SecurityError.AuthenticationTagMismatch`.
+- Forgetting to call `GenerateAndActivateKeyAsync` (or seeding `IKeyStore`) causes `ProtectAsync` to return `SecurityError.KeyNotFound`.
 
 ---
 
 ## Recipe 2: Zero-Downtime Hot Key Rotation with Historical Decryption
 
 ### Problem
-Compliance regulations mandate quarterly cryptographic key rotation without invalidating encrypted historical database records.
+Compliance policies mandate periodic symmetric encryption key rotation without breaking reads of legacy records sealed under older key versions.
 
 ### Solution
-Invoke `IKeyLifecycleManager.RotateKeyAsync()`. The previous active key transitions to `Retired` (read-only for legacy decryption), while a newly generated version becomes `Active` for all new encryptions.
+Call `IKeyLifecycleManager.RotateKeyAsync(KeyPurpose)` to atomically promote a new `Active` key version while transitioning the prior version to `KeyStatus.Retired`.
 
-### Code Example
+### Complete Code
 ```csharp
-var keyLifecycle = provider.GetRequiredService<IKeyLifecycleManager>();
+using System.Text;
+using EricksonLopez.Security.Abstractions.Cryptography;
+using EricksonLopez.Security.Abstractions.KeyManagement;
+using EricksonLopez.Security.Abstractions.Secrets;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddEricksonLopezSecurity();
+await using var provider = services.BuildServiceProvider();
+
+var lifecycle = provider.GetRequiredService<IKeyLifecycleManager>();
 var protector = provider.GetRequiredService<ISecretProtector>();
+var aad = AuthenticatedContext.ForTenant("tenant-finance-01");
 
-// 1. Encrypt payload with Version 1
-byte[] v1Envelope = (await protector.ProtectAsync(secret: Encoding.UTF8.GetBytes("Record-V1"), purpose: KeyPurpose.SecretProtection)).Value;
+using var keyV1 = (await lifecycle.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection)).Value;
+var historicalCipher = (await protector.ProtectAsync("Legacy-Record-2025"u8.ToArray(), KeyPurpose.SecretProtection, aad)).Value;
 
-// 2. Perform Hot Key Rotation
-var rotateResult = await keyLifecycle.RotateKeyAsync(KeyPurpose.SecretProtection);
-Console.WriteLine($"New Active Key Version: {rotateResult.Value.Metadata.Version.Value}");
+using var keyV2 = (await lifecycle.RotateKeyAsync(KeyPurpose.SecretProtection)).Value;
+var modernCipher = (await protector.ProtectAsync("Modern-Record-2026"u8.ToArray(), KeyPurpose.SecretProtection, aad)).Value;
 
-// 3. Encrypt payload with Version 2
-byte[] v2Envelope = (await protector.ProtectAsync(secret: Encoding.UTF8.GetBytes("Record-V2"), purpose: KeyPurpose.SecretProtection)).Value;
-
-// 4. Decrypt both payloads seamlessly
-var decryptV1 = await protector.UnprotectAsync(protectedData: v1Envelope);
-var decryptV2 = await protector.UnprotectAsync(protectedData: v2Envelope);
-
-// Both succeed: v1 resolves retired key v1; v2 resolves active key v2
+var readOld = await protector.UnprotectAsync(historicalCipher, aad);
+var readNew = await protector.UnprotectAsync(modernCipher, aad);
+Console.WriteLine($"v1->v{keyV2.Metadata.Version}: OldOk={readOld.IsSuccess}, NewOk={readNew.IsSuccess}");
 ```
+
+### Explanation
+The envelope header records both `KeyIdentifier` and `KeyVersion`. When `UnprotectAsync` reads `historicalCipher`, `KeyRing` fetches version 1 (`KeyStatus.Retired`) and verifies decryption succeeds, whereas `ProtectAsync` always selects the single `Active` key (version 2).
+
+### Best Practices
+- Re-encrypt high-churn records lazily during read/write cycles and purge expired `Retired` keys only after retention deadlines expire.
+- Use `RevokeKeyAsync` rather than `RotateKeyAsync` during an active key compromise so legacy writes/reads are terminated immediately.
+
+### Common Pitfalls
+- Deleting retired keys prematurely permanently orphans historical envelopes.
 
 ---
 
 ## Recipe 3: Password Storage and Verification with Argon2id and Auto-Rehash
 
 ### Problem
-You need to upgrade legacy PBKDF2 password hashes to modern memory-hard Argon2id without requiring users to reset their passwords.
+You must store user passwords resilient to GPU/ASIC brute-force attacks using memory-hard RFC 9106 Argon2id and upgrade stored parameters automatically at login.
 
 ### Solution
-Inject `IPasswordHasher` (implemented by `CompositePasswordHasher`). It detects algorithm prefixes in Modular Crypt Format (MCF) and returns `PasswordVerificationResult.SuccessRehashNeeded` when an older hash algorithm is encountered.
+Use `Argon2idPasswordHasher` (or `CompositePasswordHasher` with Argon2id as primary) and evaluate `PasswordVerificationResult.SuccessRehashNeeded`.
 
-### Code Example
+### Complete Code
 ```csharp
+using System;
 using EricksonLopez.Security.Abstractions.Passwords;
+using EricksonLopez.Security.Abstractions.Primitives;
+using EricksonLopez.Security.Passwords;
+using EricksonLopez.Security.Randomness;
 
-var passwordHasher = provider.GetRequiredService<IPasswordHasher>();
+using var hasher = new Argon2idPasswordHasher(memorySizeKb: 65_536, iterations: 3, parallelism: 4);
+var ephemeralInput = "Pass!" + CryptographicRandom.Shared.GetUrlSafeString(16);
 
-// 1. Simulate existing user verification
-string candidatePassword = "UserEnteredPassword!2026";
-string storedHashFromDb = userRecord.PasswordHash;
+string storedMcfHash = hasher.HashPassword(ephemeralInput.AsSpan());
+PasswordVerificationResult verdict = hasher.VerifyPassword(ephemeralInput.AsSpan(), storedMcfHash);
+bool shouldUpgrade = verdict == PasswordVerificationResult.SuccessRehashNeeded || hasher.NeedsRehash(storedMcfHash);
 
-// Constant-time evaluation accepting ReadOnlySpan<char>
-var verification = passwordHasher.VerifyPassword(candidatePassword.AsSpan(), storedHashFromDb);
-
-if (verification == PasswordVerificationResult.Success)
-{
-    // Authenticated with modern parameters
-}
-else if (verification == PasswordVerificationResult.SuccessRehashNeeded || passwordHasher.NeedsRehash(storedHashFromDb))
-{
-    // Authenticated! Transparently upgrade hash in database to primary hasher (PBKDF2 default or Argon2id)
-    string newHash = passwordHasher.HashPassword(candidatePassword.AsSpan());
-    await db.UpdatePasswordHashAsync(userRecord.Id, newHash);
-}
-else
-{
-    // Invalid credentials
-}
+Console.WriteLine($"Algorithm={hasher.Algorithm}, Verdict={verdict}, NeedsRehash={shouldUpgrade}, Digest={new Redacted<string>(storedMcfHash)}");
 ```
+
+### Explanation
+`Argon2idPasswordHasher` derives a 16-byte CSPRNG salt per hash, runs memory-hard RFC 9106 Argon2id, formats standard PHC modular strings (`$argon2id$v=19$m=65536,t=3,p=4$...`), and verifies digests in constant time.
+
+### Best Practices
+- Wrap internet-facing login paths in `BoundedPasswordHasher` (`MaxConcurrency` + `AcquisitionTimeout`) to prevent Argon2id RAM exhaustion under credential stuffing floods.
+- Dispose `Argon2idPasswordHasher` when instantiated manually outside DI.
+
+### Common Pitfalls
+- Passing plaintext passwords as `Console.WriteLine` or `ILogger` parameters triggers compile-time `ELS0005`; always use `Redacted<string>` or omit sensitive values from logs.
 
 ---
 
 ## Recipe 4: Issuing and Verifying Scoped API Keys
 
 ### Problem
-You need to issue API keys to microservices or third-party developers with granular scopes (`orders:read`, `payments:write`) and store them securely against database dump exfiltration.
+Machine-to-machine connectors require prefix-indexed, scoped, time-bounded API keys where only HMAC-SHA256 digests are persisted in storage.
 
 ### Solution
-Use `IApiKeyGenerator` and `IApiKeyValidator`. The generator returns a structured key `{prefix}_{idHex16}_{secret24}` once, while persisting only the SHA-256 digest.
+Combine `IApiKeyGenerator`, `IApiKeyStore`, and `ApiKeyValidator` so the plaintext API key is returned once upon issuance while validation verifies scopes, expiration, revocation, and optional CIDR allowlists in constant time.
 
-### Code Example
+### Complete Code
 ```csharp
+using System;
+using System.Collections.Generic;
+using System.Net;
 using EricksonLopez.Security.Abstractions.Tokens;
+using EricksonLopez.Security.Tokens;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddEricksonLopezSecurity();
+await using var provider = services.BuildServiceProvider();
 
 var generator = provider.GetRequiredService<IApiKeyGenerator>();
-var validator = provider.GetRequiredService<IApiKeyValidator>();
 var store = provider.GetRequiredService<IApiKeyStore>();
+var tokenHasher = provider.GetRequiredService<ITokenHasher>();
+var validator = new ApiKeyValidator(store, tokenHasher);
 
-// 1. Issue key
-var issuance = generator.GenerateApiKey(
-    ownerId: "tenant-cust-99",
-    name: "Stripe Webhook Worker",
+var issued = generator.GenerateApiKey(
+    ownerId: "tenant-enterprise-42",
+    name: "Ledger Ingestion Worker",
     prefix: "ek_live",
-    lifetime: TimeSpan.FromDays(365),
-    scopes: new HashSet<string> { "orders:read", "webhooks:receive" });
+    lifetime: TimeSpan.FromDays(90),
+    scopes: new HashSet<string> { "ledger:write", "metrics:read" });
 
-// Display plaintext key to user ONCE
-Console.WriteLine($"Plaintext Key (Copy Now): {issuance.PlaintextApiKey}");
+var keyWithAllowlist = issued.Key with { AllowedCidrs = ["203.0.113.0/24"] };
+await store.SaveAsync(keyWithAllowlist);
 
-// Persist the hashed entity
-await store.SaveAsync(issuance.Key);
-
-// 2. Validate key in API pipeline
-var validationResult = await validator.ValidateApiKeyAsync(issuance.PlaintextApiKey);
-if (validationResult.IsSuccess)
-{
-    var apiKey = validationResult.Value;
-    bool hasPermission = apiKey.HasScope("orders:read");
-}
+var checkOk = await validator.ValidateApiKeyAsync(issued.PlaintextApiKey, IPAddress.Parse("203.0.113.10"));
+var checkIpDenied = await validator.ValidateApiKeyAsync(issued.PlaintextApiKey, IPAddress.Parse("198.51.100.1"));
+Console.WriteLine($"Authorized={checkOk.IsSuccess}, BlockedOutOfRange={checkIpDenied.IsFailure}");
 ```
+
+### Explanation
+`ApiKeyGenerator` mints high-entropy opaque secrets paired with a searchable `DisplayPrefix`, computes a keyed digest via `ITokenHasher`, and returns `ApiKeyGenerationResult`. `ApiKeyValidator` looks up the record by prefix, verifies expiration/revocation/CIDRs, and executes constant-time digest validation.
+
+### Best Practices
+- Display `issued.PlaintextApiKey` exactly once in the API response and persist only `issued.Key`.
+- Restrict production keys with both `Scopes` and `AllowedCidrs`.
+
+### Common Pitfalls
+- Passing plaintext API keys to logs triggers `ELS0005`; log `issued.Key.DisplayPrefix` and `issued.Key.Id` instead.
 
 ---
 
 ## Recipe 5: Multi-Factor Authentication (2FA) with RFC 6238 TOTP
 
 ### Problem
-Implement two-factor authentication compatible with Google Authenticator, Microsoft Authenticator, and 1Password, including backup single-use recovery codes.
+Interactive admin actions require time-based OTP verification (RFC 6238) alongside single-use recovery codes.
 
 ### Solution
-Inject `ITotpService` from `EricksonLopez.Security.Mfa` and use the static utility `RecoveryCodeGenerator`.
+Use `ITotpService` (`TotpService`) for provisioning `otpauth://` URIs and verifying step codes, plus `RecoveryCodeGenerator` for keyed backup recovery digests.
 
-### Code Example
+### Complete Code
 ```csharp
+using System;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using EricksonLopez.Security.Abstractions.Primitives;
 using EricksonLopez.Security.Mfa;
+using Microsoft.Extensions.DependencyInjection;
 
-var totpService = provider.GetRequiredService<ITotpService>();
-var recoveryGenerator = provider.GetRequiredService<IRecoveryCodeGenerator>();
+var services = new ServiceCollection();
+services.AddSecurityMfa();
+await using var provider = services.BuildServiceProvider();
 
-// 1. Enrollment: Generate secret and URI
-string secretKey = totpService.GenerateSecretKey(20);
-TotpSetupInfo setupInfo = totpService.GenerateSetupInfo(
-    issuer: "MyEnterpriseApp",
-    accountName: "user@example.com",
-    secretKey: secretKey);
+var totp = provider.GetRequiredService<ITotpService>();
+var opts = new TotpOptions { Digits = 8, PeriodSeconds = 30, Algorithm = TotpHashAlgorithm.Sha256, AllowedDriftSteps = 1, PreventReplay = true };
 
-string otpauthUri = setupInfo.AuthenticatorUri;
+var setup = totp.GenerateSetupInfo("EricksonLopez Platform", "operator@enterprise.example", options: opts);
+var code = totp.ComputeCode(setup.SecretKey, DateTimeOffset.UtcNow, opts);
+var verified = totp.VerifyCode(setup.SecretKey, code, DateTimeOffset.UtcNow, opts);
 
-// Generate 8 emergency recovery codes via injectable service (ADR-029)
-string[] recoveryCodes = recoveryGenerator.GenerateCodes(count: 8);
+using var recovery = new RecoveryCodeGenerator(RandomNumberGenerator.GetBytes(32));
+var backupCodes = recovery.GenerateCodes(count: 2, codeLength: 16);
+var hashes = new List<string> { recovery.ComputeCodeHash(backupCodes[0]), recovery.ComputeCodeHash(backupCodes[1]) };
+bool consumed = recovery.TryConsumeRecoveryCode(backupCodes[0], hashes);
 
-// 2. Verification during login
-string userEnteredCode = "123456";
-bool isValid = totpService.VerifyCode(secretKey, userEnteredCode);
+Console.WriteLine($"TotpValid={verified}, RecoveryConsumed={consumed}, Remaining={hashes.Count}, OtpPreview={new Redacted<string>(code)}");
 ```
+
+### Explanation
+`TotpService` computes HMAC-SHA1/256/512 codes over step windows and checks `ITotpReplayStore` when `PreventReplay = true`. `RecoveryCodeGenerator` hashes backup codes using a server pepper key so database leaks do not compromise recovery codes.
+
+### Best Practices
+- Wire `AddDistributedTotpReplayStore(...)` backed by Redis/PostgreSQL in multi-instance clusters.
+- Enforce `VerifyCodeAsync` when using asynchronous distributed replay stores.
+
+### Common Pitfalls
+- Disabling `PreventReplay` permits an attacker who captures an in-window 6/8-digit code to replay it within the remaining 30–60s step window.
 
 ---
 
 ## Recipe 6: Preventing Server-Side Request Forgery (SSRF) in Outbound HTTP
 
 ### Problem
-Your service fetches URLs submitted by users (e.g. webhooks, avatar import). Attackers may submit `http://169.254.169.254/latest/meta-data` or `http://127.0.0.1:5432` to exfiltrate cloud credentials.
+User-supplied webhook endpoints or OAuth metadata URLs can target `127.0.0.1`, cloud metadata endpoints (`169.254.169.254`), or private RFC 1918 subnets unless guarded at DNS resolution and socket connection time.
 
 ### Solution
-Configure your outbound `HttpClient` with `SafeSocketsHttpHandler` from `EricksonLopez.Security.Network`.
+Construct outbound clients via `SafeHttpClientFactory.CreateClient(...)` with `SsrfProtectionOptions`.
 
-### Code Example
+### Complete Code
 ```csharp
+using System;
 using EricksonLopez.Security.Network;
 
-var ssrfOptions = new SsrfProtectionOptions
+using var safeClient = SafeHttpClientFactory.CreateClient(options =>
 {
-    BlockLoopback = true,
-    BlockPrivateNetworks = true, // RFC 1918 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16)
-    BlockLinkLocal = true,       // 169.254.0.0/16
-    AllowedPorts = { 80, 443 }
-};
+    options.RequireHttps = true;
+    options.BlockCloudMetadata = true;
+    options.MaxRedirects = 0;
+    options.AllowedPorts.Add(443);
+    options.AllowedHostnames.Add("webhooks.partner.example");
+    options.RestrictToAllowedHostnames = true;
+    options.AllowedRanges.Add(IpAddressRange.Parse("203.0.113.0/24"));
+});
 
-using var handler = new SafeSocketsHttpHandler(ssrfOptions);
-using var client = new HttpClient(handler);
-
-// Outbound request to cloud metadata will be terminated at socket connect time:
-var response = await client.GetAsync("https://webhook.customer.com/callback");
+var loopbackRange = IpAddressRange.Parse("127.0.0.0/8");
+Console.WriteLine($"SafeHttpClient built cleanly. Loopback range: {loopbackRange}");
 ```
+
+### Explanation
+`SafeHttpClientFactory` configures `SafeSocketsHttpHandler` and `SafeDnsResolver` to validate resolved IPs against `BlockedRanges` (loopback, link-local metadata, private IPv4/IPv6 ranges) immediately before opening the TCP socket, closing TOCTOU DNS-rebinding gaps.
+
+### Best Practices
+- Keep `RequireHttps = true`, `BlockCloudMetadata = true`, and `MaxRedirects = 0` enabled on untrusted URL fetchers.
+- Use `AllowedHostnames` + `RestrictToAllowedHostnames = true` for known partner domains.
+
+### Common Pitfalls
+- Using any `AllowedIp*` suffix instead of the canonical AST property name `SsrfProtectionOptions.AllowedRanges`.
 
 ---
 
 ## Recipe 7: Hardening ASP.NET Core with Security Response Headers
 
 ### Problem
-Ensure all API and MVC responses include strict HTTP security headers (CSP, HSTS, X-Content-Type-Options, Frame-Ancestors) to satisfy OWASP ASVS and browser security audits.
+Web APIs and applications must strip server fingerprinting headers (`Server`, `X-Powered-By`), enforce CSP/HSTS/XFO defaults, and mark sensitive auth endpoints as `no-store`.
 
 ### Solution
-Register `AddSecurityAspNetCore()` and invoke `UseSecurityHeaders()`.
+Register `AddSecurityAspNetCore(...)` and mount `app.UseSecurityHeaders()` early in the middleware pipeline.
 
-### Code Example
+### Complete Code
 ```csharp
-using EricksonLopez.Security.AspNetCore;
+using EricksonLopez.Security.AspNetCore.Configuration;
+using EricksonLopez.Security.AspNetCore.Headers;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddSecurityAspNetCore(configureHeaders: headers =>
+{
+    headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none';";
+    headers.StrictTransportSecurity = "max-age=31536000; includeSubDomains; preload";
+    headers.XFrameOptions = "DENY";
+    headers.XContentTypeOptions = "nosniff";
+    headers.ReferrerPolicy = "strict-origin-when-cross-origin";
+    headers.RemoveServerFingerprintingHeaders = true;
+    headers.NoStorePathPrefixes.Add("/api/auth");
+});
 
-builder.Services.AddEricksonLopezSecurity();
-// AddSecurityAspNetCore accepts two separate optional action delegates:
-// configureHeaders: Action<SecurityHeadersOptions> and configureApiKeyAuth: Action<ApiKeyAuthenticationOptions>
-builder.Services.AddSecurityAspNetCore(
-    configureHeaders: options =>
-    {
-        options.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; object-src 'none';";
-        options.StrictTransportSecurity = "max-age=31536000; includeSubDomains; preload";
-        options.XContentTypeOptions = "nosniff";
-        options.XFrameOptions = "DENY";
-        options.ReferrerPolicy = "strict-origin-when-cross-origin";
-    });
-
-var app = builder.Build();
-
-app.UseSecurityHeaders();
-app.MapGet("/api/health", () => Results.Ok(new { status = "healthy" }));
-app.Run();
+var opts = new SecurityHeadersOptions();
+opts.NoStorePathPrefixes.Add("/api/tokens");
+Console.WriteLine($"CSP={opts.ContentSecurityPolicy}, NoStorePrefixes={opts.NoStorePathPrefixes.Count}");
 ```
+
+### Explanation
+`SecurityHeadersMiddleware` intercepts HTTP responses before headers flush, attaches hardened defense-in-depth headers, removes server banner headers, and adds `Cache-Control: no-store, no-cache` on configured sensitive path prefixes.
+
+### Best Practices
+- Apply `app.UseSecurityHeaders()` ahead of static files and authentication middlewares so 401/403 responses also carry security headers.
+
+### Common Pitfalls
+- Placing header middleware after exception-handling or auth challenge short-circuits leaves error payloads unprotected.
 
 ---
 
 ## Recipe 8: Dynamic Zero Trust Attribute-Based Access Control (ABAC)
 
 ### Problem
-Role-Based Access Control (RBAC) is insufficient: authorization decisions depend dynamically on resource sensitivity, classification, time of day, and network security level.
+Role checks alone cannot enforce contextual restrictions (actor MFA state, security clearance vs resource sensitivity, sanctioned IP/geolocation, or time windows).
 
 ### Solution
-Use `AbacPolicyEngine` from `EricksonLopez.Security.ZeroTrust` with Deny-Overrides resolution.
+Model policies with `AbacRule.PermitIf` / `AbacRule.DenyIf`, set `AbacCombiningAlgorithm.DenyOverrides`, and evaluate an `AbacContext` through `AbacPolicyEngine`.
 
-### Code Example
+### Complete Code
 ```csharp
+using System;
 using EricksonLopez.Security.ZeroTrust;
 
-var engine = provider.GetRequiredService<IAbacPolicyEngine>();
+var denyNonMfaAdmin = AbacRule.DenyIf(
+    "RULE_DENY_ADMIN_NO_MFA",
+    ctx => ctx.Get<string>(AbacAttributeCategory.Subject, "Role") == "Admin"
+           && !ctx.Get<bool>(AbacAttributeCategory.Subject, "MfaVerified"),
+    "Administrative execution requires verified MFA.");
 
-var context = new AbacContext(
-    subjectAttributes: new Dictionary<string, object>
-    {
-        ["role"] = "FinancialAuditor",
-        ["clearanceLevel"] = 3
-    },
-    resourceAttributes: new Dictionary<string, object>
-    {
-        ["resourceType"] = "QuarterlyLedger",
-        ["confidentiality"] = "High",
-        ["tenantId"] = "finance-corp"
-    },
-    environmentAttributes: new Dictionary<string, object>
-    {
-        ["networkZone"] = "CorporateVPN",
-        ["hourOfDay"] = 14
-    });
+var allowClearedAccess = AbacRule.PermitIf(
+    "RULE_PERMIT_CLEARANCE",
+    ctx => ctx.Get<int>(AbacAttributeCategory.Subject, "Clearance")
+           >= ctx.Get<int>(AbacAttributeCategory.Resource, "Classification"),
+    "Actor clearance satisfies resource classification.");
 
-var decision = engine.Evaluate(context, registeredPolicies);
+var policy = new AbacPolicy(
+    "POLICY_ZERO_TRUST_LEDGER",
+    [denyNonMfaAdmin, allowClearedAccess],
+    AbacCombiningAlgorithm.DenyOverrides);
 
-if (decision == AbacDecision.Permit)
-{
-    // Access granted
-}
+var engine = new AbacPolicyEngine();
+var context = new AbacContext()
+    .WithSubject("Role", "Admin")
+    .WithSubject("MfaVerified", true)
+    .WithSubject("Clearance", 4)
+    .WithResource("Classification", 3)
+    .WithEnvironment("Country", "US")
+    .WithAction("ApproveSettlement");
+
+AbacDecision verdict = engine.Evaluate(context, [policy]);
+Console.WriteLine($"Status={verdict.Status}, Permitted={verdict.IsPermitted}, Rule={verdict.MatchedRuleId}");
 ```
+
+### Explanation
+Under NIST SP 800-162 Deny-Overrides semantics, any matching `DenyIf` rule immediately vetoes authorization regardless of `PermitIf` rules, and missing attributes default to deny when no rule permits.
+
+### Best Practices
+- Express high-risk invariants (MFA required, geo-fencing, suspended tenants) as explicit `DenyIf` rules.
+
+### Common Pitfalls
+- Relying on `PermitOverrides` on privileged workflows allows accidental bypasses if multiple policies overlap.
 
 ---
 
 ## Recipe 9: Zero-Allocation In-Memory Encryption with `SecretBuffer`
 
 ### Problem
-High-throughput services encrypting thousands of payloads per second must avoid garbage collection pressure and ensure key material is scrubbed from RAM.
+Long-lived `byte[]` secret material persists in the managed heap until garbage collection, increasing exposure window during memory dumps.
 
 ### Solution
-Use span overloads of `IAuthenticatedEncryptionEngine` and allocate buffers using stackalloc or `SecretBuffer`.
+Store transient keys or unwrapped secrets inside `SecretBuffer` (`ISecretBuffer`) scoped with `using`, scrubbing bytes via `CryptographicOperations.ZeroMemory` on exit.
 
-### Code Example
+### Complete Code
 ```csharp
+using System;
 using System.Security.Cryptography;
-using EricksonLopez.Security.Abstractions.Cryptography;
+using EricksonLopez.Security.Cryptography;
 using EricksonLopez.Security.Memory;
 
-var engine = provider.GetRequiredService<IAuthenticatedEncryptionEngine>();
+using var keyBuf = SecretBuffer.CreateRandom(32);
+using var plainBuf = SecretBuffer.CreateRandom(48);
 
-// Allocate key in managed pool with guaranteed zeroing on disposal
-using var secretKey = new SecretBuffer(32);
-RandomNumberGenerator.Fill(secretKey.GetWritableSpan());
+var aes = AesGcmEncryptionEngine.Shared;
+var enc = aes.Encrypt(plainBuf.Span, keyBuf.Span).Value;
+var recoveredDest = new byte[enc.Ciphertext.Length];
+var dec = aes.Decrypt(enc.Ciphertext.Span, keyBuf.Span, enc.Nonce.Span, enc.Tag.Span, recoveredDest);
 
-ReadOnlySpan<byte> plaintext = stackalloc byte[] { 0x01, 0x02, 0x03, 0x04 };
-ReadOnlySpan<byte> nonce = stackalloc byte[12];
-Span<byte> ciphertext = stackalloc byte[plaintext.Length];
-Span<byte> tag = stackalloc byte[16];
-
-// Direct span encryption - 0 Bytes allocated on GC heap
-var result = engine.Encrypt(plaintext, secretKey.Span, default);
+Console.WriteLine($"DecryptSuccess={dec.IsSuccess}, BufferCapacity={keyBuf.Length}");
 ```
 
----
+### Explanation
+`SecretBuffer` exposes `Span` / `GetWritableSpan()` directly for zero-allocation stack/span crypto operations (`AesGcmEncryptionEngine.Decrypt`) and deterministically zeroes its internal pinned/managed storage upon `Dispose()`.
 
-## Recipe 10: Multi-Cloud KMS Integration (Azure, AWS, HashiCorp Vault & Google Cloud)
-
-### Problem
-Store master keys in managed cloud HSM services (Azure Key Vault, AWS KMS, HashiCorp Vault, Google Cloud KMS) while keeping the same application code across cloud providers.
-
-### Solution
-Swap the satellite adapter package in your service registration without altering business logic.
-
-> [!NOTE]
-> **Implementation Status (v1.x)**: In v1.x, the cloud adapters (`EricksonLopez.Security.Azure`, `Aws`, `HashiCorpVault`, `GoogleCloud`) provide high-performance in-memory implementations that model the `IKeyStore` and `ISecretStore` contracts for development, testing, and architecture decoupling. Direct HTTP/gRPC integration with cloud vendor SDKs is scheduled for v2.x.
-
-### Code Example
-For Azure Key Vault:
-```csharp
-using Microsoft.Extensions.DependencyInjection;
-using EricksonLopez.Security.Azure;
-
-builder.Services.AddAzureKeyVaultSecurity(options =>
-{
-    options.VaultUri = new Uri("https://my-company-vault.vault.azure.net/");
-    options.SecretPrefix = "app-";
-    options.EnableDevelopmentInMemoryStub = true;
-});
-```
-
-For AWS KMS & Secrets Manager:
-```csharp
-using Microsoft.Extensions.DependencyInjection;
-using EricksonLopez.Security.Aws;
-
-builder.Services.AddAwsSecurity(options =>
-{
-    options.KmsKeyId = "arn:aws:kms:us-east-1:123456789012:key/4fecdac2-ba87-4e98";
-    options.Region = "us-east-1";
-    options.SecretPrefix = "prod/";
-    options.EnableDevelopmentInMemoryStub = true;
-});
-```
-
-For HashiCorp Vault (Transit & KV v2):
-```csharp
-using Microsoft.Extensions.DependencyInjection;
-using EricksonLopez.Security.HashiCorpVault;
-
-builder.Services.AddHashiCorpVaultSecurity(options =>
-{
-    options.VaultUrl = new Uri("https://vault.internal.corp:8200/");
-    options.TransitMountPath = "transit";
-    options.KvMountPath = "secret";
-    options.SecretPathPrefix = "app-security/";
-    options.EnableDevelopmentInMemoryStub = true;
-});
-```
-
-For Google Cloud KMS & Secret Manager:
-```csharp
-using Microsoft.Extensions.DependencyInjection;
-using EricksonLopez.Security.GoogleCloud;
-
-builder.Services.AddGoogleCloudSecurity(options =>
-{
-    options.ProjectId = "enterprise-sec-prod";
-    options.LocationId = "global";
-    options.KeyRingId = "banking-keys";
-    options.SecretPrefix = "sec_";
-    options.EnableDevelopmentInMemoryStub = true;
-});
-```
-Your business logic continues injecting `IKeyStore` or `ISecretProtector` identically.
-
----
-
-## Recipe 11: Zero-Downtime Password Hash Algorithm Migration (Argon2id Upgrade)
-
-### Problem
-You have a production system using PBKDF2 for password hashing and need to migrate to Argon2id without forcing all users to reset their passwords and without a maintenance window.
-
-### Solution
-Use `CompositePasswordHasher` to transparently route verification to the correct algorithm based on the modular crypt format prefix. Users with legacy PBKDF2 hashes receive `SuccessRehashNeeded`, which your login handler uses to transparently upgrade the stored hash to Argon2id on the next successful login.
-
-### Code Example
-```csharp
-using EricksonLopez.Security.Passwords;
-using EricksonLopez.Security.Abstractions.Passwords;
-
-// Configure CompositePasswordHasher with Argon2id as primary
-var argon2Primary = new Argon2idPasswordHasher(
-    memorySizeKb: 65536,  // 64MB
-    iterations: 3,
-    parallelism: 4);
-
-var passwordHasher = new CompositePasswordHasher(
-    primaryHasher: argon2Primary,
-    additionalHashers: [Pbkdf2PasswordHasher.Default]);
-
-// Login flow
-async Task<bool> AuthenticateAsync(string username, string plainPassword, string storedHash)
-{
-    var result = passwordHasher.VerifyPassword(plainPassword.AsSpan(), storedHash);
-
-    if (result == PasswordVerificationResult.Failed)
-    {
-        return false;
-    }
-
-    if (result == PasswordVerificationResult.SuccessRehashNeeded)
-    {
-        // Transparently upgrade hash on successful login
-        var newHash = passwordHasher.HashPassword(plainPassword.AsSpan());
-        await SaveUpdatedHash(username, newHash);  // persist Argon2id hash
-    }
-
-    return true;
-}
-```
+### Best Practices
+- Always bind `SecretBuffer` / `ISecretBuffer` / `CryptographicKey` with `using` (`ELS0002`).
 
 ### Common Pitfalls
-- **Never delete legacy hashers from the composite** until all users have authenticated at least once after the migration.
-- **Don't lock NeedsRehash checks** — `CompositePasswordHasher.NeedsRehash()` always delegates to the primary hasher's criteria.
+- Copying `.Span.ToArray()` into un-scrubbed arrays negates the zero-retention benefit of `SecretBuffer`.
 
 ---
 
-## Recipe 12: Multi-Scheme Secret Resolution with CompositeSecretResolver
+## Recipe 10: Multi-Cloud KMS Configuration (Azure, AWS, HashiCorp Vault & Google Cloud)
 
 ### Problem
-Your application needs to load secrets from multiple backends — environment variables in local development, and a KMS/Vault store in production — using a single consistent URI-based API.
+Production deployments across cloud providers need unified `IKeyStore`, `ISecretStore`, and `IKmsKeyWrappingProvider` DI registrations configured strictly from `IConfiguration` or managed identities.
 
 ### Solution
-Use `CompositeSecretResolver` with prefixed URI schemes. The resolver automatically dispatches to the correct backend based on the `env:`, `store:`, or `raw:` URI prefix.
+Load non-sensitive coordinates via `IConfiguration` and invoke the provider-specific extensions (`AddAzureKeyVaultSecurity`, `AddAwsSecurity`, `AddHashiCorpVaultSecurity`, `AddGoogleCloudSecurity`).
 
-### Code Example
+### Complete Code
 ```csharp
-using EricksonLopez.Security.Secrets;
-using EricksonLopez.Security.Abstractions.Secrets;
+using System;
+using EricksonLopez.Security.Aws;
+using EricksonLopez.Security.Azure;
+using EricksonLopez.Security.GoogleCloud;
+using EricksonLopez.Security.HashiCorpVault;
+using EricksonLopez.Security.KeyManagement;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
-// Build resolver with env: and store: backends
-var envStore = new EnvironmentSecretStore(prefix: "APP_");
-var resolver = new CompositeSecretResolver(secretStore: myDatabaseSecretStore, envStore: envStore);
+IConfiguration cfg = new ConfigurationBuilder().Build();
+var services = new ServiceCollection();
 
-// Resolve from environment variable (local/CI)
-var dbPassword = await resolver.ResolveAsync("env:Database:Password");
-if (dbPassword.IsSuccess)
+services.AddAzureKeyVaultSecurity(o =>
 {
-    Console.WriteLine(dbPassword.Value.UnsafeValue);  // explicit opt-in to access value
-}
+    o.VaultUri = new Uri(cfg["Kms:Azure:VaultUri"] ?? "https://example-vault.vault.azure.net/");
+    o.KeyEncryptionKeyName = cfg["Kms:Azure:KekName"] ?? "master-kek";
+    o.KeyWrappingProvider = LocalAesGcmKmsKeyWrappingProvider.CreateEphemeral();
+});
 
-// Resolve from registered store (production Vault/KMS)
-var apiKey = await resolver.ResolveAsync("store:third-party-api-key");
+services.AddAwsSecurity(o =>
+{
+    o.Region = cfg["Kms:Aws:Region"] ?? "us-east-1";
+    o.KmsKeyId = cfg["Kms:Aws:KeyId"] ?? "alias/enterprise-kek";
+});
 
-// Resolve inline (unit tests only — never use in production)
-var testSecret = await resolver.ResolveAsync("raw:SuperSecretForTestsOnly");
+services.AddHashiCorpVaultSecurity(o =>
+{
+    o.VaultUrl = new Uri(cfg["Kms:Vault:Url"] ?? "https://vault.internal.example.invalid:8200/");
+    o.TransitKeyName = cfg["Kms:Vault:TransitKey"] ?? "app-kek";
+    o.AppRoleMountPath = "approle";
+});
+
+services.AddGoogleCloudKmsKeyWrapping(o =>
+{
+    o.ProjectId = cfg["Kms:Gcp:ProjectId"] ?? "enterprise-sec-project";
+    o.LocationId = "global";
+    o.KeyRingId = cfg["Kms:Gcp:KeyRingId"] ?? "app-keyring";
+    o.KmsCryptoKeyId = cfg["Kms:Gcp:CryptoKeyId"] ?? "app-kek";
+});
+
+Console.WriteLine($"Registered KMS service descriptors: {services.Count}");
 ```
 
-### Technical Explanation
-- `raw:` — Direct value passthrough. Zero I/O. Dev and test only.
-- `env:VAR_NAME` — Reads `APP_VAR_NAME` from environment. Key normalization: `.`, `:`, `-` → `_`, UPPER_CASE.
-- `store:SECRET_NAME` — Delegates to the injected `ISecretStore` (Azure Key Vault, AWS Secrets Manager, HashiCorp Vault, etc.).
-- Default (no scheme) — Delegates directly to `ISecretStore`.
+### Explanation
+Each satellite package translates `EricksonLopez.Security.Abstractions` port contracts (`IKeyStore`, `ISecretStore`, `IKmsKeyWrappingProvider`) onto official vendor SDKs or authenticated HTTP REST engines while enforcing `SecurityError` Result wrapping.
+
+### Best Practices
+- Use cloud workload identities (`Credential` / IAM roles / AppRole) rather than static bearer tokens in production (`ELS0003`).
+
+### Common Pitfalls
+- Hardcoding Vault tokens or connection strings in source code triggers `ELS0003`.
+
+---
+
+## Recipe 11: Zero-Downtime Password Hash Algorithm Migration (`CompositePasswordHasher`)
+
+### Problem
+An existing system holds legacy PBKDF2-SHA256 digests alongside modern PBKDF2-SHA512 hashes, and you want logins to transparently migrate toward RFC 9106 Argon2id.
+
+### Solution
+Configure `CompositePasswordHasher` with `Argon2idPasswordHasher.Default` as primary and `Pbkdf2PasswordHasher.Default` / `LegacyPbkdf2PasswordHasher.Default` as secondary verifiers.
+
+### Complete Code
+```csharp
+using System;
+using EricksonLopez.Security.Abstractions.Passwords;
+using EricksonLopez.Security.Passwords;
+using EricksonLopez.Security.Randomness;
+
+using var composite = new CompositePasswordHasher(
+    primaryHasher: Argon2idPasswordHasher.Default,
+    additionalHashers: [Pbkdf2PasswordHasher.Default, LegacyPbkdf2PasswordHasher.Default]);
+
+var candidate = "Migrate!" + CryptographicRandom.Shared.GetUrlSafeString(12);
+string oldPbkdf2Digest = Pbkdf2PasswordHasher.Default.HashPassword(candidate.AsSpan());
+
+PasswordVerificationResult outcome = composite.VerifyPassword(candidate.AsSpan(), oldPbkdf2Digest);
+if (outcome == PasswordVerificationResult.SuccessRehashNeeded)
+{
+    string upgradedArgon2Digest = composite.HashPassword(candidate.AsSpan());
+    Console.WriteLine($"Upgraded to {composite.Algorithm}; digest length={upgradedArgon2Digest.Length}");
+}
+```
+
+### Explanation
+`CompositePasswordHasher` inspects the PHC prefix of the stored digest, routes verification to the matching algorithm, and emits `SuccessRehashNeeded` whenever a non-primary algorithm matched.
+
+### Best Practices
+- Persist `upgradedArgon2Digest` asynchronously on login only after verification returns `SuccessRehashNeeded`.
+
+### Common Pitfalls
+- Checking `outcome == PasswordVerificationResult.Success` instead of accepting `SuccessRehashNeeded` locks out legacy users during migration.
+
+---
+
+## Recipe 12: Multi-Scheme Secret Resolution with `CompositeSecretResolver`
+
+### Problem
+Local development reads environment variables or inline dev overrides while production resolves named entries from a Vault/Key Vault `ISecretStore`.
+
+### Solution
+Compose `CompositeSecretResolver` over your `ISecretStore` + `EnvironmentSecretStore` and resolve `env:` / `store:` references.
+
+### Complete Code
+```csharp
+using System;
+using EricksonLopez.Security.Secrets;
+
+var envStore = new EnvironmentSecretStore(prefix: "APP_");
+Environment.SetEnvironmentVariable("APP_SERVICE_ENDPOINT", "https://api.internal.example");
+
+var resolver = new CompositeSecretResolver(envStore, envStore, allowRawSecrets: false);
+var envRes = await resolver.ResolveAsync("env:Service:Endpoint");
+var blockedRaw = await resolver.ResolveAsync("raw:InlineOverride");
+
+Console.WriteLine($"EnvResolved={envRes.IsSuccess}, RawRejectedByDefault={blockedRaw.IsFailure}");
+```
+
+### Explanation
+With `allowRawSecrets: false` (default fail-closed behavior), `raw:` URIs are rejected in production, while `env:` maps colons to underscores and `store:` delegates to `ISecretStore.GetSecretAsync`.
+
+### Best Practices
+- Leave `allowRawSecrets: false` in production builds so plain literal secrets cannot accidentally slip into configuration.
+
+### Common Pitfalls
+- Prefixing `EnvironmentSecretStore` improperly (`APP_` requires `APP_*` uppercase OS variables with colons normalized to `_`).
 
 ---
 
 ## Recipe 13: Token Hashing for Database-Safe Storage
 
 ### Problem
-You need to issue opaque security tokens (session tokens, API tokens, etc.) and store them for later validation without exposing the plaintext token if the database is compromised.
+Session tokens, refresh tokens, and password reset tokens must never be stored in plaintext inside relational databases.
 
 ### Solution
-Use `HmacSha256TokenHasher` with a server-side pepper key. Store only the hash. When validating, rehash the candidate token and compare in constant time.
+Hash high-entropy opaque tokens with `HmacSha256TokenHasher` using a >= 256-bit HMAC key and verify lookups with `VerifyToken`.
 
-### Code Example
+### Complete Code
 ```csharp
-using EricksonLopez.Security.Tokens;
+using System;
+using System.Security.Cryptography;
+using EricksonLopez.Security.Abstractions.Primitives;
 using EricksonLopez.Security.Randomness;
+using EricksonLopez.Security.Tokens;
 
-// Initialize with pepper key loaded from KMS (never hardcoded)
-var pepperKey = LoadPepperFromKms();  // byte[32]
-var tokenHasher = new HmacSha256TokenHasher(pepperKey);
+byte[] pepper = RandomNumberGenerator.GetBytes(32);
+using var tokenHasher = new HmacSha256TokenHasher(pepper);
 
-// Issue token
-var rawToken = CryptographicRandom.Shared.GenerateHexToken(32);  // 64-char hex string
-var tokenHash = tokenHasher.HashToken(rawToken.AsSpan());
+string opaqueToken = "rt_" + CryptographicRandom.Shared.GetUrlSafeString(32);
+string storedDigest = tokenHasher.HashToken(opaqueToken.AsSpan());
+bool matched = tokenHasher.VerifyToken(opaqueToken.AsSpan(), storedDigest);
 
-// Persist only the hash to database
-await db.ExecuteAsync(
-    "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (@hash, @uid, @exp)",
-    new { hash = tokenHash, uid = userId, exp = DateTime.UtcNow.AddDays(30) });
-
-// Send rawToken to the user (never the hash)
-var cookieValue = $"session={rawToken}";
-
-// Validation flow
-var candidateToken = GetTokenFromRequest(httpContext);
-var storedHash = await db.QuerySingleAsync<string>(
-    "SELECT token_hash FROM sessions WHERE token_hash = @hash",
-    new { hash = tokenHasher.HashToken(candidateToken.AsSpan()) });
-
-bool isValid = tokenHasher.VerifyToken(candidateToken.AsSpan(), storedHash);
+Console.WriteLine($"TokenDigestLen={storedDigest.Length}, Verified={matched}, Preview={new Redacted<string>(storedDigest)}");
 ```
 
-### Technical Explanation
-- **Pepper key** (`HmacSha256TokenHasher(pepperKey)`) adds a server-side HMAC secret. Even if the database is dumped, the attacker cannot reverse the hashes without the pepper key.
-- **Without pepper** (`new HmacSha256TokenHasher()`) uses plain SHA-256. Adequate for non-credential tokens where no server-side secret is available.
-- **Constant-time comparison**: `VerifyToken` uses `ConstantTimeComparer.FixedTimeEquals` — resistant to timing side-channel attacks.
-- **Never store or log the raw token**. Only persist the hex hash.
+### Explanation
+`HmacSha256TokenHasher` prevents offline rainbow-table recovery if the database is leaked and performs digest equality checks via `CryptographicOperations.FixedTimeEquals`.
+
+### Best Practices
+- Dispose `HmacSha256TokenHasher` on shutdown so pepper key bytes are scrubbed cleanly.
+
+### Common Pitfalls
+- Comparing stored hex strings using standard `==` instead of `VerifyToken` introduces timing side channels (`ELS0001`).
 
 ---
 
 ## Recipe 14: Hardened XML Digital Signature Verification with Anti-XSW Defenses
 
 ### Problem
-You need to verify XML documents or SAML 2.0 assertions that include digital signatures (W3C XML-DSig / RFC 3275), but traditional validators are vulnerable to XML Signature Wrapping (XSW) attacks where attackers inject malicious elements outside the signed node.
+XML assertions or signed business payloads are vulnerable to XML Signature Wrapping (XSW) and DTD external entity injection (XXE) unless canonicalized and verified strictly.
 
 ### Solution
-Use `IXmlDigitalSignatureVerifier` / `XmlDigitalSignatureVerifier`. It validates signatures against custom trust anchors and extracts the authentic signed `XmlElement` safely.
+Use `XmlDigitalSignatureService.Instance` with `XmlSigningOptions` and `XmlVerificationOptions` (`RequireRootElementCoverage = true`, `AllowMultipleSignatures = false`, `CustomTrustAnchors`).
 
-### Code Example
+### Complete Code
 ```csharp
+using System;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Xml;
 using EricksonLopez.Security.Cryptography.XmlDSig;
 
-IXmlDigitalSignatureVerifier verifier = XmlDigitalSignatureService.Instance;
+using var rsa = RSA.Create(2048);
+var req = new CertificateRequest("CN=XmlSigner, O=EricksonLopez", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
 
-// Load untrusted XML document
-var xmlDoc = new XmlDocument { PreserveWhitespace = true };
-xmlDoc.LoadXml(rawXmlPayload);
+var xmlSvc = XmlDigitalSignatureService.Instance;
+string xml = "<Order Id=\"ord-100\"><Amount>2500.00</Amount></Order>";
 
-// Configure verification options with custom trust anchors
-var options = new XmlVerificationOptions();
-options.CustomTrustAnchors.Add(trustedRootCertificate);
-
-// Verify signature and extract genuine signed element
-XmlVerificationResult result = verifier.VerifyAndExtractSignedElement(xmlDoc, options);
-
-if (!result.IsValid)
+var signed = xmlSvc.SignXml(xml, cert, new XmlSigningOptions
 {
-    throw new InvalidOperationException($"XML signature verification failed: {result.FailureReason}");
-}
+    IncludeKeyInfo = true,
+    CanonicalizationMethod = XmlDSigConstants.ExcC14nTransformUrl,
+    SignatureMethod = XmlDSigConstants.RsaSha256Url,
+    DigestMethod = XmlDSigConstants.Sha256DigestUrl,
+});
 
-// Consume only the securely verified element
-XmlElement signedNode = result.SignedElement!;
-Console.WriteLine($"Verified node: {signedNode.Name}, Signer: {result.SigningCertificate?.Subject}");
+var doc = new XmlDocument { PreserveWhitespace = true };
+doc.LoadXml(signed.Value);
+var extracted = xmlSvc.VerifyAndExtractSignedElement(doc, cert, new XmlVerificationOptions
+{
+    RequireTrustedCertificate = true,
+    RequireRootElementCoverage = true,
+    AllowMultipleSignatures = false,
+    AllowDuplicateIds = false,
+    CustomTrustAnchors = { cert },
+});
+
+Console.WriteLine($"SignedOk={signed.IsSuccess}, ExtractedTrusted={extracted.IsSuccess}");
 ```
 
-### Technical Explanation
-- Anti-XSW validation ensures that the signature covers the intended payload and prevents clone/relocation vulnerabilities.
-- `XmlVerificationOptions` allows specifying pinned trust anchors (`CustomTrustAnchors`) rather than relying on machine-wide roots.
+### Explanation
+`VerifyAndExtractSignedElement` enforces exclusive canonicalization, validates certificate trust anchors, prevents duplicate `Id` attributes, rejects multi-signature confusion, and extracts solely the cryptographically covered element—neutralizing XSW element-shadowing attacks.
+
+### Best Practices
+- Always consume the element returned by `VerifyAndExtractSignedElement`, never the unverified outer `XmlDocument`.
 
 ### Common Pitfalls
-- **Ignoring SignedElement**: Consuming nodes from the outer unverified DOM tree rather than `result.SignedElement` allows XSW spoofing. Always process `result.SignedElement`.
+- Reading XML nodes directly from the input DOM before calling `VerifyAndExtractSignedElement` allows unsigned sibling elements to trick downstream parsers.
 
 ---
 
-## Recipe 15: Outbound Webhook Security with SafeHttpClientFactory
+## Recipe 15: Outbound Webhook Security with `SafeHttpClientFactory`
 
 ### Problem
-Your microservice invokes external webhook URLs provided by end-users or third parties. Without strict validation, attackers can supply `http://169.254.169.254/` (cloud metadata) or `http://127.0.0.1:6379` (internal Redis) to execute Server-Side Request Forgery (SSRF) attacks.
+Dispatching tenant-configured webhooks over outbound HTTP exposes internal control planes unless redirects, ports, and CIDR blocks are restricted.
 
 ### Solution
-Use `SafeHttpClientFactory.CreateClient()` with strict hostname allowlists and IP range blocking.
+Create a hardened `HttpClient` per webhook profile via `SafeHttpClientFactory.CreateClient(...)`.
 
-### Code Example
+### Complete Code
 ```csharp
-using System.Net.Http.Json;
+using System;
+using System.Net.Http;
+using System.Threading.Tasks;
 using EricksonLopez.Security.Network;
 
-// Create hardened client with strict hostname filtering
-using HttpClient client = SafeHttpClientFactory.CreateClient(options =>
+using HttpClient webhookClient = SafeHttpClientFactory.CreateClient(opts =>
 {
-    options.RestrictToAllowedHostnames = true;
-    options.AllowedHostnames.Add("webhook.trusted-partner.com");
-    options.AllowedHostnames.Add("api.partner-service.org");
+    opts.RequireHttps = true;
+    opts.AllowInsecureHttp = false;
+    opts.MaxRedirects = 0;
+    opts.BlockCloudMetadata = true;
+    opts.AllowedPorts.Add(443);
 });
 
-// Outbound request is validated at socket connection time
-var response = await client.PostAsJsonAsync("https://webhook.trusted-partner.com/events", new
+try
 {
-    EventType = "payment.completed",
-    Amount = 450.00m
-});
+    _ = await webhookClient.GetAsync("http://127.0.0.1/internal-admin");
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"Webhook SSRF guard rejected insecure loopback target: {ex.GetType().Name}");
+}
 ```
 
-### Technical Explanation
-- `SafeSocketsHttpHandler` hooks into socket creation and validates the resolved IP address immediately prior to connection establishment.
-- Mitigates DNS rebinding: Even if a malicious domain points initially to a public IP and rebinds to `127.0.0.1`, the socket validator catches and aborts the connection.
+### Explanation
+`SafeSocketsHttpHandler` inspects both scheme/port policies and DNS-resolved IP addresses at connect time, failing immediately on prohibited destinations before any TCP packet leaves the host.
+
+### Best Practices
+- Disable automatic redirects (`MaxRedirects = 0`) on outbound webhook deliveries so a 302 response cannot redirect onto an internal subnet.
 
 ### Common Pitfalls
-- **Relying solely on URL string checks**: Attackers use DNS rebinding or alternate representations (`http://0x7f000001/`). Always validate resolved IP addresses at the socket level.
+- Sharing a plain `new HttpClient()` alongside SSRF-guarded code bypasses DNS/IP checks.
 
 ---
 
-## Recipe 16: Real-Time Key Revocation Notification & Immediate Cache Eviction in Clusters
+## Recipe 16: Real-Time Key Revocation Notification and Immediate Cache Eviction
 
 ### Problem
-When a cryptographic key is compromised, relying on cache TTL expiration leaves a critical vulnerability window where revoked keys can still be used for encryption or decryption until the in-memory cache expires.
+When an active encryption key is compromised and revoked on node A, cached copies inside `KeyRing` on other worker threads or cluster nodes must be invalidated immediately.
 
 ### Solution
-Use `IKeyRevocationNotifier` and `InProcessKeyRevocationNotifier` combined with `KeyLifecycleManager` and `KeyRing`. When `RevokeKeyAsync()` is called, the manager broadcasts a revocation signal, and all registered `KeyRing` instances immediately scrub sensitive key material with `CryptographicOperations.ZeroMemory()` and evict the key from cache without waiting for TTL expiration.
+Wire `IKeyRevocationNotifier` (`InProcessKeyRevocationNotifier` or `DelegateKeyRevocationNotifier`) into `KeyRing` and `KeyLifecycleManager`, and call `EmergencyRevokeAsync` or `RevokeKeyAsync`.
 
-### Code Example
+### Complete Code
 ```csharp
 using System;
 using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
 using EricksonLopez.Security.Abstractions.KeyManagement;
-using EricksonLopez.Security.Abstractions.Primitives;
 using EricksonLopez.Security.KeyManagement;
 
-// 1. Configure DI with real-time revocation notifier
-var services = new ServiceCollection();
-services.AddEricksonLopezSecurity(); // Registers IKeyRevocationNotifier and InProcessKeyRevocationNotifier
-using var sp = services.BuildServiceProvider();
+var store = new InMemoryKeyStore();
+var notifier = new InProcessKeyRevocationNotifier();
+using var keyRing = new KeyRing(store, new KeyRingOptions { CacheTtl = TimeSpan.FromMinutes(15) }, notifier);
+using var lifecycle = new KeyLifecycleManager(store, null, false, notifier);
 
-var keyLifecycle = sp.GetRequiredService<IKeyLifecycleManager>();
-var keyRing = sp.GetRequiredService<IKeyRing>();
-var notifier = sp.GetRequiredService<IKeyRevocationNotifier>();
+bool evictionObserved = false;
+using var subscription = notifier.Subscribe((id, ver, purpose) => evictionObserved = true);
 
-// 2. Subscribe an optional distributed bus listener or logging audit
-using var subscription = notifier.Subscribe((revokedKeyId, version, purpose) =>
-{
-    Console.WriteLine($"[EMERGENCY REVOCATION] Key {revokedKeyId}:{version} revoked for purpose {purpose}. Evicting cache.");
-});
+using var key = (await lifecycle.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection)).Value;
+_ = await lifecycle.EmergencyRevokeAsync(key.Metadata.KeyId, key.Metadata.Version, "Suspected host compromise");
+var lookupAfterRevoke = await keyRing.GetKeyAsync(key.Metadata.KeyId, key.Metadata.Version);
 
-// 3. Generate and activate key
-var key = (await keyLifecycle.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection)).Value;
-
-// 4. Warm cache in KeyRing
-using var activeKey = (await keyRing.GetActiveKeyAsync(KeyPurpose.SecretProtection)).Value;
-
-// 5. Emergency revocation (broadcasts to notifier and evicts cache immediately)
-var result = await keyLifecycle.RevokeKeyAsync(
-    key.Metadata.KeyId,
-    key.Metadata.Version,
-    "Compromise suspected in Security Incident #SEC-2026-0042");
-
-// 6. Next attempt to retrieve the active key from KeyRing immediately fails
-var check = await keyRing.GetActiveKeyAsync(KeyPurpose.SecretProtection);
-// check.IsFailure is true!
+Console.WriteLine($"NotifierTriggered={evictionObserved}, KeyRejectedAfterRevoke={lookupAfterRevoke.IsFailure}");
 ```
 
-### Technical Explanation
-- `IKeyRevocationNotifier.NotifyRevokedAsync(keyId, version, purpose)` notifies all in-process and distributed listeners.
-- `KeyRing` subscribes to the notifier and immediately invokes `InvalidateKey(keyId, version)` and `InvalidateActiveKey(purpose)`.
-- `InvalidateKey`, `InvalidateActiveKey`, and `InvalidateAll` ensure zero-memory scrubbing before removing references from the cache dictionary.
-- Fully compatible with distributed brokers (Redis Pub/Sub, RabbitMQ, Kafka) by implementing `IKeyRevocationNotifier`.
+### Explanation
+Calling `EmergencyRevokeAsync` marks the key `KeyStatus.Revoked` in `IKeyStore`, pushes a revocation event to `IKeyRevocationNotifier`, triggers `KeyRing.InvalidateKey` / `ZeroMemory` eviction, and blocks any further cryptographic operation.
+
+### Best Practices
+- Bridge `DelegateKeyRevocationNotifier` over Redis Pub/Sub or PostgreSQL `LISTEN/NOTIFY` across multi-pod deployments.
 
 ### Common Pitfalls
-- **Relying solely on cache TTL**: Under an active incident, seconds matter. Always configure a notifier when using cached `KeyRing` instances in production.
+- Omitting the `IKeyRevocationNotifier` dependency when constructing `KeyRing` leaves cached keys usable until `CacheTtl` expires.
 
 ---
 
-## Recipe 17: Multi-Node Distributed TOTP Replay Prevention using DelegateTotpReplayStore
+## Recipe 17: Multi-Node Distributed TOTP Replay Prevention using `DelegateTotpReplayStore`
 
 ### Problem
-In multi-node load-balanced deployments, an attacker who intercepts a 2FA TOTP code within its valid 30-second window can replay the token against a different backend node if replay state is only tracked in-memory.
+Single-node in-memory replay caches allow a captured TOTP code to be replayed against a second API pod during the same 30-second window.
 
 ### Solution
-Use `AddDistributedTotpReplayStore()` or `DelegateTotpReplayStore` to connect your TOTP verification pipeline to a distributed cluster cache (e.g. Redis, distributed memory cache, or database).
+Register `AddDistributedTotpReplayStore(...)` with an atomic cross-node set-if-not-exists delegate backed by Redis or PostgreSQL.
 
-### Code Example
+### Complete Code
 ```csharp
 using System;
+using System.Collections.Concurrent;
 using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
 using EricksonLopez.Security.Mfa;
+using EricksonLopez.Security.Randomness;
+using Microsoft.Extensions.DependencyInjection;
 
+var clusterState = new ConcurrentDictionary<string, DateTimeOffset>(StringComparer.Ordinal);
 var services = new ServiceCollection();
 services.AddSecurityMfa();
+services.AddDistributedTotpReplayStore((entryId, expiresAt, ct) =>
+    ValueTask.FromResult(clusterState.TryAdd(entryId, expiresAt)));
 
-// Option A: Wire a distributed store handler (e.g., Redis IDatabase.StringSetAsync with NX)
-services.AddDistributedTotpReplayStore(
-    asyncHandler: async (key, expiresAt, cancellationToken) =>
-    {
-        var ttl = expiresAt - DateTimeOffset.UtcNow;
-        if (ttl <= TimeSpan.Zero) return false;
+await using var provider = services.BuildServiceProvider();
+var replayStore = provider.GetRequiredService<ITotpReplayStore>();
 
-        // Atomic distributed set-if-not-exists:
-        // bool set = await redisDb.StringSetAsync(key, "1", ttl, When.NotExists);
-        // return set;
-        return await Task.FromResult(true); // simulated distributed atomic set
-    },
-    syncHandler: (key, expiresAt) =>
-    {
-        // Optional synchronous handler for non-async callers
-        return true;
-    });
+string sampleEntry = "user-42:" + CryptographicRandom.Shared.GetHexString(6);
+bool firstAttempt = await replayStore.TryAddAsync(sampleEntry, DateTimeOffset.UtcNow.AddMinutes(2));
+bool replayAttempt = await replayStore.TryAddAsync(sampleEntry, DateTimeOffset.UtcNow.AddMinutes(2));
 
-using var sp = services.BuildServiceProvider();
-var totpService = sp.GetRequiredService<ITotpService>();
-
-// Verification with PreventReplay = true
-var options = new TotpOptions { PreventReplay = true };
-bool isValid = await totpService.VerifyCodeAsync(userSecretKey, candidateToken, DateTimeOffset.UtcNow, options);
+Console.WriteLine($"FirstAccepted={firstAttempt}, ReplayBlocked={!replayAttempt}");
 ```
 
-### Technical Explanation
-- `ITotpReplayStore` defines the contract for recording consumed token fingerprints (`user_or_secret:timestamp_step`).
-- `DelegateTotpReplayStore` avoids the overhead of creating boilerplate wrapper classes for distributed caches like Redis or Memcached.
-- The store records the key with an automatic TTL matching the time-step window, preventing replay across any cluster node.
+### Explanation
+`DelegateTotpReplayStore` exposes atomic `TryAddAsync(key, expiresAt, cancellationToken)` checks used by `TotpService.VerifyCodeAsync`. Any second verification within the expiry window returns `false`.
+
+### Best Practices
+- Use Redis `SET NX EX` or PostgreSQL `INSERT ... ON CONFLICT DO NOTHING` inside the delegate so checks remain atomic under concurrency.
 
 ### Common Pitfalls
-- **Forgetting PreventReplay = true**: In `TotpOptions`, `PreventReplay` must be explicitly enabled to trigger store checks.
+- Performing non-atomic read-then-write checks inside the delegate opens a TOCTOU race window.
 
 ---
 
-## Recipe 16: Tenant-Scoped Encrypted Fields with `AuthenticatedContext`
+## Recipe 18: Tenant-Scoped Encrypted Fields with `AuthenticatedContext`
 
 ### Problem
-In a multi-tenant SaaS application, encrypted database fields must be cryptographically bound to their owning tenant. A tenant with access to one ciphertext must not be able to decrypt another tenant's data, even if the underlying encryption key is shared.
+An attacker with direct database write access could copy a ciphertext column from Tenant A into Tenant B's row unless AAD cryptographically binds the tenant and record context.
 
 ### Solution
-Use `AuthenticatedContext.ForTenant(tenantId)` to produce tenant-specific Associated Authenticated Data (AAD). Pass the resulting `Span<byte>` as AAD to `ISecretProtector.ProtectAsync`. Any decryption attempt using a different tenant's context will fail with `SecurityError.AuthenticationTagMismatch` — which is the AES-GCM guarantee.
+Construct deterministic context tags with `AuthenticatedContext.ForTenantSecret(...)` or `AuthenticatedContext.FromSegments(...)` and pass them into every `Protect` / `Unprotect` call.
 
-### Code Example
+### Complete Code
 ```csharp
+using System;
 using System.Text;
-using EricksonLopez.Security;
 using EricksonLopez.Security.Abstractions.Cryptography;
 using EricksonLopez.Security.Abstractions.KeyManagement;
 using EricksonLopez.Security.Abstractions.Secrets;
 using Microsoft.Extensions.DependencyInjection;
 
-// DI setup
 var services = new ServiceCollection();
 services.AddEricksonLopezSecurity();
-using var provider = services.BuildServiceProvider();
+await using var provider = services.BuildServiceProvider();
 
-var keyManager = provider.GetRequiredService<IKeyLifecycleManager>();
-await keyManager.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection);
+var lifecycle = provider.GetRequiredService<IKeyLifecycleManager>();
 var protector = provider.GetRequiredService<ISecretProtector>();
+using var key = (await lifecycle.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection)).Value;
 
-// Encrypt a PII field bound to tenant "acme-corp"
-string tenantId = "acme-corp";
-var ctx = AuthenticatedContext.ForTenant(tenantId);
-byte[] plaintext = Encoding.UTF8.GetBytes("john.doe@acme.com");
+var tenantACtx = AuthenticatedContext.ForTenantSecret("vault", "iban", "tenant-A", "acct-1");
+var tenantBCtx = AuthenticatedContext.ForTenantSecret("vault", "iban", "tenant-B", "acct-1");
 
-var protectResult = await protector.ProtectAsync(
-    secret: plaintext,
-    purpose: KeyPurpose.SecretProtection,
-    expectedAssociatedData: ctx);
-byte[] envelope = protectResult.Value;
+byte[] payload = Encoding.UTF8.GetBytes("IBAN-0011223344");
+var sealedForA = (await protector.ProtectAsync(payload, KeyPurpose.SecretProtection, tenantACtx)).Value;
+var crossTenantAttempt = await protector.UnprotectAsync(sealedForA, tenantBCtx);
 
-// Correct tenant context: decryption succeeds
-var decryptResult = await protector.UnprotectAsync(
-    protectedData: envelope,
-    expectedAssociatedData: ctx);
-byte[] recovered = decryptResult.Value;
-
-// Wrong tenant context: decryption fails with AuthenticationTagMismatch
-var wrongCtx = AuthenticatedContext.ForTenant("evil-tenant");
-var failedResult = await protector.UnprotectAsync(
-    protectedData: envelope,
-    expectedAssociatedData: wrongCtx);
-Console.WriteLine(failedResult.IsFailure); // true: SecurityError.AuthenticationTagMismatch
+Console.WriteLine($"CrossTenantBlocked={crossTenantAttempt.IsFailure} ({crossTenantAttempt.Error.Code})");
 ```
 
-### Technical Explanation
-- `AuthenticatedContext.ForTenant(id)` encodes `"tenant:<id>"` as UTF-8 bytes and wraps them in a `readonly struct`.
-- The struct is passed directly as `expectedAssociatedData` to `ProtectAsync`/`UnprotectAsync`. The underlying implementation extracts the AAD bytes for AES-256-GCM authentication tag computation over both ciphertext and AAD.
-- If the `AuthenticatedContext` presented during decryption differs from the one used during encryption, the GCM tag is invalid and decryption returns `SecurityError.DecryptionFailed`.
-- `AuthenticatedContext` implements constant-time equality (`CryptographicOperations.FixedTimeEquals`) so AAD comparisons in test assertions are also timing-safe.
+### Explanation
+`AuthenticatedContext` length-prefixes each segment (`app`, `purpose`, `tenant`, `record`) cleanly so segments containing delimiters cannot collide across tenants.
+
+### Best Practices
+- Always prefer length-prefixed factories (`FromSegments`, `ForPurpose`, `ForUserSecret`, `ForTenantSecret`) over naive string concatenation.
 
 ### Common Pitfalls
-- **Changing `tenantId` format**: If you add a namespace prefix (e.g. `"org_"`) after encrypting rows, the AAD bytes change and all existing ciphertexts become permanently undecryptable.
-- **Using `AuthenticatedContext.Empty` for tenant-specific data**: Missing AAD allows any caller with the key to decrypt any tenant's ciphertext. Always use `ForTenant` for multi-tenant data.
-- **Non-deterministic serialization**: AAD must be bit-for-bit identical between encryption and decryption. Avoid `DateTime.ToString()` or JSON with floating-point values as AAD components.
+- Concatenating unescaped strings such as `"t1:" + "a:b"` vs `"t1:a:" + "b"` causes AAD ambiguity if length framing is omitted.
 
 ---
 
-## Recipe 17: Zero-String Password Capture with `SecretBuffer.FromUtf8`
+## Recipe 19: Zero-String Password Capture with `SecretBuffer.FromUtf8`
 
 ### Problem
-When a user submits a password via a form, the typical pattern `var secret = new SecretBuffer(Encoding.UTF8.GetBytes(password))` creates a temporary `byte[]` and references the `password` `string`. In .NET, `string` objects can be interned, reside in Gen2 heap for extended periods, or appear in memory dumps. This contradicts the zero-knowledge principle for password handling.
+Allocating managed `string` instances for incoming passwords creates immutable heap strings waiting for GC before memory clearing.
 
 ### Solution
-Use `SecretBuffer.FromUtf8(ReadOnlySpan<char>)` to encode the password character span directly into an `ArrayPool<byte>` slot without creating an intermediate `string` or `byte[]`. The buffer is scrubbed with `CryptographicOperations.ZeroMemory` on `Dispose()`.
+Copy UTF-8 bytes or `ReadOnlySpan<char>` into `SecretBuffer.FromUtf8(...)` inside a `using` block and hash/scrub deterministically.
 
-### Code Example
+### Complete Code
 ```csharp
+using System;
+using System.Text;
 using EricksonLopez.Security.Memory;
+using EricksonLopez.Security.Passwords;
+using EricksonLopez.Security.Randomness;
 
-// Simulate receiving a password from a UI text control
-// (In WinForms: textBox.Text.AsSpan(); In Blazor: ReadOnlySpan<char> from JS interop)
-ReadOnlySpan<char> passwordFromUi = "UserEnteredPassword$Ultra#Secure2026".AsSpan();
+string ephemeralDemo = "Capture!" + CryptographicRandom.Shared.GetUrlSafeString(10);
+using var secretBuf = SecretBuffer.FromUtf8(ephemeralDemo.AsSpan());
+var charBuf = new char[Encoding.UTF8.GetCharCount(secretBuf.Span)];
+Encoding.UTF8.GetChars(secretBuf.Span, charBuf);
 
-// Step 1: Capture directly from char span — no managed string allocation
-using var passwordBuffer = SecretBuffer.FromUtf8(passwordFromUi);
-
-// Step 2: Use the buffer safely
-Console.WriteLine($"Captured: {passwordBuffer.Length} bytes, IsDisposed: {passwordBuffer.IsDisposed}");
-
-// Step 3: The buffer is automatically zeroed upon exiting the using scope
-// CryptographicOperations.ZeroMemory(span) called on Dispose()
+string digest = Pbkdf2PasswordHasher.Default.HashPassword(charBuf);
+Array.Clear(charBuf);
+Console.WriteLine($"DigestCreatedLen={digest.Length}, BufferCapacity={secretBuf.Length}");
 ```
 
-### Technical Explanation
-- `SecretBuffer.FromUtf8` uses `System.Text.Encoding.UTF8.GetByteCount(chars)` to compute the required buffer size, then `Encoding.UTF8.GetBytes(chars, span)` to encode directly into the pooled array.
-- No `string` object is ever created by the library code. If the caller passes a stack-allocated `Span<char>` or reads from a `char[]` that is also wiped, the entire flow is string-free.
-- The Roslyn analyzer `ELS0002` will emit a build-time warning if `SecretBuffer.FromUtf8(...)` is called without a `using` declaration.
+### Explanation
+`SecretBuffer.FromUtf8` transcodes incoming characters directly into a scrubbable memory buffer and zeros the underlying byte buffer on `Dispose()`.
+
+### Best Practices
+- Clear temporary stack/rented `char[]` slices immediately in a `finally` block or use `Array.Clear` after hashing.
 
 ### Common Pitfalls
-- **Calling `FromUtf8` with a `string` literal**: e.g. `SecretBuffer.FromUtf8("password".AsSpan())` — the `string` itself remains in memory; only the buffer encoding is zero-allocation. Always obtain the `ReadOnlySpan<char>` from a mutable `char[]` that you can wipe, or from a pinned control handle.
-- **Not using a `using` block**: The buffer is not zeroed until `Dispose()` is explicitly called. Always use `using var buffer = SecretBuffer.FromUtf8(...)`.
+- Omitting `using` on `SecretBuffer` violates `ELS0002` and leaves plaintext UTF-8 bytes uncleared in RAM.
 
 ---
 
-## Recipe 18: SSRF-Safe Hostname Resolution with `SafeDnsResolver`
+## Recipe 20: SSRF-Safe Hostname Resolution with `SafeDnsResolver`
 
 ### Problem
-Webhook processors, outbound API callers, and multi-tenant integration services accept user-supplied hostname inputs. If those hostnames resolve to internal cloud metadata endpoints (e.g. `169.254.169.254`) or RFC 1918 private addresses, the service becomes vulnerable to Server-Side Request Forgery (SSRF). `SafeSocketsHttpHandler` blocks at connect-time, but if your code calls `Dns.GetHostAddressesAsync` before constructing a connection, SSRF protection is bypassed.
+Custom TCP or gRPC clients outside `HttpClient` still require DNS validation preventing resolution to internal loopback, cloud metadata, or RFC 1918 IP ranges.
 
 ### Solution
-Use `SafeDnsResolver.ResolveAndValidateAsync` to validate hostname resolution before using the result for any network operation. Inject `ISafeDnsResolver` via DI for testability.
+Resolve hostnames via `SafeDnsResolver.ResolveAndValidateAsync(...)` with `SsrfProtectionOptions`.
 
-### Code Example
+### Complete Code
 ```csharp
+using System;
 using System.Net;
+using System.Threading.Tasks;
 using EricksonLopez.Security.Network;
+
+var ssrfOpts = new SsrfProtectionOptions();
+var resolver = new SafeDnsResolver(
+    ssrfOpts,
+    dnsLookup: (host, _) => Task.FromResult(
+        host == "metadata.internal"
+            ? new[] { IPAddress.Parse("169.254.169.254") }
+            : new[] { IPAddress.Parse("93.184.216.34") }));
+
+var blocked = await resolver.ResolveAndValidateAsync("metadata.internal");
+var allowed = await resolver.ResolveAndValidateAsync("public.example.com");
+
+Console.WriteLine($"MetadataBlocked={blocked.IsFailure}, PublicAllowed={allowed.IsSuccess} ({allowed.Value[0]})");
+```
+
+### Explanation
+`SafeDnsResolver` checks every returned A/AAAA address against `SsrfProtectionOptions.BlockedRanges` and rejects the entire host if any resolved address falls inside a prohibited subnet unless explicitly whitelisted in `AllowedRanges`.
+
+### Best Practices
+- Connect directly to the validated `IPAddress[]` array returned by `SafeDnsResolver` instead of re-resolving the hostname at TCP connect time.
+
+### Common Pitfalls
+- Validating hostname strings without inspecting every resolved IP fails against DNS CNAME chains and round-robin private/public records.
+
+---
+
+## Recipe 21: Dual-Control Maker-Checker Grants & Service Credential Evaluation
+
+### Problem
+Privileged actions (treasury payouts, key exports) require cryptographic dual control proving Approver != Actor, bound to a specific company, target resource, and payload SHA-256 hash, while internal service tokens require CIDR-enforced evaluation.
+
+### Solution
+Use `MakerCheckerGrantValidator` + `InMemoryMakerCheckerReplayStore` for single-use dual-control grants, and `VersionedCredentialHmacService` + `ServiceCredentialEvaluator` for CIDR-checked service credentials.
+
+### Complete Code
+```csharp
+using System;
+using System.Security.Cryptography;
+using System.Threading;
+using EricksonLopez.Security.Abstractions.Tokens;
+using EricksonLopez.Security.Approvals;
+using EricksonLopez.Security.Tokens;
+
+var signingKey = RandomNumberGenerator.GetBytes(32);
+var replayStore = new InMemoryMakerCheckerReplayStore();
+using var validator = new MakerCheckerGrantValidator(signingKey, TimeProvider.System, replayStore);
+
+Guid approver = Guid.NewGuid();
+Guid actor = Guid.NewGuid();
+Guid company = Guid.NewGuid();
+string payloadHash = Convert.ToHexStringLower(SHA256.HashData("payout:45000:USD"u8));
+
+string grantToken = validator.IssueGrant(approver, actor, company, "payout:approve", "payout-882", payloadHash, TimeSpan.FromMinutes(3)).Value;
+var firstUse = await validator.ValidateAsync(grantToken, actor, company, "payout:approve", "payout-882", payloadHash, CancellationToken.None);
+var replayUse = await validator.ValidateAsync(grantToken, actor, company, "payout:approve", "payout-882", payloadHash, CancellationToken.None);
+
+var hmacOpts = new VersionedCredentialHmacOptions { HkdfDomainPrefix = "enterprise.svc.v1", ActivePepperVersion = 1 };
+hmacOpts.AddPepperKeyFromEncoded(1, Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+using var hmacSvc = new VersionedCredentialHmacService(hmacOpts);
+var issuedSvc = hmacSvc.IssueServiceCredential("svc_live");
+var record = new ServiceCredentialRecord(
+    CredentialId: "cred-1",
+    PrincipalId: "svc-billing",
+    KeyPrefix: issuedSvc.KeyPrefix,
+    SecretHmacHex: issuedSvc.SecretHmacHex,
+    PepperVersion: issuedSvc.PepperVersion,
+    ExpiresAtUtc: DateTimeOffset.UtcNow.AddDays(30),
+    GraceUntilUtc: null,
+    IsRevoked: false,
+    AllowedCidrs: ["198.51.100.0/24"],
+    TenantId: "tenant-42",
+    CompanyId: null,
+    Scopes: ["billing:post"]);
+var svcEval = new ServiceCredentialEvaluator(hmacSvc).Evaluate(issuedSvc.PlaintextCredential.AsSpan(), record, "198.51.100.12");
+
+Console.WriteLine($"DualControlOk={firstUse.IsSuccess}, ReplayBlocked={replayUse.IsFailure}, ServiceCredOk={svcEval.IsSuccess}");
+```
+
+### Explanation
+`MakerCheckerGrantValidator` HMAC-signs compact approval grants encoding approver, actor, company, target resource, payload digest, and expiration, and atomically marks consumed GrantIds in `IMakerCheckerReplayStore`. `ServiceCredentialEvaluator` combines HKDF-derived pepper verification with `IpAddressRange` CIDR validation.
+
+### Best Practices
+- Always pass target resource IDs and SHA-256 payload hashes into `IssueGrant` / `ValidateAsync` so an approved grant cannot be redirected to a different transaction.
+
+### Common Pitfalls
+- Issuing grants with `ApproverId == ActorId` fails closed immediately to preserve four-eyes separation of duties.
+
+---
+
+## Recipe 22: Versioned Secrets, Anti-Rollback Cutover & Native AOT Serialization
+
+### Problem
+Rotating master keys across stateless microservices requires anti-rollback cutover enforcement (`MinimumDecryptionKeyVersion`) and reflection-free JSON serialization under Native AOT.
+
+### Solution
+Configure `VersionedAesGcmSecretProtector`, enforce cutover via `SetMinimumDecryptionKeyVersion`, sanitize strings with `NullByteSanitizingStringJsonConverter`, and serialize envelopes with a source-generated `JsonSerializerContext`.
+
+### Complete Code
+```csharp
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using EricksonLopez.Security.Abstractions.Cryptography;
+using EricksonLopez.Security.Abstractions.Secrets;
+using EricksonLopez.Security.AspNetCore.Serialization;
+using EricksonLopez.Security.Secrets;
+
+byte[] v1Master = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+byte[] v2Master = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+
+var opts = new VersionedSecretProtectorOptions { DefaultKeyPurpose = KeyPurpose.SecretProtection };
+opts.AddMasterKeyFromBytes(1, v1Master);
+using var protector = new VersionedAesGcmSecretProtector(opts);
+
+var aad = AuthenticatedContext.ForTenant("tenant-42");
+VersionedSecretEnvelope v1Envelope = protector.ProtectString("Sensitive-Config-Value", "cfg", aad).Value;
+
+protector.RotateMasterKey(2, v2Master, purgeRetiredKeys: false);
+protector.SetMinimumDecryptionKeyVersion(2);
+var rollbackAttempt = protector.UnprotectString(v1Envelope.Ciphertext, "cfg", aad);
+
+var jsonOpts = new JsonSerializerOptions
+{
+    Converters = { new NullByteSanitizingStringJsonConverter(NullByteHandling.Strip) },
+};
+Console.WriteLine($"AntiRollbackBlockedV1={rollbackAttempt.IsFailure}, ConverterConfigured={jsonOpts.Converters.Count == 1}");
+```
+
+### Explanation
+`VersionedAesGcmSecretProtector` stamps envelopes with monotonic master key versions and rejects ciphertexts below `MinimumDecryptionKeyVersion` with `SecurityError.KeyVersionMismatch`. Pairing envelopes with `[JsonSerializable]` contexts and `NullByteSanitizingStringJsonConverter` guarantees zero reflection under Native AOT and removes embedded `\0` injection sequences.
+
+### Best Practices
+- Re-encrypt all persisted envelopes to `v2` before invoking `SetMinimumDecryptionKeyVersion(2)`.
+
+### Common Pitfalls
+- Applying external `[JsonSerializable(typeof(PasswordHash))]` directly fails `SYSLIB1220` in Native AOT contexts because `PasswordHash` and `OpaqueToken` use internal converters; serialize public metadata/envelopes (`VersionedSecretEnvelope`) instead.
+
+---
+
+## Recipe 23: Durable Fail-Closed PostgreSQL Revocation, DPoP & Generational Permission Caching
+
+### Problem
+Distributed API gateways must revoke compromised JWTs/principals durably in PostgreSQL, reject replayed RFC 9449 DPoP proofs, and invalidate L1/L2 permission snapshots atomically without failing open when caches or databases partition.
+
+### Solution
+Wire `AddZeroTrustPostgreSqlRevocationStore(...)`, `AddDPoPValidation()`, `AddFailClosedTokenDenyList()`, and `AddGenerationalPermissionCache<T>(...)`.
+
+### Complete Code
+```csharp
+using System;
+using EricksonLopez.Security.AspNetCore.Configuration;
+using EricksonLopez.Security.AspNetCore.DPoP;
+using EricksonLopez.Security.ZeroTrust.PostgreSql;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
-// DI registration
+IConfiguration cfg = new ConfigurationBuilder().Build();
 var services = new ServiceCollection();
-services.AddSingleton<ISafeDnsResolver>(sp =>
-    new SafeDnsResolver(new SsrfProtectionOptions()));
-services.AddSingleton<WebhookProcessor>();
-using var provider = services.BuildServiceProvider();
-
-// Usage
-var processor = provider.GetRequiredService<WebhookProcessor>();
-await processor.SendAsync("api.partner.com", "{ \"event\": \"order.created\" }");
-
-public sealed class WebhookProcessor(ISafeDnsResolver dnsResolver, HttpClient httpClient)
+services.AddDistributedMemoryCache();
+services.AddDPoPValidation(o =>
 {
-    public async Task SendAsync(string targetHost, string payload)
-    {
-        // Validate the hostname before creating any connection
-        var resolveResult = await dnsResolver.ResolveAndValidateAsync(targetHost);
-        if (!resolveResult.IsSuccess)
-        {
-            // Log SecurityError.SecurityPolicyViolation without leaking internal IP information
-            throw new InvalidOperationException($"SSRF protection blocked '{targetHost}': {resolveResult.Error.Code}");
-        }
+    o.MaxProofAge = TimeSpan.FromMinutes(2);
+    o.CanonicalScheme = "https";
+    o.CanonicalHost = "api.ericksonlopez.dev";
+});
+services.AddFailClosedTokenDenyList();
+services.AddZeroTrustPostgreSqlRevocationStore(o =>
+{
+    o.ConnectionString = cfg["ZeroTrust:PgConn"] ?? "Host=127.0.0.1;Port=5432;Database=security_zt;Timeout=2";
+    o.SchemaName = "public";
+    o.TableName = "token_revocations";
+    o.CommandTimeoutSeconds = 2;
+});
 
-        // Only proceed if DNS resolved to safe IPs
-        var requestUri = new Uri($"https://{targetHost}/webhook");
-        using var request = new HttpRequestMessage(HttpMethod.Post, requestUri)
-        {
-            Content = new StringContent(payload, System.Text.Encoding.UTF8, "application/json")
-        };
-        using var response = await httpClient.SendAsync(request);
-        response.EnsureSuccessStatusCode();
-    }
-}
+await using var provider = services.BuildServiceProvider();
+var pgStore = provider.GetRequiredService<PostgreSqlTokenRevocationStore>();
+var emptyCheck = await pgStore.IsTokenRevokedAsync(" ");
+Console.WriteLine($"PostgreSQL fail-closed blank jti rejected: {emptyCheck.IsFailure}");
 ```
 
-### Technical Explanation
-- `SafeDnsResolver` calls `Dns.GetHostAddressesAsync` (or the injected `dnsLookup` delegate in tests) and validates every returned `IPAddress` against:
-  - **Blocked cloud metadata hostnames**: exact hostname match list.
-  - **Blocked IP ranges**: loopback, link-local (`169.254.0.0/16`), RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), and any additional ranges in `SsrfProtectionOptions.BlockedRanges`.
-- Validating all resolved IPs (not just the first) prevents DNS rebinding attacks where an initial resolution returns a safe IP but subsequent resolutions return a private IP.
-- For unit tests, inject a `dnsLookup` delegate returning fixed `IPAddress[]` arrays to test both allowed and blocked scenarios without network.
+### Explanation
+`PostgreSqlTokenRevocationStore` executes Native AOT-safe parameterized `NpgsqlDataSource` queries and returns `Result.Failure` on blank tokens or database faults so downstream `ZeroTrustAuthorizationHandler` never grants access during store outages. `GenerationalPermissionCache` combines sub-second L1 memory hits with epoch-versioned L2 invalidation.
+
+### Best Practices
+- Configure `CommandTimeoutSeconds` tightly (`1–3s`) and monitor `security.revocations` telemetry counters.
 
 ### Common Pitfalls
-- **Skipping DNS validation when using `SafeSocketsHttpHandler`**: `SafeSocketsHttpHandler` blocks at connect-time, but your code may process the hostname in other ways before connecting (e.g. logging, tracing, URL construction). `SafeDnsResolver` validates earlier in the pipeline.
-- **Not testing with `dnsLookup` injection**: Production DNS resolution will block in unit test environments. Always inject a mock delegate for deterministic testing.
-- **Hostname allowlist too broad**: Setting `RestrictToAllowedHostnames = true` with `AllowedHostnames = ["*"]` defeats the purpose. Use exact FQDNs or narrow wildcard patterns validated against your partner integration contract.
+- Swallowing `Result.Failure` from `ITokenRevocationStore` converts fail-closed design back into fail-open vulnerability.
 
+---
+
+## Recipe 24: Fail-Closed CQRS Mediator Zero-Trust & Compile-Time Roslyn Analyzers
+
+### Problem
+CQRS handlers invoked over `EricksonLopez.Mediator` need uniform attribute enforcement (`[RequirePlane]`, `[RequireAal]`, `[RequirePermission]`), while developer IDEs/CI builds must catch secret leaks, weak hashes, non-constant comparisons, and undisposed `SecretBuffer` instances at compile time.
+
+### Solution
+Register `AddZeroTrustMediatorAuthorization(...)` alongside `EricksonLopez.Security.Analyzers` (`OutputItemType="Analyzer"`) in Release builds with `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`.
+
+### Complete Code
+```csharp
+using System;
+using System.Collections.Generic;
+using EricksonLopez.Result;
+using EricksonLopez.Security.Abstractions.Primitives;
+using EricksonLopez.Security.Mediator;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddZeroTrustMediatorAuthorization(opts => opts.AllowBackgroundExecutionBypass = false);
+
+// Declarative request contracts enforced by ZeroTrustAuthorizationBehavior<TRequest, TResponse>:
+// [RequirePlane(SecurityPlane.Tenant)]
+// [RequireAal(AuthenticationAssuranceLevel.Aal2)]
+// [RequirePermission("ledger:post")]
+// public sealed record PostLedgerEntryCommand(Guid TargetTenantId) : ITenantScopedRequest;
+Console.WriteLine($"Mediator Zero-Trust services registered: {services.Count}");
+```
+
+### Explanation
+`ZeroTrustAuthorizationBehavior<TRequest, TResponse>` inspects cached metadata per request type: combining `[AllowAnonymousRequest]` with any restrictive attribute immediately returns `Authorization.ConflictingPolicy` (SEC-109). Simultaneously, `EricksonLopez.Security.Analyzers` enforces `ELS0001` (ConstantTime), `ELS0002` (Dispose `SecretBuffer`), `ELS0003` (No hardcoded secrets), `ELS0004` (No weak KDF/PRNG), and `ELS0005` (Log `Redacted<T>` only) across every compilation unit.
+
+### Best Practices
+- Reference `EricksonLopez.Security.Analyzers` across every application and microservice `.csproj` with `TreatWarningsAsErrors=true`.
+- Keep `[AllowAnonymousRequest]` isolated on dedicated public DTOs rather than mixing attributes.
+
+### Common Pitfalls
+- Annotating a single command with both `[AllowAnonymousRequest]` and `[RequirePermission(...)]` fails closed on every invocation by design.

@@ -3,10 +3,10 @@
 namespace EricksonLopez.Security.Cryptography.Tests.Encryption;
 
 using System;
+using AwesomeAssertions;
 using EricksonLopez.Security.Abstractions.Cryptography;
 using EricksonLopez.Security.Cryptography.Encryption;
 using EricksonLopez.Security.Cryptography.Randomness;
-using AwesomeAssertions;
 using Xunit;
 
 public sealed class AesGcmAuthenticatedEncryptionEngineTests
@@ -104,20 +104,17 @@ public sealed class AesGcmAuthenticatedEncryptionEngineTests
         // Invalid nonce
         var res2 = _sut.Encrypt(plaintext, validKey, new byte[8], validCiphertext, validTag);
         res2.IsFailure.Should().BeTrue();
-        res2.Error.Code.Should().Be("Security.EncryptionFailed");
-        res2.Error.Description.Should().Contain("nonce");
+        res2.Error.Code.Should().Be("Security.InvalidNonce");
 
         // Invalid tag destination size
         var res3 = _sut.Encrypt(plaintext, validKey, validNonce, validCiphertext, new byte[8]);
         res3.IsFailure.Should().BeTrue();
-        res3.Error.Code.Should().Be("Security.EncryptionFailed");
-        res3.Error.Description.Should().Contain("tag destination");
+        res3.Error.Code.Should().Be("Security.BufferTooSmall");
 
         // Ciphertext destination too small
         var res4 = _sut.Encrypt(plaintext, validKey, validNonce, new byte[plaintext.Length - 1], validTag);
         res4.IsFailure.Should().BeTrue();
-        res4.Error.Code.Should().Be("Security.EncryptionFailed");
-        res4.Error.Description.Should().Contain("Ciphertext destination span is too small");
+        res4.Error.Code.Should().Be("Security.BufferTooSmall");
     }
 
     [Fact]
@@ -137,20 +134,17 @@ public sealed class AesGcmAuthenticatedEncryptionEngineTests
         // Invalid nonce
         var res2 = _sut.Decrypt(ciphertext, validKey, new byte[8], validTag, default, plaintextDest, out _);
         res2.IsFailure.Should().BeTrue();
-        res2.Error.Code.Should().Be("Security.DecryptionFailed");
-        res2.Error.Description.Should().Contain("nonce");
+        res2.Error.Code.Should().Be("Security.InvalidNonce");
 
         // Invalid tag
         var res3 = _sut.Decrypt(ciphertext, validKey, validNonce, new byte[8], default, plaintextDest, out _);
         res3.IsFailure.Should().BeTrue();
-        res3.Error.Code.Should().Be("Security.DecryptionFailed");
-        res3.Error.Description.Should().Contain("authentication tag");
+        res3.Error.Code.Should().Be("Security.AuthenticationTagMismatch");
 
         // Plaintext destination too small
         var res4 = _sut.Decrypt(ciphertext, validKey, validNonce, validTag, default, new byte[ciphertext.Length - 1], out _);
         res4.IsFailure.Should().BeTrue();
-        res4.Error.Code.Should().Be("Security.DecryptionFailed");
-        res4.Error.Description.Should().Contain("Plaintext destination span is too small");
+        res4.Error.Code.Should().Be("Security.BufferTooSmall");
     }
 
     [Fact]
@@ -228,22 +222,105 @@ public sealed class AesGcmAuthenticatedEncryptionEngineTests
         Span<byte> shortNonce = stackalloc byte[11];
         var resShortNonce = _sut.Encrypt(plaintext, key, shortNonce, cipher1, tag1);
         resShortNonce.IsFailure.Should().BeTrue();
-        resShortNonce.Error.Code.Should().Be("Security.EncryptionFailed");
-        resShortNonce.Error.Description.Should().Contain("12-byte nonce destination");
+        resShortNonce.Error.Code.Should().Be("Security.InvalidNonce");
 
         Span<byte> shortTag = stackalloc byte[15];
         var resShortTag = _sut.Encrypt(plaintext, key, nonce1, cipher1, shortTag);
         resShortTag.IsFailure.Should().BeTrue();
-        resShortTag.Error.Code.Should().Be("Security.EncryptionFailed");
-        resShortTag.Error.Description.Should().Contain("16-byte tag destination");
+        resShortTag.Error.Code.Should().Be("Security.BufferTooSmall");
 
         Span<byte> shortCipher = stackalloc byte[plaintext.Length - 1];
         var resShortCipher = _sut.Encrypt(plaintext, key, nonce1, shortCipher, tag1);
         resShortCipher.IsFailure.Should().BeTrue();
-        resShortCipher.Error.Code.Should().Be("Security.EncryptionFailed");
+        resShortCipher.Error.Code.Should().Be("Security.BufferTooSmall");
 
         var resInvalidKey = _sut.Encrypt(plaintext, new byte[16], nonce1, cipher1, tag1);
         resInvalidKey.IsFailure.Should().BeTrue();
         resInvalidKey.Error.Code.Should().Be("Security.InvalidKey");
+    }
+
+    [Fact]
+    public void PackAssociatedData_And_OverlappingBufferGuards_PreventBoundaryAmbiguityAndAliasing_SEC009()
+    {
+        // ("tenantA", "bc") MUST produce distinct packed AAD from ("tenantAb", "c")
+        byte[] aad1 = AesGcmAuthenticatedEncryptionEngine.PackAssociatedData(["tenantA", "bc"]);
+        byte[] aad2 = AesGcmAuthenticatedEncryptionEngine.PackAssociatedData(["tenantAb", "c"]);
+        aad1.Should().NotEqual(aad2);
+
+        var key = new byte[32];
+        _random.Fill(key);
+        var enc = _sut.EncryptWithPackedAssociatedData("confidential"u8, key, ["tenantA", "bc"]);
+        enc.IsSuccess.Should().BeTrue();
+
+        var plainOut = new byte[12];
+        var mismatchDec = _sut.DecryptWithPackedAssociatedData(
+            enc.Value.Ciphertext.Span,
+            key,
+            enc.Value.Nonce.Span,
+            enc.Value.Tag.Span,
+            plainOut,
+            out _,
+            "tenantAb",
+            "c");
+        mismatchDec.IsFailure.Should().BeTrue();
+        mismatchDec.Error.Code.Should().Be("Security.AuthenticationTagMismatch");
+
+        var okDec = _sut.DecryptWithPackedAssociatedData(
+            enc.Value.Ciphertext.Span,
+            key,
+            enc.Value.Nonce.Span,
+            enc.Value.Tag.Span,
+            plainOut,
+            out int written,
+            "tenantA",
+            "bc");
+        okDec.IsSuccess.Should().BeTrue();
+        written.Should().Be(12);
+
+        // Buffer overlap rejection
+        Span<byte> shared = stackalloc byte[32];
+        var overlapEnc = _sut.Encrypt(shared[..16], key, shared[..12], shared[8..24], stackalloc byte[16]);
+        overlapEnc.IsFailure.Should().BeTrue();
+
+        var overlapDec = _sut.Decrypt(enc.Value.Ciphertext.Span, key, shared[..12], stackalloc byte[16], default, shared[4..16], out _);
+        overlapDec.IsFailure.Should().BeTrue();
+
+        AesGcmAuthenticatedEncryptionEngine.PurgeCurrentThreadCache();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(125000.50)]
+    [InlineData(9999999.99)]
+    [InlineData(-450.25)]
+    public void EncryptDecimal_And_DecryptDecimal_RoundTrip_Succeeds(decimal salary)
+    {
+        var key = new byte[32];
+        _random.Fill(key);
+
+        var encrypted = _sut.EncryptDecimal(salary, key);
+        encrypted.IsSuccess.Should().BeTrue();
+
+        var decrypted = _sut.DecryptDecimal(encrypted.Value, key);
+        decrypted.IsSuccess.Should().BeTrue();
+        decrypted.Value.Should().Be(salary);
+    }
+
+    [Fact]
+    public void EncryptToPackedBase64_And_DecryptFromPackedBase64_RoundTrip_Succeeds()
+    {
+        var key = new byte[32];
+        _random.Fill(key);
+
+        var cipher1 = _sut.EncryptToPackedBase64("001-1234567-8", key);
+        var cipher2 = _sut.EncryptToPackedBase64("001-1234567-8", key);
+
+        cipher1.Should().NotBeEmpty();
+        cipher1.Should().NotBe(cipher2);
+
+        _sut.DecryptFromPackedBase64(cipher1, key).Should().Be("001-1234567-8");
+        _sut.DecryptFromPackedBase64(cipher2, key).Should().Be("001-1234567-8");
+        _sut.EncryptToPackedBase64("", key).Should().BeEmpty();
+        _sut.DecryptFromPackedBase64("", key).Should().BeEmpty();
     }
 }

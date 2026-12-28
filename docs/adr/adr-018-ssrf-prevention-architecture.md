@@ -11,7 +11,7 @@ Accepted
 **Context**: Ecosystem-Wide Security
 
 ## Context
-Applications like `OpusHydra` send outward HTTP requests via Webhooks. Without proper validation, these outgoing HTTP requests can be manipulated into Server-Side Request Forgery (SSRF) attacks. An attacker could use a Webhook delivery to scan internal networks, reach RFC 1918 private IP addresses (e.g., `10.x.x.x`), query loopback interfaces (`127.0.0.1`), or access cloud provider metadata endpoints (e.g., `169.254.169.254`).
+Enterprise SaaS platforms send outward HTTP requests via Webhooks. Without proper validation, these outgoing HTTP requests can be manipulated into Server-Side Request Forgery (SSRF) attacks. An attacker could use a Webhook delivery to scan internal networks, reach RFC 1918 private IP addresses (e.g., `10.x.x.x`), query loopback interfaces (`127.0.0.1`), or access cloud provider metadata endpoints (e.g., `169.254.169.254`).
 
 Furthermore, DNS rebinding attacks can bypass naive URL validations by resolving a safe IP initially, then returning a malicious private IP during the actual connection phase.
 

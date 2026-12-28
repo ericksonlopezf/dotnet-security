@@ -24,7 +24,7 @@ public sealed record PwnedPasswordEntry
     /// </summary>
     /// <param name="suffix">The 35-character uppercase hexadecimal SHA-1 hash suffix.</param>
     /// <param name="breachCount">The number of times this password appeared in known data breaches.</param>
-    /// <exception cref="ArgumentException"><paramref name="suffix"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentException"><paramref name="suffix"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public PwnedPasswordEntry(string suffix, long breachCount)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(suffix);

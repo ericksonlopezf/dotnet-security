@@ -11,13 +11,22 @@ using Xunit;
 public sealed class FakePasswordHasherTests
 {
     [Fact]
-    public void HashPassword_ProducesPrefixedDeterministicHash()
+    public void HashPassword_ProducesPrefixedDeterministicHash_AndValidatesBounds()
     {
         var hasher = new FakePasswordHasher();
         var hash = hasher.HashPassword("SecretPassword123!");
 
         hash.Should().StartWith("$fake_test_hash$");
         hash.Should().Contain("SecretPassword123!");
+
+        var exEmpty = Assert.Throws<ArgumentException>(() => hasher.HashPassword(ReadOnlySpan<char>.Empty));
+        exEmpty.Message.Should().Contain("empty");
+        var exMax = Assert.Throws<ArgumentOutOfRangeException>(() => hasher.HashPassword(new string('A', 257)));
+        exMax.Message.Should().Contain("256");
+
+        var exactMaxPwd = new string('B', 256);
+        var exactHash = hasher.HashPassword(exactMaxPwd);
+        hasher.VerifyPassword(exactMaxPwd, exactHash).Should().Be(PasswordVerificationResult.Success);
     }
 
     [Fact]
@@ -28,16 +37,18 @@ public sealed class FakePasswordHasherTests
 
         var result = hasher.VerifyPassword("CorrectPassword", hash);
         result.Should().Be(PasswordVerificationResult.Success);
+        hasher.NeedsRehash(hash).Should().BeFalse();
     }
 
     [Fact]
-    public void VerifyPassword_IncorrectPassword_ReturnsFailed()
+    public void VerifyPassword_IncorrectOrOversizedPassword_ReturnsFailed()
     {
         var hasher = new FakePasswordHasher();
         var hash = hasher.HashPassword("CorrectPassword");
 
-        var result = hasher.VerifyPassword("WrongPassword", hash);
-        result.Should().Be(PasswordVerificationResult.Failed);
+        hasher.VerifyPassword("WrongPassword", hash).Should().Be(PasswordVerificationResult.Failed);
+        hasher.VerifyPassword(ReadOnlySpan<char>.Empty, hash).Should().Be(PasswordVerificationResult.Failed);
+        hasher.VerifyPassword(new string('A', 257), hash).Should().Be(PasswordVerificationResult.Failed);
     }
 
     [Theory]
@@ -46,11 +57,12 @@ public sealed class FakePasswordHasherTests
     [InlineData("invalid_hash_prefix")]
     [InlineData("wrongprefix_password")]
     [InlineData("1234567890123456password")]
-    public void VerifyPassword_InvalidHash_ReturnsFailed(string invalidHash)
+    public void VerifyPassword_InvalidHash_ReturnsFailed_AndNeedsRehashReturnsTrue(string invalidHash)
     {
         var hasher = new FakePasswordHasher();
         var result = hasher.VerifyPassword("password", invalidHash);
         result.Should().Be(PasswordVerificationResult.Failed);
+        hasher.NeedsRehash(invalidHash).Should().BeTrue();
     }
 
     [Fact]

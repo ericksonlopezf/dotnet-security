@@ -3,8 +3,8 @@
 namespace EricksonLopez.Security.Cryptography.Tests.Randomness;
 
 using System;
-using EricksonLopez.Security.Cryptography.Randomness;
 using AwesomeAssertions;
+using EricksonLopez.Security.Cryptography.Randomness;
 using Xunit;
 
 public sealed class CryptographicRandomNumberGeneratorTests

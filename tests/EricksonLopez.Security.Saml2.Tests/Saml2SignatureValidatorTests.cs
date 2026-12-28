@@ -21,11 +21,7 @@ public sealed class Saml2SignatureValidatorTests
         using var rsa = RSA.Create(2048);
         var certReq = new CertificateRequest("CN=SamlSigningTest", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certWithKey = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
-#if NET9_0_OR_GREATER
         var certPub = X509CertificateLoader.LoadCertificate(certWithKey.Export(X509ContentType.Cert));
-#else
-        var certPub = new X509Certificate2(certWithKey.Export(X509ContentType.Cert));
-#endif
 
         var xml = @"<samlp:AuthnRequest xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_req123"" Version=""2.0"">
   <saml:Issuer>https://sp.example.com</saml:Issuer>
@@ -117,11 +113,7 @@ public sealed class Saml2SignatureValidatorTests
         using var rsa = RSA.Create(2048);
         var certReq = new CertificateRequest("CN=SamlSigningTest", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certWithKey = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
-#if NET9_0_OR_GREATER
         var certPub = X509CertificateLoader.LoadCertificate(certWithKey.Export(X509ContentType.Cert));
-#else
-        var certPub = new X509Certificate2(certWithKey.Export(X509ContentType.Cert));
-#endif
 
         var xml = @"<samlp:AuthnRequest xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" ID=""_req123"" Version=""2.0""/>";
         var doc = new XmlDocument { XmlResolver = null };
@@ -313,7 +305,7 @@ public sealed class Saml2SignatureValidatorTests
 
         var result = _validator.VerifySignature(doc.DocumentElement!, cert);
         result.IsFailure.Should().BeTrue();
-        result.Error.Description.Should().Contain("XMLDSig signature evaluation error");
+        result.Error.Description.Should().Contain("Canonicalization algorithm 'http://invalid-canonicalization-url' is not permitted");
     }
 
     [Fact]

@@ -22,9 +22,6 @@ using EricksonLopez.Security.Secrets;
 using EricksonLopez.Security.Tokens;
 using Xunit;
 
-/// <summary>
-/// Adversarial security test suite verifying remediation of forensic audit findings (SEC-001 through SEC-016).
-/// </summary>
 public sealed class AdversarialAuditTests
 {
     private sealed class TrackingKeyStore(IKeyStore inner) : IKeyStore
@@ -79,25 +76,51 @@ public sealed class AdversarialAuditTests
             "REMEDIATION VERIFIED (SEC-007): Revoked key instance must be disposed when rejected by KeyRing.");
     }
 
+    private sealed class DestroyedKeyReturningStubStore(CryptographicKey destroyedKey) : IKeyStore
+    {
+        public CryptographicKey ReturnedInstance => destroyedKey;
+
+        public ValueTask<Result> SaveKeyAsync(CryptographicKey key, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result.Success());
+
+        public ValueTask<Result<CryptographicKey>> GetKeyAsync(KeyIdentifier keyId, KeyVersion version, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<Result<CryptographicKey>>(destroyedKey);
+
+        public ValueTask<Result<IReadOnlyList<KeyMetadata>>> ListMetadataAsync(KeyPurpose? purpose = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<Result<IReadOnlyList<KeyMetadata>>>(new List<KeyMetadata> { destroyedKey.Metadata });
+
+        public ValueTask<Result> UpdateStatusAsync(KeyIdentifier keyId, KeyVersion version, KeyStatus newStatus, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Result.Success());
+    }
+
     [Fact]
     public async Task KeyRing_Destroyed_Key_Disposes_Retrieved_Key_Instance_SEC_007()
     {
         var innerStore = new InMemoryKeyStore();
-        var keyStore = new TrackingKeyStore(innerStore);
-        var lifecycle = new KeyLifecycleManager(keyStore);
+        var lifecycle = new KeyLifecycleManager(innerStore);
 
         var keyResult = await lifecycle.GenerateAndActivateKeyAsync(KeyPurpose.Encryption);
         var key = keyResult.Value;
 
-        await keyStore.UpdateStatusAsync(key.Metadata.KeyId, key.Metadata.Version, KeyStatus.Destroyed);
+        await innerStore.UpdateStatusAsync(key.Metadata.KeyId, key.Metadata.Version, KeyStatus.Destroyed);
 
-        var keyRing = new KeyRing(keyStore);
+        // 1. InMemoryKeyStore directly rejects GetKeyAsync on Destroyed keys
+        var directStoreGet = await innerStore.GetKeyAsync(key.Metadata.KeyId, key.Metadata.Version);
+        directStoreGet.IsFailure.Should().BeTrue();
+        directStoreGet.Error.Code.Should().Be("Security.KeyRevoked");
+
+        // 2. When a custom IKeyStore returns a CryptographicKey marked Destroyed, KeyRing rejects it and disposes the instance
+        var destroyedInstance = new CryptographicKey(
+            key.Metadata with { Status = KeyStatus.Destroyed },
+            SecretBuffer.CreateRandom(32));
+        var stubStore = new DestroyedKeyReturningStubStore(destroyedInstance);
+        using var keyRing = new KeyRing(stubStore);
+
         var queryResult = await keyRing.GetKeyAsync(key.Metadata.KeyId, key.Metadata.Version);
 
         queryResult.IsFailure.Should().BeTrue();
         queryResult.Error.Code.Should().Be("Security.KeyRevoked");
-        keyStore.LastRetrievedKey.Should().NotBeNull();
-        keyStore.LastRetrievedKey!.IsDisposed.Should().BeTrue(
+        stubStore.ReturnedInstance.IsDisposed.Should().BeTrue(
             "REMEDIATION VERIFIED (SEC-007): Destroyed key instance must be disposed when rejected by KeyRing.");
     }
 
@@ -172,7 +195,7 @@ public sealed class AdversarialAuditTests
     {
         // GIVEN: API key store with one valid key
         var keyStore = new InMemoryApiKeyStore();
-        var tokenHasher = new HmacSha256TokenHasher();
+        var tokenHasher = new HmacSha256TokenHasher(new byte[32]);
         var generator = new ApiKeyGenerator(tokenHasher);
 
         var issuance = generator.GenerateApiKey(ownerId: "tenant_1", name: "Production Key", prefix: "ek_live");

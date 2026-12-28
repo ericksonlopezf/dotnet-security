@@ -31,13 +31,36 @@ public sealed record TokenPolicy(
             return SecurityError.SecurityPolicyViolation(nameof(TokenPolicy), "Token cannot be empty.");
         }
 
-        if (target.Length < MinimumByteLength)
+        int estimatedBytes = EstimateEntropyBytes(target.Value);
+        if (estimatedBytes < MinimumByteLength)
         {
             return SecurityError.SecurityPolicyViolation(
                 nameof(TokenPolicy),
-                $"Token length ({target.Length}) is less than required minimum length ({MinimumByteLength}).");
+                $"Token entropy ({estimatedBytes} bytes) is less than required minimum length ({MinimumByteLength} bytes).");
         }
 
         return Result.Success();
+    }
+
+    private static int EstimateEntropyBytes(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return 0;
+
+        bool isHex = true;
+        foreach (char c in value)
+        {
+            if (!Uri.IsHexDigit(c))
+            {
+                isHex = false;
+                break;
+            }
+        }
+
+        if (isHex && (value.Length % 2 == 0))
+        {
+            return value.Length / 2;
+        }
+
+        return (int)Math.Floor(value.Length * 3.0 / 4.0);
     }
 }

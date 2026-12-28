@@ -37,7 +37,7 @@ public sealed record Saml2NameId
     /// <param name="format">The NameID format identifier.</param>
     /// <param name="nameQualifier">The optional NameQualifier string.</param>
     /// <param name="spNameQualifier">The optional SPNameQualifier string.</param>
-    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public Saml2NameId(string value, Saml2NameIdFormat format = Saml2NameIdFormat.Unspecified, string? nameQualifier = null, string? spNameQualifier = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);

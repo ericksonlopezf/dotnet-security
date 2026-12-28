@@ -26,8 +26,6 @@ public static class SecurityActivitySource
     /// </summary>
     public static readonly ActivitySource Instance = new(SourceName, SourceVersion);
 
-    // ── Activity Names ──────────────────────────────────────────────────────────
-
     /// <summary>Defines the AEAD encryption span name.</summary>
     public const string EncryptOperation = "security.encrypt";
 
@@ -51,8 +49,6 @@ public static class SecurityActivitySource
 
     /// <summary>Defines the key unwrap (KMS) span name.</summary>
     public const string UnwrapKeyOperation = "security.key.unwrap";
-
-    // ── Tag Keys ────────────────────────────────────────────────────────────────
 
     /// <summary>Defines the tag key for the AEAD algorithm name (e.g. "aes-256-gcm").</summary>
     public const string TagAlgorithm = "security.algorithm";

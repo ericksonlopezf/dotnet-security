@@ -6,10 +6,10 @@
 
 ```mermaid
 graph LR
-    Plaintext[Plaintext Data] --> Protector[AesGcmSecretProtector]
-    KeyRing[IKeyRing Active Key] --> Protector
-    Protector --> Envelope[SecurityEnvelope Binary Payload]
-    Envelope --> DB[(Database / Storage)]
+    Plaintext["Plaintext Data"] --> Protector["AesGcmSecretProtector"]
+    KeyRing["IKeyRing Active Key"] --> Protector
+    Protector --> Envelope["SecurityEnvelope Binary Payload"]
+    Envelope --> DB[("Database / Storage")]
 ```
 
 ---
@@ -40,9 +40,9 @@ if (result.IsSuccess)
 
 | URI Scheme | Resolution Target | Example |
 |---|---|---|
-| `env:VAR_NAME` | Reads from environment variable | `env:DATABASE_PASSWORD` |
-| `store:SECRET_NAME` | Reads from registered `ISecretStore` | `store:StripeApiKey` |
-| `raw:VALUE` | Returns inline plaintext value wrapped in `Redacted<string>` | `raw:local-dev-secret` |
+| `env:VAR_NAME` | Reads from environment variable via `EnvironmentSecretStore` | `env:DATABASE_PASSWORD` |
+| `store:SECRET_NAME` | Reads from registered `ISecretStore` (Azure Key Vault, AWS Secrets Manager, Google Secret Manager, HashiCorp Vault KV v2) | `store:StripeApiKey` |
+| `raw:VALUE` | **Rejected by default** (`allowRawSecrets: false` fail-closed policy); returns `Redacted<string>` only when explicitly enabled for local tests (`allowRawSecrets: true`) | `raw:local-dev-secret` |
 
 ```csharp
 var resolvedSecret = await secretResolver.ResolveAsync("env:STRIPE_SECRET_KEY");

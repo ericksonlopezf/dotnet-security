@@ -18,7 +18,10 @@ public interface IKeyStore
     /// </summary>
     /// <param name="key">The cryptographic key to save.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result"/> indicating success or failure.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result"/> indicating success or failure.
+    /// </returns>
     ValueTask<Result> SaveKeyAsync(CryptographicKey key, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -27,7 +30,10 @@ public interface IKeyStore
     /// <param name="keyId">The key identifier.</param>
     /// <param name="version">The key version.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result{T}"/> containing the <see cref="CryptographicKey"/>.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with the <see cref="CryptographicKey"/>.
+    /// </returns>
     ValueTask<Result<CryptographicKey>> GetKeyAsync(KeyIdentifier keyId, KeyVersion version, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -35,7 +41,10 @@ public interface IKeyStore
     /// </summary>
     /// <param name="purpose">Optional purpose filter.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a result with a list of key metadata records.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with a list of key metadata records.
+    /// </returns>
     ValueTask<Result<IReadOnlyList<KeyMetadata>>> ListMetadataAsync(KeyPurpose? purpose = null, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -45,6 +54,9 @@ public interface IKeyStore
     /// <param name="version">The key version.</param>
     /// <param name="newStatus">The new lifecycle status.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result"/> indicating the outcome.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result"/> indicating the outcome.
+    /// </returns>
     ValueTask<Result> UpdateStatusAsync(KeyIdentifier keyId, KeyVersion version, KeyStatus newStatus, CancellationToken cancellationToken = default);
 }

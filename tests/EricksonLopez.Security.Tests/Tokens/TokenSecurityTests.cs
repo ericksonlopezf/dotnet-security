@@ -26,10 +26,6 @@ public sealed class TokenSecurityTests
             expectedHash == "custom-hashed-token-val";
     }
 
-    // ==========================================
-    // InMemoryApiKeyStore Tests
-    // ==========================================
-
     [Fact]
     public async Task InMemoryApiKeyStore_Operations_WorkCorrectly()
     {
@@ -67,10 +63,6 @@ public sealed class TokenSecurityTests
         Assert.True(revokedGet.IsSuccess);
         Assert.True(revokedGet.Value.IsRevoked);
     }
-
-    // ==========================================
-    // OpaqueTokenGenerator Tests
-    // ==========================================
 
     [Fact]
     public void OpaqueTokenGenerator_GenerateToken_ProducesValidTokens()
@@ -149,54 +141,52 @@ public sealed class TokenSecurityTests
         Assert.Contains("Digits must be between 1 and 16.", exTooLarge.Message);
     }
 
-    // ==========================================
-    // HmacSha256TokenHasher Tests
-    // ==========================================
-
     [Fact]
     public void HmacSha256TokenHasher_Constructors_And_Hash_Verify()
     {
-        var exEmpty = Assert.Throws<ArgumentException>(() => new HmacSha256TokenHasher(ReadOnlySpan<byte>.Empty));
+        var exEmpty = Assert.Throws<ArgumentOutOfRangeException>(() => new HmacSha256TokenHasher(ReadOnlySpan<byte>.Empty));
         Assert.Equal("pepperKey", exEmpty.ParamName);
-        Assert.Contains("Pepper key cannot be empty.", exEmpty.Message);
 
-        byte[] pepper = [1, 2, 3, 4, 5, 6, 7, 8];
+        byte[] pepper = new byte[32];
+        RandomNumberGenerator.Fill(pepper);
+        byte[] pepper2 = new byte[32];
+        RandomNumberGenerator.Fill(pepper2);
         var pepperedHasher = new HmacSha256TokenHasher(pepper);
-        var unpepperedHasher = new HmacSha256TokenHasher();
+        var secondHasher = new HmacSha256TokenHasher(pepper2);
 
         var token = "user-refresh-token-987654321";
 
         var pepperedHash = pepperedHasher.HashToken(token);
-        var unpepperedHash = unpepperedHasher.HashToken(token);
+        var secondHash = secondHasher.HashToken(token);
 
-        Assert.NotEqual(pepperedHash, unpepperedHash);
+        Assert.NotEqual(pepperedHash, secondHash);
         Assert.True(pepperedHasher.VerifyToken(token, pepperedHash));
-        Assert.True(unpepperedHasher.VerifyToken(token, unpepperedHash));
+        Assert.True(secondHasher.VerifyToken(token, secondHash));
         Assert.False(pepperedHasher.VerifyToken("different-token", pepperedHash));
-        Assert.False(unpepperedHasher.VerifyToken("different-token", unpepperedHash));
+        Assert.False(secondHasher.VerifyToken("different-token", secondHash));
 
         // Empty token
-        var exEmptyToken = Assert.Throws<ArgumentException>(() => unpepperedHasher.HashToken(""));
+        var exEmptyToken = Assert.Throws<ArgumentException>(() => secondHasher.HashToken(""));
         Assert.Equal("token", exEmptyToken.ParamName);
         Assert.Contains("Token cannot be empty.", exEmptyToken.Message);
 
         // Verification edge cases
-        Assert.False(unpepperedHasher.VerifyToken("", unpepperedHash));
-        Assert.False(unpepperedHasher.VerifyToken(token, ""));
-        Assert.False(unpepperedHasher.VerifyToken(token, "   "));
-        Assert.False(unpepperedHasher.VerifyToken(token, null!));
+        Assert.False(secondHasher.VerifyToken("", secondHash));
+        Assert.False(secondHasher.VerifyToken(token, ""));
+        Assert.False(secondHasher.VerifyToken(token, "   "));
+        Assert.False(secondHasher.VerifyToken(token, null!));
 
         // Large token (> 256 bytes) to test ArrayPool renting
         var largeToken = new string('A', 500);
-        var largeHash = unpepperedHasher.HashToken(largeToken);
-        Assert.True(unpepperedHasher.VerifyToken(largeToken, largeHash));
+        var largeHash = secondHasher.HashToken(largeToken);
+        Assert.True(secondHasher.VerifyToken(largeToken, largeHash));
     }
 
     [Fact]
     public void HmacSha256TokenHasher_TryHashToken_ComputesHashWithoutHeapAllocations()
     {
         // FINDING-NEW-07: Verify TryHashToken overload and zero allocation behavior
-        var hasher = new HmacSha256TokenHasher();
+        var hasher = new HmacSha256TokenHasher(new byte[32]);
         var token = "sensitive-api-token-value-12345";
 
         Span<char> destination = stackalloc char[64];
@@ -205,7 +195,7 @@ public sealed class TokenSecurityTests
         Assert.True(success);
         Assert.Equal(64, charsWritten);
 
-        var expectedHash = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
+        var expectedHash = Convert.ToHexString(HMACSHA256.HashData(new byte[32], System.Text.Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
         Assert.True(destination.SequenceEqual(expectedHash.AsSpan()));
 
         // Buffer boundaries: maxByteCount <= 256 vs > 256 (ArrayPool rent)
@@ -215,7 +205,8 @@ public sealed class TokenSecurityTests
         Assert.True(hasher.TryHashToken(tokenBoundaryRent, destination, out _));
 
         // Peppered TryHashToken matches HMACSHA256.HashData exactly
-        byte[] pepper = [1, 2, 3, 4, 5, 6, 7, 8];
+        byte[] pepper = new byte[32];
+        RandomNumberGenerator.Fill(pepper);
         using var pepperedHasher = new HmacSha256TokenHasher(pepper);
         var expectedHmac = Convert.ToHexString(HMACSHA256.HashData(pepper, System.Text.Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
         Assert.True(pepperedHasher.TryHashToken(token, destination, out _));
@@ -234,7 +225,8 @@ public sealed class TokenSecurityTests
     [Fact]
     public void HmacSha256TokenHasher_Dispose_ScrubsPepperKey_AndThrowsOnSubsequentUse()
     {
-        byte[] pepper = [10, 20, 30, 40, 50, 60, 70, 80];
+        byte[] pepper = new byte[32];
+        RandomNumberGenerator.Fill(pepper);
         var hasher = new HmacSha256TokenHasher(pepper);
 
         Assert.False(hasher.IsDisposed);
@@ -249,8 +241,8 @@ public sealed class TokenSecurityTests
         hasher.Dispose();
         Assert.True(hasher.IsDisposed);
 
-        // Disposing unpeppered hasher tests null pepper branch
-        var unpeppered = new HmacSha256TokenHasher();
+        // Disposing second hasher tests multiple dispose safety
+        var unpeppered = new HmacSha256TokenHasher(new byte[32]);
         unpeppered.Dispose();
         Assert.True(unpeppered.IsDisposed);
 
@@ -261,7 +253,7 @@ public sealed class TokenSecurityTests
         Assert.Throws<ObjectDisposedException>(() => hasher.VerifyToken("", ""));
 
         // Fresh hasher validates empty token with exact message
-        var freshHasher = new HmacSha256TokenHasher();
+        var freshHasher = new HmacSha256TokenHasher(new byte[32]);
         var exEmpty = Assert.Throws<ArgumentException>(() => freshHasher.HashToken(""));
         Assert.Contains("Token cannot be empty.", exEmpty.Message);
 
@@ -279,14 +271,10 @@ public sealed class TokenSecurityTests
         Assert.True(threwOnTryHash);
     }
 
-    // ==========================================
-    // ApiKeyGenerator & Validator Tests
-    // ==========================================
-
     [Fact]
     public void ApiKeyGenerator_ArgumentValidation_ThrowsExpected()
     {
-        var generator = new ApiKeyGenerator(new HmacSha256TokenHasher());
+        var generator = new ApiKeyGenerator(new HmacSha256TokenHasher(new byte[32]));
 
         Assert.Throws<ArgumentException>(() => generator.GenerateApiKey("", "name"));
         Assert.Throws<ArgumentException>(() => generator.GenerateApiKey("   ", "name"));
@@ -308,7 +296,7 @@ public sealed class TokenSecurityTests
         var generator = new ApiKeyGenerator(customHasher);
 
         var issuanceNoExpiry = generator.GenerateApiKey("owner-1", "Test Key", "ek_live", lifetime: null);
-        Assert.Null(issuanceNoExpiry.Key.ExpiresAtUtc);
+        Assert.NotNull(issuanceNoExpiry.Key.ExpiresAtUtc);
         Assert.Equal($"{issuanceNoExpiry.Key.Id.Value}_****", issuanceNoExpiry.Key.DisplayPrefix);
         Assert.Equal("custom-hashed-token-val", issuanceNoExpiry.Key.HashedSecret);
 
@@ -320,8 +308,9 @@ public sealed class TokenSecurityTests
     public async Task ValidateApiKeyAsync_InvalidPlaintextAndMissingKeys_ReturnsExpectedErrors()
     {
         var store = new InMemoryApiKeyStore();
-        var generator = new ApiKeyGenerator(new HmacSha256TokenHasher());
-        var validator = new ApiKeyValidator(store);
+        var hasher = new HmacSha256TokenHasher(new byte[32]);
+        var generator = new ApiKeyGenerator(hasher);
+        var validator = new ApiKeyValidator(store, hasher);
 
         var nullStoreEx = Assert.Throws<ArgumentNullException>(() => new ApiKeyValidator(null!));
         Assert.Equal("apiKeyStore", nullStoreEx.ParamName);
@@ -387,8 +376,9 @@ public sealed class TokenSecurityTests
     public async Task ApiKeyGeneratorAndValidator_EndToEndFlow_ValidatesSuccessfully()
     {
         var store = new InMemoryApiKeyStore();
-        var generator = new ApiKeyGenerator(new HmacSha256TokenHasher());
-        var validator = new ApiKeyValidator(store);
+        var hasher = new HmacSha256TokenHasher(new byte[32]);
+        var generator = new ApiKeyGenerator(hasher);
+        var validator = new ApiKeyValidator(store, hasher);
 
         var scopes = new HashSet<string> { "orders:read", "orders:write" };
 
@@ -420,8 +410,9 @@ public sealed class TokenSecurityTests
     public async Task ApiKeyGenerator_GenerateApiKeySecretBuffer_AllowsZeroizableHandling()
     {
         var store = new InMemoryApiKeyStore();
-        var generator = new ApiKeyGenerator(new HmacSha256TokenHasher());
-        var validator = new ApiKeyValidator(store);
+        var hasher2 = new HmacSha256TokenHasher(new byte[32]);
+        var generator = new ApiKeyGenerator(hasher2);
+        var validator = new ApiKeyValidator(store, hasher2);
 
         var (apiKeyEntity, secretBuffer) = generator.GenerateApiKeySecretBuffer(
             ownerId: "tenant-secret-mem",

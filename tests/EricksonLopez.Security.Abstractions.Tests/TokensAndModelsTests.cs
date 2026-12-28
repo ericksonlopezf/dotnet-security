@@ -33,6 +33,10 @@ public sealed class TokensAndModelsTests
 
         Assert.Same(key, issuance.Key);
         Assert.Equal("ek_live_secret_plaintext_key", issuance.PlaintextApiKey);
+        Assert.DoesNotContain("ek_live_secret_plaintext_key", issuance.ToString(), StringComparison.Ordinal);
+        Assert.Contains("[REDACTED]", issuance.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("hashed-val", key.ToString(), StringComparison.Ordinal);
+        Assert.Contains("[REDACTED]", key.ToString(), StringComparison.Ordinal);
 
         // Verify all record properties on ApiKey
         Assert.Equal(keyId, key.Id);

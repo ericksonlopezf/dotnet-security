@@ -8,11 +8,11 @@ using System.Threading.Tasks;
 using EricksonLopez.Result;
 
 /// <summary>
-/// Provides access to FIDO Alliance Metadata Service v3 (MDS3) authenticator entries.
+/// Defines the contract for accessing FIDO Alliance Metadata Service v3 (MDS3) authenticator entries.
 /// </summary>
 /// <remarks>
-/// Implementations MUST cache the MDS3 blob and refresh it periodically (typically once per day,
-/// or whenever the `nextUpdate` field in the JWT payload has been reached).
+/// Implementations must cache the MDS3 blob and refresh it periodically (typically once per day,
+/// or whenever the <c>nextUpdate</c> field in the JWT payload has been reached).
 /// </remarks>
 public interface IMds3MetadataService
 {

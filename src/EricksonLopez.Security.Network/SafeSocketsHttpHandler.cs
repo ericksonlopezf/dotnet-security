@@ -60,6 +60,14 @@ public sealed class SafeSocketsHttpHandler : HttpMessageHandler
         var host = context.DnsEndPoint.Host;
         var port = context.DnsEndPoint.Port;
 
+        if (port is <= 0 or > 65535 || (_options.AllowedPorts.Count > 0 && !_options.AllowedPorts.Contains(port)))
+        {
+            throw new HttpRequestException(
+                $"SSRF Protection Blocked Request to '{host}:{port}': destination port '{port}' is not permitted.",
+                null,
+                HttpStatusCode.Forbidden);
+        }
+
         var resolutionResult = await _resolver.ResolveAndValidateAsync(host, cancellationToken).ConfigureAwait(false);
         if (resolutionResult.IsFailure)
         {
@@ -91,6 +99,10 @@ public sealed class SafeSocketsHttpHandler : HttpMessageHandler
                     : await ConnectSocketCoreAsync(address, port, cancellationToken).ConfigureAwait(false);
                 break;
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 lastException = ex;
@@ -108,96 +120,182 @@ public sealed class SafeSocketsHttpHandler : HttpMessageHandler
         return stream;
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Sends an HTTP request asynchronously after validating the target URI, resolved IP addresses, destination port,
+    /// and any subsequent HTTP redirect hops against SSRF security policies.
+    /// </summary>
+    /// <param name="request">The HTTP request message to send.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
+    /// <returns>A <see cref="Task{TResult}"/> representing the asynchronous send operation and containing the HTTP response message.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="request"/> is <see langword="null"/>.</exception>
+    /// <exception cref="HttpRequestException">The request or a redirect violates SSRF protection rules (disallowed scheme, embedded userinfo, disallowed port, blocked IP range, redirect limit exceeded, cross-origin redirect with payload, or DNS resolution failure).</exception>
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (_options.RequireHttps && request.RequestUri != null && !request.RequestUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new HttpRequestException(
-                $"Insecure scheme '{request.RequestUri.Scheme}' is prohibited by SSRF security policy. HTTPS is required.",
-                null,
-                HttpStatusCode.Forbidden);
-        }
+        ValidateTargetUri(request.RequestUri, isRedirect: false);
 
         // Execute initial request with manual redirect validation
         var currentRequest = request;
         var redirectCount = 0;
 
-        while (true)
+        try
         {
-            HttpResponseMessage response;
-            using (var invoker = new HttpMessageInvoker(_innerHandler, disposeHandler: false))
+            while (true)
             {
-                response = await invoker.SendAsync(currentRequest, cancellationToken).ConfigureAwait(false);
-            }
-
-            if (IsRedirect(response.StatusCode) && response.Headers.Location != null)
-            {
-                if (redirectCount >= _options.MaxRedirects)
+                HttpResponseMessage response;
+                using (var invoker = new HttpMessageInvoker(_innerHandler, disposeHandler: false))
                 {
-                    throw new HttpRequestException(
-                        $"Maximum redirect limit of {_options.MaxRedirects} exceeded.",
-                        null,
-                        HttpStatusCode.Redirect);
+                    response = await invoker.SendAsync(currentRequest, cancellationToken).ConfigureAwait(false);
                 }
 
-                redirectCount++;
-                var targetUri = new Uri(currentRequest.RequestUri!, response.Headers.Location);
-
-                if (_options.RequireHttps && !targetUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase))
+                if (IsRedirect(response.StatusCode) && response.Headers.Location != null)
                 {
-                    throw new HttpRequestException(
-                        $"Redirect to insecure scheme '{targetUri.Scheme}' is prohibited by SSRF security policy.",
-                        null,
-                        HttpStatusCode.Forbidden);
-                }
+                    var redirectStatusCode = response.StatusCode;
+                    var locationHeader = response.Headers.Location;
+                    response.Dispose();
 
-                response.Dispose();
-
-                // Preserve method and content for 307 and 308 redirects
-                bool preserveMethod = response.StatusCode is HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
-                var redirectMethod = preserveMethod ? currentRequest.Method : HttpMethod.Get;
-
-                var redirectRequest = new HttpRequestMessage(redirectMethod, targetUri);
-
-                // Copy original non-sensitive headers (RFC 6454 origin: Scheme, Host, Port)
-                bool isCrossOrigin = !string.Equals(currentRequest.RequestUri!.Scheme, targetUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
-                                     !string.Equals(currentRequest.RequestUri!.Host, targetUri.Host, StringComparison.OrdinalIgnoreCase) ||
-                                     currentRequest.RequestUri!.Port != targetUri.Port;
-
-                if (preserveMethod && currentRequest.Content != null)
-                {
-                    if (isCrossOrigin)
+                    if (redirectCount >= _options.MaxRedirects)
                     {
-                        // SEC-004 / FINDING-NEW-05: Prohibit silent cross-origin payload exfiltration on 307/308 redirects
                         throw new HttpRequestException(
-                            $"Cross-origin redirect ({(int)response.StatusCode}) for HTTP method '{currentRequest.Method}' with payload content is prohibited to prevent credential and body exfiltration.",
+                            $"Maximum redirect limit of {_options.MaxRedirects} exceeded.",
                             null,
                             HttpStatusCode.Redirect);
                     }
 
-                    redirectRequest.Content = currentRequest.Content;
-                }
-
-                foreach (var header in currentRequest.Headers)
-                {
-                    if (isCrossOrigin && IsSensitiveCredentialHeader(header.Key))
+                    redirectCount++;
+                    Uri targetUri;
+                    try
                     {
-                        continue; // SEC-004 / FINDING-NEW-02: Strip Authorization, Cookies, and API keys on cross-origin redirects
+                        targetUri = new Uri(currentRequest.RequestUri!, locationHeader);
                     }
-                    redirectRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                    catch (UriFormatException ex)
+                    {
+                        throw new HttpRequestException(
+                            "Redirect Location header is not a valid URI.",
+                            ex,
+                            HttpStatusCode.Forbidden);
+                    }
+
+                    ValidateTargetUri(targetUri, isRedirect: true);
+
+                    // Preserve method and content for 307 and 308 redirects
+                    bool preserveMethod = redirectStatusCode is HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
+                    var redirectMethod = preserveMethod ? currentRequest.Method : HttpMethod.Get;
+
+                    var redirectRequest = new HttpRequestMessage(redirectMethod, targetUri);
+
+                    // Copy original non-sensitive headers (RFC 6454 origin: Scheme, Host, Port)
+                    bool isCrossOrigin = !string.Equals(currentRequest.RequestUri!.Scheme, targetUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
+                                         !string.Equals(currentRequest.RequestUri!.Host, targetUri.Host, StringComparison.OrdinalIgnoreCase) ||
+                                         currentRequest.RequestUri!.Port != targetUri.Port;
+
+                    if (preserveMethod && currentRequest.Content != null)
+                    {
+                        if (isCrossOrigin)
+                        {
+                            redirectRequest.Dispose();
+
+                            // / FINDING-NEW-05: Prohibit silent cross-origin payload exfiltration on 307/308 redirects
+                            throw new HttpRequestException(
+                                $"Cross-origin redirect ({(int)redirectStatusCode}) for HTTP method '{currentRequest.Method}' with payload content is prohibited to prevent credential and body exfiltration.",
+                                null,
+                                HttpStatusCode.Redirect);
+                        }
+
+                        redirectRequest.Content = currentRequest.Content;
+                    }
+
+                    foreach (var header in currentRequest.Headers)
+                    {
+                        if (isCrossOrigin && IsSensitiveCredentialHeader(header.Key))
+                        {
+                            continue; // SEC-004 / FINDING-NEW-02: Strip Authorization, Cookies, and API keys on cross-origin redirects
+                        }
+
+                        redirectRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                    }
+
+                    DisposeSyntheticRedirectRequest(currentRequest, request);
+                    currentRequest = redirectRequest;
+                    continue;
                 }
 
-                currentRequest = redirectRequest;
-                continue;
+                return response;
             }
-
-            return response;
         }
+        catch
+        {
+            DisposeSyntheticRedirectRequest(currentRequest, request);
+            throw;
+        }
+    }
+
+    private void ValidateTargetUri(Uri? uri, bool isRedirect)
+    {
+        if (uri is null || !uri.IsAbsoluteUri)
+        {
+            throw new HttpRequestException(
+                "Target URI must be a non-null absolute HTTP or HTTPS URI.",
+                null,
+                HttpStatusCode.Forbidden);
+        }
+
+        bool isHttps = uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+        bool isHttp = uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
+
+        if (!isHttps && !isHttp)
+        {
+            throw new HttpRequestException(
+                isRedirect
+                    ? $"Redirect to unsupported scheme '{uri.Scheme}' is prohibited by SSRF security policy."
+                    : $"Unsupported scheme '{uri.Scheme}' is prohibited by SSRF security policy. Only HTTP and HTTPS are permitted.",
+                null,
+                HttpStatusCode.Forbidden);
+        }
+
+        if (isHttp && _options.RequireHttps)
+        {
+            throw new HttpRequestException(
+                isRedirect
+                    ? $"Redirect to insecure scheme '{uri.Scheme}' is prohibited by SSRF security policy."
+                    : $"Insecure scheme '{uri.Scheme}' is prohibited by SSRF security policy. HTTPS is required.",
+                null,
+                HttpStatusCode.Forbidden);
+        }
+
+        if (!string.IsNullOrEmpty(uri.UserInfo))
+        {
+            throw new HttpRequestException(
+                "URIs containing embedded UserInfo credentials are prohibited by SSRF security policy.",
+                null,
+                HttpStatusCode.Forbidden);
+        }
+
+        if (uri.Port is <= 0 or > 65535 || (_options.AllowedPorts.Count > 0 && !_options.AllowedPorts.Contains(uri.Port)))
+        {
+            throw new HttpRequestException(
+                $"Destination port '{uri.Port}' is prohibited by SSRF security policy.",
+                null,
+                HttpStatusCode.Forbidden);
+        }
+    }
+
+    private static void DisposeSyntheticRedirectRequest(HttpRequestMessage candidate, HttpRequestMessage original)
+    {
+        if (ReferenceEquals(candidate, original))
+        {
+            return;
+        }
+
+        if (ReferenceEquals(candidate.Content, original.Content))
+        {
+            candidate.Content = null;
+        }
+
+        candidate.Dispose();
     }
 
     private static bool IsSensitiveCredentialHeader(string headerName) =>
@@ -216,7 +314,10 @@ public sealed class SafeSocketsHttpHandler : HttpMessageHandler
                       HttpStatusCode.TemporaryRedirect or
                       HttpStatusCode.PermanentRedirect;
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Disposes the underlying HTTP message handler and releases unmanaged resources.
+    /// </summary>
+    /// <param name="disposing"><see langword="true"/> to release both managed and unmanaged resources; <see langword="false"/> to release only unmanaged resources.</param>
     [ExcludeFromCodeCoverage(
         Justification = "CA2215 requires calling base.Dispose(bool) which is an empty method in HttpMessageHandler in .NET runtime.")]
     protected override void Dispose(bool disposing)

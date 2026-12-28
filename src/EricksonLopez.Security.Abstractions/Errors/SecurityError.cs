@@ -2,6 +2,8 @@
 
 namespace EricksonLopez.Security.Abstractions.Errors;
 
+using System;
+using System.Text;
 using EricksonLopez.Result;
 
 /// <summary>
@@ -49,7 +51,7 @@ public static class SecurityError
     public static Error KeyNotFound(string keyId, string? details = null) =>
         Error.NotFound(
             code: "Security.KeyNotFound",
-            description: details ?? $"The cryptographic key with identifier '{keyId}' was not found.");
+            description: details is not null ? SanitizeText(details) : $"The cryptographic key with identifier '{SanitizeIdentifier(keyId)}' was not found.");
 
     /// <summary>
     /// Creates an <see cref="Error"/> representing an expired cryptographic key.
@@ -60,7 +62,7 @@ public static class SecurityError
     public static Error KeyExpired(string keyId, string? details = null) =>
         Error.Failure(
             code: "Security.KeyExpired",
-            description: details ?? $"The cryptographic key with identifier '{keyId}' has expired.");
+            description: details is not null ? SanitizeText(details) : $"The cryptographic key with identifier '{SanitizeIdentifier(keyId)}' has expired.");
 
     /// <summary>
     /// Creates an <see cref="Error"/> representing a revoked cryptographic key.
@@ -71,7 +73,7 @@ public static class SecurityError
     public static Error KeyRevoked(string keyId, string? details = null) =>
         Error.Failure(
             code: "Security.KeyRevoked",
-            description: details ?? $"The cryptographic key with identifier '{keyId}' has been revoked.");
+            description: details is not null ? SanitizeText(details) : $"The cryptographic key with identifier '{SanitizeIdentifier(keyId)}' has been revoked.");
 
     /// <summary>
     /// Creates an <see cref="Error"/> representing a mismatch between a key's authorized purpose and requested operation.
@@ -82,7 +84,7 @@ public static class SecurityError
     public static Error KeyPurposeMismatch(string expectedPurpose, string actualPurpose) =>
         Error.Validation(
             code: "Security.KeyPurposeMismatch",
-            description: $"Key purpose mismatch. Key is authorized for '{actualPurpose}', but operation requested '{expectedPurpose}'.");
+            description: $"Key purpose mismatch. Key is authorized for '{SanitizeIdentifier(actualPurpose)}', but operation requested '{SanitizeIdentifier(expectedPurpose)}'.");
 
     /// <summary>
     /// Creates an <see cref="Error"/> representing an invalid, malformed, or failed signature verification token.
@@ -133,7 +135,7 @@ public static class SecurityError
     public static Error UnsupportedAlgorithm(string algorithm, string? details = null) =>
         Error.Failure(
             code: "Security.UnsupportedAlgorithm",
-            description: details ?? $"The cryptographic algorithm '{algorithm}' is not supported.");
+            description: details is not null ? SanitizeText(details) : $"The cryptographic algorithm '{SanitizeIdentifier(algorithm)}' is not supported.");
 
     /// <summary>
     /// Creates an <see cref="Error"/> representing a security policy rule violation.
@@ -144,7 +146,7 @@ public static class SecurityError
     public static Error SecurityPolicyViolation(string policyName, string details) =>
         Error.Validation(
             code: "Security.PolicyViolation",
-            description: $"Security policy '{policyName}' violation: {details}");
+            description: $"Security policy '{SanitizeIdentifier(policyName)}' violation: {SanitizeText(details)}");
 
     /// <summary>
     /// Creates an <see cref="Error"/> representing a missing secret in the secret store.
@@ -154,7 +156,7 @@ public static class SecurityError
     public static Error SecretNotFound(string secretName) =>
         Error.NotFound(
             code: "Security.SecretNotFound",
-            description: $"The secret '{secretName}' was not found.");
+            description: $"The secret '{SanitizeIdentifier(secretName)}' was not found.");
 
     /// <summary>
     /// Creates an <see cref="Error"/> representing a cryptographic encryption failure.
@@ -164,7 +166,7 @@ public static class SecurityError
     public static Error EncryptionFailed(string details) =>
         Error.Failure(
             code: "Security.EncryptionFailed",
-            description: $"Encryption operation failed: {details}");
+            description: $"Encryption operation failed: {SanitizeText(details)}");
 
     /// <summary>
     /// Creates an <see cref="Error"/> representing a cryptographic decryption failure.
@@ -174,7 +176,7 @@ public static class SecurityError
     public static Error DecryptionFailed(string details) =>
         Error.Failure(
             code: "Security.DecryptionFailed",
-            description: $"Decryption operation failed: {details}");
+            description: $"Decryption operation failed: {SanitizeText(details)}");
 
     /// <summary>
     /// Creates an <see cref="Error"/> representing an invalid or unexpected cryptographic nonce.
@@ -235,5 +237,73 @@ public static class SecurityError
         Error.Validation(
             code: "Security.PayloadTooLarge",
             description: details ?? "The payload size exceeds the maximum permitted limit.");
+
+    /// <summary>
+    /// Creates an <see cref="Error"/> representing a mismatch between the expected key version and the envelope key version.
+    /// </summary>
+    /// <param name="expectedVersion">The expected cryptographic key version.</param>
+    /// <param name="actualVersion">The key version embedded in the cryptographic envelope.</param>
+    /// <returns>An <see cref="Error"/> configured with the key version mismatch details.</returns>
+    public static Error KeyVersionMismatch(int expectedVersion, int actualVersion) =>
+        Error.Unauthorized(
+            code: "Security.KeyVersionMismatch",
+            description: $"Cryptographic envelope key version '{actualVersion}' does not match expected key version '{expectedVersion}'.");
+
+    /// <summary>
+    /// Creates an <see cref="Error"/> representing a missing or unparseable client IP address when CIDR enforcement is active.
+    /// </summary>
+    /// <param name="details">The optional detailed description of the error.</param>
+    /// <returns>An <see cref="Error"/> configured with the client IP rejection details.</returns>
+    public static Error ClientIpRejected(string? details = null) =>
+        Error.Forbidden(
+            code: "Security.ClientIpRejected",
+            description: details ?? "Client IP address could not be verified against the credential CIDR allowlist.");
+
+    /// <summary>
+    /// Creates an <see cref="Error"/> representing a client IP address outside the permitted CIDR allowlist.
+    /// </summary>
+    /// <param name="details">The optional detailed description of the error.</param>
+    /// <returns>An <see cref="Error"/> configured with the CIDR allowlist violation details.</returns>
+    public static Error ClientIpNotAllowed(string? details = null) =>
+        Error.Forbidden(
+            code: "Security.ClientIpNotAllowed",
+            description: details is not null ? SanitizeText(details) : "Client IP address is outside the allowed CIDR network ranges.");
+
+    private static string SanitizeIdentifier(string? value) => SanitizeCore(value, maxLength: 128);
+
+    private static string SanitizeText(string? value) => SanitizeCore(value, maxLength: 512);
+
+    private static string SanitizeCore(string? value, int maxLength)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        int len = Math.Min(value.Length, maxLength);
+        bool needsSanitization = value.Length > maxLength;
+        for (int i = 0; i < len && !needsSanitization; i++)
+        {
+            char c = value[i];
+            if (c < 0x20 || c == 0x7F)
+            {
+                needsSanitization = true;
+            }
+        }
+
+        if (!needsSanitization)
+        {
+            return value;
+        }
+
+        var sb = new StringBuilder(len);
+        for (int i = 0; i < len; i++)
+        {
+            char c = value[i];
+            sb.Append(c < 0x20 || c == 0x7F ? '_' : c);
+        }
+
+        return sb.ToString();
+    }
 }
 

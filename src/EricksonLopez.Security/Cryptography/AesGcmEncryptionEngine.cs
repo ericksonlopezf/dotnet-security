@@ -9,6 +9,7 @@ using System.Security.Cryptography;
 using EricksonLopez.Result;
 using EricksonLopez.Security.Abstractions.Cryptography;
 using EricksonLopez.Security.Abstractions.Errors;
+using EricksonLopez.Security.Abstractions.Primitives;
 using EricksonLopez.Security.Diagnostics;
 
 /// <summary>
@@ -20,10 +21,17 @@ public sealed class AesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
     private const int ExpectedKeyBytes = 32;    // 256 bits
     private const int ExpectedNonceBytes = 12;  // 96 bits
     private const int ExpectedTagBytes = 16;    // 128 bits
+    private const string AlgorithmTagValue = "aes-256-gcm";
+
+    private static readonly KeyValuePair<string, object?> s_algorithmTag =
+        new(SecurityActivitySource.TagAlgorithm, AlgorithmTagValue);
+
+    [ThreadStatic]
+    private static ThreadHandleSlot? t_slot;
 
     /// <summary>
     /// Gets the maximum allowed payload size in bytes (256 MiB) enforced by the engine
-    /// on Encrypt and Decrypt operations to prevent asymmetric memory exhaustion DoS attacks (GAP-01 / REM-001).
+    /// on Encrypt and Decrypt operations to prevent asymmetric memory exhaustion DoS attacks.
     /// </summary>
     public const int MaxRecommendedPayloadBytes = 256 * 1024 * 1024; // 256 MiB
 
@@ -51,16 +59,19 @@ public sealed class AesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
     /// <inheritdoc />
     public int TagSizeBytes => ExpectedTagBytes;
 
+    /// <summary>
+    /// Disposes any thread-local cached <see cref="AesGcm"/> handle and scrubs blinded key state on the calling thread.
+    /// </summary>
+    public static void PurgeCurrentThreadCache()
+    {
+        t_slot?.Dispose();
+    }
+
     /// <inheritdoc />
     /// <remarks>
-    /// <strong>Memory Note (AUDIT-AES-06):</strong> The returned <see cref="EncryptedData"/> record contains
-    /// managed <c>byte[]</c> arrays for the ciphertext, authentication tag, and nonce. These arrays are
-    /// heap-allocated and cannot be explicitly zeroed by the library after use \u2014 the ciphertext content
-    /// will remain in memory until the next garbage collection cycle.<br/>
-    /// For callers that must minimize the heap exposure window of encrypted envelope data (e.g., when
-    /// building a streaming envelope protocol), prefer the span-based zero-allocation overload
-    /// <c>Encrypt(plaintext, key, nonce, ciphertext, tag)</c>, which writes directly into caller-provided
-    /// <see cref="Span{T}"/> buffers that can be zeroed or stack-allocated.
+    /// Memory note: The returned <see cref="EncryptedData"/> record contains managed <c>byte[]</c> arrays
+    /// for the ciphertext, authentication tag, and nonce. For zero-allocation callers, prefer the span-based overload
+    /// <see cref="Encrypt(ReadOnlySpan{byte}, ReadOnlySpan{byte}, Span{byte}, Span{byte}, Span{byte}, ReadOnlySpan{byte})"/>.
     /// </remarks>
     public Result<EncryptedData> Encrypt(
         ReadOnlySpan<byte> plaintext,
@@ -72,15 +83,15 @@ public sealed class AesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
             return SecurityError.InvalidKey($"AES-256-GCM requires a 256-bit (32-byte) key. Received {key.Length} bytes.");
         }
 
-        // Stryker disable once Equality,Logical : 256 MiB payload DoS defense guard boundary
         if (plaintext.Length > MaxRecommendedPayloadBytes)
         {
             return SecurityError.PayloadTooLarge($"Plaintext payload size ({plaintext.Length} bytes) exceeds the maximum allowed payload size of {MaxRecommendedPayloadBytes} bytes.");
         }
 
-        using var activity = SecurityActivitySource.Instance
-            .StartActivity(SecurityActivitySource.EncryptOperation, ActivityKind.Internal);
-        activity?.SetTag(SecurityActivitySource.TagAlgorithm, "aes-256-gcm");
+        using var activity = SecurityActivitySource.Instance.HasListeners()
+            ? SecurityActivitySource.Instance.StartActivity(SecurityActivitySource.EncryptOperation, ActivityKind.Internal)
+            : null;
+        activity?.SetTag(SecurityActivitySource.TagAlgorithm, AlgorithmTagValue);
 
         var nonceBytes = new byte[ExpectedNonceBytes];
         RandomNumberGenerator.Fill(nonceBytes);
@@ -102,7 +113,6 @@ public sealed class AesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
             return SecurityError.InvalidKey($"AES-256-GCM requires a 32-byte key. Received {key.Length} bytes.");
         }
 
-        // Stryker disable once Equality,Logical : 256 MiB payload DoS defense guard boundary
         if (plaintext.Length > MaxRecommendedPayloadBytes)
         {
             return SecurityError.PayloadTooLarge($"Plaintext payload size ({plaintext.Length} bytes) exceeds the maximum allowed payload size of {MaxRecommendedPayloadBytes} bytes.");
@@ -123,10 +133,37 @@ public sealed class AesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
             return SecurityError.BufferTooSmall($"Ciphertext destination buffer must be at least {plaintext.Length} bytes. Received {ciphertextDestination.Length} bytes.");
         }
 
-        RandomNumberGenerator.Fill(nonceDestination[..ExpectedNonceBytes]);
-        var nonce = nonceDestination[..ExpectedNonceBytes];
+        var nonceSpan = nonceDestination[..ExpectedNonceBytes];
+        var cipherSpan = ciphertextDestination[..plaintext.Length];
+        var tagSpan = tagDestination[..ExpectedTagBytes];
 
-        return EncryptSpanCore(plaintext, key, nonce, ciphertextDestination, tagDestination, associatedData);
+        if (HasUnsafeEncryptOverlap(plaintext, associatedData, nonceSpan, cipherSpan, tagSpan))
+        {
+            return SecurityError.SecurityPolicyViolation("AeadBufferAliasing", "Input and output buffers must not overlap unsafely.");
+        }
+
+        using var activity = SecurityActivitySource.Instance.HasListeners()
+            ? SecurityActivitySource.Instance.StartActivity(SecurityActivitySource.EncryptOperation, ActivityKind.Internal)
+            : null;
+        activity?.SetTag(SecurityActivitySource.TagAlgorithm, AlgorithmTagValue);
+
+        RandomNumberGenerator.Fill(nonceSpan);
+
+        var aesGcm = RentThreadHandle(key);
+        aesGcm.Encrypt(
+            nonce: nonceSpan,
+            plaintext: plaintext,
+            ciphertext: cipherSpan,
+            tag: tagSpan,
+            associatedData: associatedData);
+
+        if (SecurityMeter.EncryptTotal.Enabled)
+        {
+            SecurityMeter.EncryptTotal.Add(1, s_algorithmTag);
+        }
+
+        activity?.SetTag(SecurityActivitySource.TagResult, "success");
+        return Result.Success();
     }
 
     /// <inheritdoc />
@@ -146,7 +183,6 @@ public sealed class AesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
             return SecurityError.InvalidKey($"AES-256-GCM requires a 32-byte key. Received {key.Length} bytes.");
         }
 
-        // Stryker disable once Equality,Logical : 256 MiB payload DoS defense guard boundary
         if (ciphertext.Length > MaxRecommendedPayloadBytes)
         {
             return SecurityError.PayloadTooLarge($"Ciphertext payload size ({ciphertext.Length} bytes) exceeds the maximum allowed payload size of {MaxRecommendedPayloadBytes} bytes.");
@@ -156,7 +192,6 @@ public sealed class AesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
         {
             return SecurityError.InvalidNonce($"AES-GCM requires a 12-byte nonce. Received {nonce.Length} bytes.");
         }
-
 
         if (tag.Length != ExpectedTagBytes)
         {
@@ -168,36 +203,41 @@ public sealed class AesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
             return SecurityError.BufferTooSmall($"Destination buffer ({plaintextDestination.Length} bytes) is smaller than ciphertext ({ciphertext.Length} bytes).");
         }
 
-        using var activity = SecurityActivitySource.Instance
-            .StartActivity(SecurityActivitySource.DecryptOperation, ActivityKind.Internal);
-        activity?.SetTag(SecurityActivitySource.TagAlgorithm, "aes-256-gcm");
+        var plainSpan = plaintextDestination[..ciphertext.Length];
+        if (HasUnsafeDecryptOverlap(ciphertext, nonce, tag, associatedData, plainSpan))
+        {
+            return SecurityError.SecurityPolicyViolation("AeadBufferAliasing", "Plaintext destination buffer must not alias nonce, tag, associated data, or partially overlap ciphertext.");
+        }
+
+        using var activity = SecurityActivitySource.Instance.HasListeners()
+            ? SecurityActivitySource.Instance.StartActivity(SecurityActivitySource.DecryptOperation, ActivityKind.Internal)
+            : null;
+        activity?.SetTag(SecurityActivitySource.TagAlgorithm, AlgorithmTagValue);
 
         try
         {
-            using var aesGcm = new AesGcm(key, ExpectedTagBytes);
+            var aesGcm = RentThreadHandle(key);
             aesGcm.Decrypt(
                 nonce: nonce,
                 ciphertext: ciphertext,
                 tag: tag,
-                plaintext: plaintextDestination[..ciphertext.Length],
+                plaintext: plainSpan,
                 associatedData: associatedData);
 
             bytesWritten = ciphertext.Length;
-            SecurityMeter.DecryptTotal.Add(1,
-                new KeyValuePair<string, object?>(SecurityActivitySource.TagAlgorithm, "aes-256-gcm"));
+            if (SecurityMeter.DecryptTotal.Enabled)
+            {
+                SecurityMeter.DecryptTotal.Add(1, s_algorithmTag);
+            }
+
             activity?.SetTag(SecurityActivitySource.TagResult, "success");
             return Result.Success();
         }
         catch (CryptographicException ex)
         {
-            // SEC-MEM: Zero out destination buffer to prevent leaking unauthenticated plaintext residue
-            // Stryker disable once Statement : Defense-in-depth zeroing of destination buffer on decryption failure
-            CryptographicOperations.ZeroMemory(plaintextDestination[..ciphertext.Length]);
+            // Stryker disable once Statement : Defense-in-depth wiping after BCL AesGcm scrub
+            CryptographicOperations.ZeroMemory(plainSpan);
 
-            // CryptographicException on decrypt in AES-GCM indicates auth tag mismatch / tampered ciphertext.
-            // OBS-002 fix: use a fixed, controlled message in the public-facing error to prevent leaking
-            // internal CryptographicException details to callers. The raw ex.Message still goes to
-            // telemetry (activity) which is only visible to operators, not end users.
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             activity?.SetTag(SecurityActivitySource.TagResult, "failure");
             activity?.SetTag(SecurityActivitySource.TagErrorCode, "AuthenticationTagMismatch");
@@ -215,7 +255,7 @@ public sealed class AesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
         var ciphertextBytes = new byte[plaintext.Length];
         var tagBytes = new byte[ExpectedTagBytes];
 
-        using var aesGcm = new AesGcm(key, ExpectedTagBytes);
+        var aesGcm = RentThreadHandle(key);
         aesGcm.Encrypt(
             nonce: nonceBytes,
             plaintext: plaintext,
@@ -223,28 +263,112 @@ public sealed class AesGcmEncryptionEngine : IAuthenticatedEncryptionEngine
             tag: tagBytes,
             associatedData: associatedData);
 
-        SecurityMeter.EncryptTotal.Add(1,
-            new KeyValuePair<string, object?>(SecurityActivitySource.TagAlgorithm, "aes-256-gcm"));
+        if (SecurityMeter.EncryptTotal.Enabled)
+        {
+            SecurityMeter.EncryptTotal.Add(1, s_algorithmTag);
+        }
+
         activity?.SetTag(SecurityActivitySource.TagResult, "success");
         return new EncryptedData(ciphertextBytes, tagBytes, nonceBytes);
     }
 
-    private static Result EncryptSpanCore(
-        ReadOnlySpan<byte> plaintext,
-        ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> nonce,
-        Span<byte> ciphertextDestination,
-        Span<byte> tagDestination,
-        ReadOnlySpan<byte> associatedData)
+    private static AesGcm RentThreadHandle(ReadOnlySpan<byte> key)
     {
-        using var aesGcm = new AesGcm(key, ExpectedTagBytes);
-        aesGcm.Encrypt(
-            nonce: nonce,
-            plaintext: plaintext,
-            ciphertext: ciphertextDestination[..plaintext.Length],
-            tag: tagDestination[..ExpectedTagBytes],
-            associatedData: associatedData);
+        long epoch = CryptographicKey.InvalidationEpoch;
+        var slot = t_slot;
+        if (slot is null)
+        {
+            slot = new ThreadHandleSlot();
+            t_slot = slot;
+        }
+        else if (slot.Handle is not null && slot.ObservedEpoch == epoch)
+        {
+            int diff = 0;
+            for (int i = 0; i < ExpectedKeyBytes; i++)
+            {
+                diff |= (slot.BlindedKey[i] ^ slot.Mask[i]) ^ key[i];
+            }
 
-        return Result.Success();
+            if (diff == 0)
+            {
+                return slot.Handle;
+            }
+        }
+
+        slot.Dispose();
+        RandomNumberGenerator.Fill(slot.Mask);
+        for (int i = 0; i < ExpectedKeyBytes; i++)
+        {
+            slot.BlindedKey[i] = (byte)(key[i] ^ slot.Mask[i]);
+        }
+
+        var handle = new AesGcm(key, ExpectedTagBytes);
+        slot.Handle = handle;
+        slot.ObservedEpoch = epoch;
+        return handle;
+    }
+
+    private static bool HasUnsafeEncryptOverlap(
+        ReadOnlySpan<byte> plaintext,
+        ReadOnlySpan<byte> associatedData,
+        Span<byte> nonceSpan,
+        Span<byte> cipherSpan,
+        Span<byte> tagSpan)
+    {
+        if (nonceSpan.Overlaps(tagSpan) ||
+            nonceSpan.Overlaps(cipherSpan) ||
+            nonceSpan.Overlaps(plaintext) ||
+            nonceSpan.Overlaps(associatedData))
+        {
+            return true;
+        }
+
+        if (tagSpan.Overlaps(cipherSpan) ||
+            tagSpan.Overlaps(plaintext) ||
+            tagSpan.Overlaps(associatedData))
+        {
+            return true;
+        }
+
+        if (cipherSpan.Overlaps(associatedData))
+        {
+            return true;
+        }
+
+        return plaintext.Overlaps(cipherSpan, out int cipherOffset) && cipherOffset != 0;
+    }
+
+    private static bool HasUnsafeDecryptOverlap(
+        ReadOnlySpan<byte> ciphertext,
+        ReadOnlySpan<byte> nonce,
+        ReadOnlySpan<byte> tag,
+        ReadOnlySpan<byte> associatedData,
+        Span<byte> plainSpan)
+    {
+        if (plainSpan.Overlaps(nonce) ||
+            plainSpan.Overlaps(tag) ||
+            plainSpan.Overlaps(associatedData))
+        {
+            return true;
+        }
+
+        return ciphertext.Overlaps(plainSpan, out int plainOffset) && plainOffset != 0;
+    }
+
+    private sealed class ThreadHandleSlot : IDisposable
+    {
+        public long ObservedEpoch;
+        public readonly byte[] BlindedKey = new byte[ExpectedKeyBytes];
+        public readonly byte[] Mask = new byte[ExpectedKeyBytes];
+        public AesGcm? Handle;
+
+        public void Dispose()
+        {
+            Handle?.Dispose();
+            Handle = null;
+            ObservedEpoch = 0;
+            CryptographicOperations.ZeroMemory(BlindedKey);
+            CryptographicOperations.ZeroMemory(Mask);
+        }
     }
 }

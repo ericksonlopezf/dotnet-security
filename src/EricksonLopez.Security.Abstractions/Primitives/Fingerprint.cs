@@ -10,6 +10,10 @@ using System.Text;
 /// <summary>
 /// Represents a strongly-typed immutable SHA-256 cryptographic fingerprint for tokens, certificates, and artifacts.
 /// </summary>
+/// <remarks>
+/// <c>default(Fingerprint)</c> is uninitialized (<see cref="HexValue"/> is <see langword="null"/> and <see cref="ToString"/> returns <see cref="string.Empty"/>).
+/// Construct instances via <see cref="Fingerprint(string)"/>, <see cref="FromUtf8String"/>, or <see cref="FromBytes"/>.
+/// </remarks>
 [DebuggerDisplay("{HexValue,nq}")]
 public readonly record struct Fingerprint : IEquatable<Fingerprint>, IComparable<Fingerprint>
 {
@@ -22,7 +26,7 @@ public readonly record struct Fingerprint : IEquatable<Fingerprint>, IComparable
     /// Initializes a new instance of the <see cref="Fingerprint"/> struct from a hex string.
     /// </summary>
     /// <param name="hexValue">The hex-encoded fingerprint string.</param>
-    /// <exception cref="ArgumentException"><paramref name="hexValue"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
+    /// <exception cref="ArgumentException"><paramref name="hexValue"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
     public Fingerprint(string hexValue)
     {
         if (string.IsNullOrWhiteSpace(hexValue))
@@ -38,7 +42,7 @@ public readonly record struct Fingerprint : IEquatable<Fingerprint>, IComparable
     /// </summary>
     /// <param name="input">The input string.</param>
     /// <returns>A new <see cref="Fingerprint"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="input"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="input"/> is <see langword="null"/>.</exception>
     public static Fingerprint FromUtf8String(string input)
     {
         ArgumentNullException.ThrowIfNull(input);

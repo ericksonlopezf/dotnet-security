@@ -2,7 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.Security.Cryptography.Pkcs11</AssemblyName>
     <RootNamespace>EricksonLopez.Security.Cryptography.Pkcs11</RootNamespace>
     <PackageId>EricksonLopez.Security.Cryptography.Pkcs11</PackageId>
@@ -23,9 +23,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="EricksonLopez.Security.Cryptography.Pkcs11.Tests" />
-    <InternalsVisibleTo Include="EricksonLopez.Security.Sample" />
   </ItemGroup>
 
 </Project>
-
-

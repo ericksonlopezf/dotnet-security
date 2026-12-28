@@ -2,18 +2,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.Security.Pki</AssemblyName>
     <RootNamespace>EricksonLopez.Security.Pki</RootNamespace>
     <PackageId>EricksonLopez.Security.Pki</PackageId>
-    <Description>Public Key Infrastructure (PKI) certificate validation engine for .NET. Supports CRL caching, OCSP validation, custom trust anchors, and certificate chain verification with Native AOT compatibility.</Description>
-    <PackageTags>$(CommonPackageTags);pki;x509;certificates;certificate-validation;crl;ocsp;trust-anchors;native-aot</PackageTags>
+    <Description>Public Key Infrastructure (PKI) certificate validation engine for .NET. Supports CRL caching, OCSP validation, RFC 3161 timestamping, custom trust anchors, and certificate chain verification with Native AOT compatibility.</Description>
+    <PackageTags>$(CommonPackageTags);pki;x509;certificates;certificate-validation;crl;ocsp;tsa;rfc3161;trust-anchors;native-aot</PackageTags>
     <IsPackable>true</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\EricksonLopez.Security.Network\EricksonLopez.Security.Network.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="EricksonLopez.Result" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -16,9 +16,9 @@ Enterprise cloud architectures hosted on Microsoft Azure require persisting and 
    - `AzureKeyVaultSecretStore`: Implements `ISecretStore` with secret prefix namespace isolation.
 3. **DI Registration**: Exposes `services.AddAzureKeyVaultSecurity(...)` for easy DI configuration.
 
-## Implementation Status (Production SDK & Development Mode)
-The v1.0 implementation of `AzureKeyVaultKeyStore` and `AzureKeyVaultSecretStore` provides production-grade integration directly with `Azure.Security.KeyVault.Keys` (with `CryptographyClient` RSA-OAEP key wrapping) and `Azure.Security.KeyVault.Secrets` (via `SecretClient`). For local development and CI testing environments without active Azure credentials, setting `AzureKeyVaultOptions.EnableDevelopmentInMemoryStub = true` enables a thread-safe in-memory test double backed by `ConcurrentDictionary`.
+## Implementation Status (Production SDK & Testing)
+The v2.0.0 implementation of `AzureKeyVaultKeyStore` and `AzureKeyVaultSecretStore` provides production-grade integration directly with `Azure.Security.KeyVault.Keys` (with KMS DEK envelope key wrapping via `CryptographyClient`) and `Azure.Security.KeyVault.Secrets` (via `SecretClient`); see [Showcase Level 09](../../samples/EricksonLopez.Security.Showcase/Levels/Level9_ExtensionsAndCloudKms.cs). For local development and CI testing environments without active Azure credentials, consumers use the dedicated in-memory test doubles in `EricksonLopez.Security.Testing` (`FakeKeyStore`, `FakeSecretProtector`, `FakeSecretStore`).
 
 ## Consequences
-- **Positive**: Native Azure Key Vault integration with enterprise hardware-backed key protection is fully operational in v1.0, with zero cloud dependencies required for local testing when development stub mode is active.
+- **Positive**: Native Azure Key Vault integration with enterprise hardware-backed key protection is fully operational in v1.0, while local test doubles remain strictly isolated in `EricksonLopez.Security.Testing`.
 - **Negative**: Applications targeting live Key Vault require configuring appropriate Azure credentials (`TokenCredential` / `DefaultAzureCredential`).

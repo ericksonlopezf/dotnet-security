@@ -3,6 +3,7 @@
 namespace EricksonLopez.Security.Tests.Memory;
 
 using System;
+using System.Threading.Tasks;
 using AwesomeAssertions;
 using EricksonLopez.Security.Memory;
 using EricksonLopez.Security.Testing.Assertions;
@@ -144,9 +145,9 @@ public sealed class SecretBufferTests
             var buffer = SecretBuffer.CreateRandom(64);
             var exceptions = new System.Collections.Concurrent.ConcurrentBag<Exception>();
 
-            var barrier = new System.Threading.Barrier(2);
+            using var barrier = new System.Threading.Barrier(2);
 
-            var readTask = Task.Run(() =>
+            var readTask = Task.Factory.StartNew(() =>
             {
                 barrier.SignalAndWait();
                 try
@@ -161,9 +162,9 @@ public sealed class SecretBufferTests
                 {
                     exceptions.Add(ex);
                 }
-            });
+            }, System.Threading.CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-            var disposeTask = Task.Run(() =>
+            var disposeTask = Task.Factory.StartNew(() =>
             {
                 barrier.SignalAndWait();
                 try
@@ -174,7 +175,7 @@ public sealed class SecretBufferTests
                 {
                     exceptions.Add(ex);
                 }
-            });
+            }, System.Threading.CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
             await Task.WhenAll(readTask, disposeTask);
 

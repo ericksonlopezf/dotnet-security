@@ -1,26 +1,24 @@
 # EricksonLopez.Security
 
-Enterprise-grade security ecosystem for modern .NET (8/9/10). Native AOT-first AEAD cryptography, multi-version key lifecycle, Passkeys (WebAuthn/FIDO2), SAML 2.0, RFC 9106 Argon2id, SSRF perimeter defense, and Zero Trust (ABAC) authorization.
+Cryptographic and perimeter security library suite for .NET 10 LTS. Native AOT-first AEAD cryptography, multi-version key lifecycle, Passkeys (WebAuthn/FIDO2), SAML 2.0, RFC 9106 Argon2id, SSRF perimeter defense, and Zero Trust (ABAC) authorization.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/ericksonlopezf/dotnet-security/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/ericksonlopezf/dotnet-security/actions)
 [![Coverage](https://img.shields.io/codecov/c/github/ericksonlopezf/dotnet-security?style=for-the-badge&logo=codecov&logoColor=white)](https://codecov.io/gh/ericksonlopezf/dotnet-security)
 [![Quality Gate](https://img.shields.io/sonar/quality_gate/ericksonlopezf_dotnet-security?server=https%3A%2F%2Fsonarcloud.io&style=for-the-badge&logo=sonarcloud&logoColor=white)](https://sonarcloud.io/summary/new_code?id=ericksonlopezf_dotnet-security)
-[![Mutation Score](https://img.shields.io/badge/Mutation_Score-100%25-brightgreen?style=for-the-badge&logo=stryker&logoColor=white)](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/testing.md)
+[![Mutation Score](https://img.shields.io/badge/Mutation_Score-%E2%89%A595%25-brightgreen?style=for-the-badge&logo=stryker&logoColor=white)](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/testing.md)
 [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security?style=for-the-badge&logo=nuget&logoColor=white&color=512BD4)](https://www.nuget.org/packages/EricksonLopez.Security)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/EricksonLopez.Security?style=for-the-badge&logo=nuget&logoColor=white&color=004880)](https://www.nuget.org/packages/EricksonLopez.Security)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://github.com/ericksonlopezf/dotnet-security/blob/main/LICENSE)
-[![.NET](https://img.shields.io/badge/.NET_8_%7C_9_%7C_10-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com)
+[![.NET](https://img.shields.io/badge/.NET_10_LTS-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com)
 [![NativeAOT](https://img.shields.io/badge/NativeAOT-Compatible-brightgreen?style=for-the-badge)](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot)
 
 ---
 
-`EricksonLopez.Security` is an enterprise-grade cryptographic engineering and perimeter security framework designed for cloud-native applications targeting **.NET 8.0, 9.0, and 10.0**. It eliminates systemic vulnerability classes—such as padding oracle attacks, insecure cipher modes (CBC, ECB), variable-time side-channel leaks, hardcoded credentials, and sensitive memory exposure—by making secure cryptographic practices the default, zero-friction path. Built on a strict Native AOT foundation with zero runtime reflection in core modules, span-first memory pipelines, five dedicated Roslyn diagnostic analyzers, and functional error handling via `EricksonLopez.Result`, it delivers sub-microsecond latency and **0 B heap allocations** on primary cryptographic operations.
+`EricksonLopez.Security` is a cryptographic and perimeter security library suite targeting **.NET 10.0 LTS**. It eliminates systemic vulnerability classes—such as padding oracle attacks, insecure cipher modes (CBC, ECB), variable-time side-channel leaks, hardcoded credentials, and sensitive memory exposure—by making secure cryptographic practices the default, zero-friction path. Built on a strict Native AOT foundation with zero runtime reflection in core modules, span-first memory pipelines, five dedicated Roslyn diagnostic analyzers, and functional error handling via `EricksonLopez.Result`, it delivers sub-microsecond latency and **0 B heap allocations** on primary cryptographic operations.
 
-> [!NOTE]
-> **Architectural Governance & Implementation Status (v1.x)**:
-> - **Core & Cryptography**: Fully operational production engines with zero-allocation span pipelines and Native AOT guarantees.
-> - **Cloud Adapters (AWS, Azure, HashiCorp Vault, Google Cloud)**: Production-ready satellite packages providing live cloud SDK integrations (`Azure.Security.KeyVault.*`, `AWSSDK.*`, `Google.Cloud.*`, HashiCorp Vault HTTP API) for enterprise KMS and Secret Stores, with an optional thread-safe in-memory test double (`EnableDevelopmentInMemoryStub`) for local development ([ADR-011](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-011-azure-key-vault-integration.md), [ADR-012](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-012-aws-kms-and-secrets-manager-integration.md), [ADR-013](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-013-hashicorp-vault-transit-and-kv-integration.md)).
-> - **Argon2id & PQC Status**: Documented per [ADR-025](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-025-hkdf-enhanced-encryption-engine-pqc-roadmap.md) and [ADR-031](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-031-konscious-argon2id-rfc9106-adoption.md). `Argon2idPasswordHasher` implements genuine memory-hard RFC 9106 Argon2id (64 MiB RAM, 3 iterations, 4 parallelism lanes) via `Konscious.Security.Cryptography.Argon2id`; `HkdfAesGcmEncryptionEngine` provides per-operation HKDF-SHA512 key isolation pending stable .NET FIPS 203 ML-KEM-768 primitives.
+> - **Core & Cryptography**: Production engines across **23 modular packages** with zero-allocation span pipelines and Native AOT verification across all **19 AOT-compatible runtime assemblies** (including pure Native AOT `XmlDSig` per `ADR-054`, RFC 6960/5280/3161 PKI OCSP/CRL/TSA per `ADR-047`, and PostgreSQL `ZeroTrust.PostgreSql` per `ADR-052`).
+> - **Cloud Adapters (AWS, Azure, HashiCorp Vault, Google Cloud)**: Production satellite packages providing live cloud SDK and HTTP API integrations (`Azure.Security.KeyVault.*`, `AWSSDK.*`, `Google.Cloud.*`, HashiCorp Vault Transit & KV v2 REST API) with KMS/Transit envelope key wrapping, paired with dedicated offline test doubles in `EricksonLopez.Security.Testing` (`FakeKeyStore`, `FakeSecretProtector`, `FakeSecretStore`) for local unit testing ([ADR-011](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-011-azure-key-vault-integration.md), [ADR-012](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-012-aws-kms-and-secrets-manager-integration.md), [ADR-013](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-013-hashicorp-vault-transit-and-kv-integration.md)).
+> - **Password Hashing & HKDF Envelope Status**: Documented per [ADR-025](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-025-hkdf-enhanced-encryption-engine-pqc-roadmap.md), [ADR-030](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-030-explicit-legacy-pbkdf2-password-hasher-format-segregation.md), and [ADR-031](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-031-konscious-argon2id-rfc9106-adoption.md). `Pbkdf2PasswordHasher` (`210,000` default SHA-512 iterations) is the default primary hasher, `Argon2idPasswordHasher` implements genuine memory-hard RFC 9106 Argon2id (64 MiB RAM, 3 iterations, 4 lanes via `Konscious.Security.Cryptography.Argon2`), `LegacyPbkdf2PasswordHasher` segregates `$legacy-pbkdf2$` migrations, and `HkdfAesGcmEncryptionEngine` implements classical per-message HKDF-SHA256/512 + AES-256-GCM key derivation (not post-quantum ML-KEM).
 
 ---
 
@@ -40,14 +38,16 @@ Enterprise-grade security ecosystem for modern .NET (8/9/10). Native AOT-first A
   - [Token Security & Scoped API Keys](#token-security--scoped-api-keys)
   - [OpenTelemetry Tracing & Metrics](#opentelemetry-tracing--metrics)
   - [Multi-Cloud Key & Secret Storage Adapters](#multi-cloud-key--secret-storage-adapters)
+  - [Zero Trust Mediator Authorization Pipeline](#zero-trust-mediator-authorization-pipeline)
   - [Roslyn Diagnostic Analyzers](#roslyn-diagnostic-analyzers)
 - [Testing & Quality](#-testing--quality)
 - [Performance Benchmarks](#-performance-benchmarks)
 - [Compatibility & Technical Matrix](#-compatibility--technical-matrix)
 - [Architecture & Design Principles](#-architecture--design-principles)
+  - [Architectural Boundaries & Non-Goals](#architectural-boundaries--non-goals)
 - [Best Practices & Anti-Patterns](#-best-practices--anti-patterns)
 - [Troubleshooting & Common Pitfalls](#-troubleshooting--common-pitfalls)
-- [Part of the Ecosystem](#-part-of-the-ecosystem)
+- [Part of the EricksonLopez Ecosystem](#-part-of-the-ericksonlopez-ecosystem)
 - [Contributing](#-contributing)
 - [License](#-license)
 
@@ -66,7 +66,7 @@ Enterprise-grade security ecosystem for modern .NET (8/9/10). Native AOT-first A
 ### How EricksonLopez.Security Solves This
 
 - **Sole Authenticated Encryption (AEAD)**: Exclusively implements **AES-256-GCM** (NIST SP 800-38D) and **ChaCha20-Poly1305** (RFC 8439). Corrupted or manipulated ciphertext is rejected at the hardware layer before decryption.
-- **Automated Multi-Version Key Lifecycle**: Manages keys across an explicit state machine (`Active` $\rightarrow$ `Retired` $\rightarrow$ `Revoked` $\rightarrow$ `Destroyed`). New data is encrypted with the active version, while historical records decrypt seamlessly using retired keys.
+- **Automated Multi-Version Key Lifecycle**: Manages keys across an explicit state machine (`Active` $\rightarrow$ `Retired` $\rightarrow$ `Revoked` $\rightarrow$ `Destroyed`). New data is encrypted with the active version, while historical records continue to decrypt using retired keys.
 - **Constant-Time Operations Everywhere**: Enforces `CryptographicOperations.FixedTimeEquals` across all comparison routines, preventing timing side-channel leaks.
 - **Deterministic Memory Scrubbing & Redaction**: Wraps sensitive keys in `SecretBuffer`, scrubbing buffers with `CryptographicOperations.ZeroMemory` upon `Dispose()`. Types like `Redacted<T>`, `Secret<T>`, and `OpaqueToken` ensure credentials render as `[REDACTED]` in logs.
 - **0 B Heap Allocation Span Pipelines**: Core symmetric encryption, token hashing, and secret protection provide `ReadOnlySpan<byte>` overloads utilizing `stackalloc` and `ArrayPool<byte>.Shared` to eliminate GC allocations.
@@ -84,34 +84,36 @@ Enterprise-grade security ecosystem for modern .NET (8/9/10). Native AOT-first A
 - 🪪 **Passkeys WebAuthn Level 3 & SAML 2.0**: FIDO2 ceremony orchestration with MDS3 metadata caching and enterprise SAML 2.0 with anti-XML Signature Wrapping (XSW) defenses.
 - 🔍 **Compile-Time Roslyn Analyzers**: Five diagnostic analyzers (`ELS0001`–`ELS0005`) that enforce constant-time checks, buffer disposal, and log redaction during build.
 - 📊 **Native Observability**: BCL-native `ActivitySource` and `Meter` built directly into core modules with zero external SDK overhead.
-- 🧱 **Functional Error Handling**: Seamless integration with `EricksonLopez.Result` returning typed `SecurityError` codes instead of throwing control-flow exceptions.
+- 🧱 **Functional Error Handling**: Direct integration with `EricksonLopez.Result` returning typed `SecurityError` codes instead of throwing control-flow exceptions.
 
 ---
 
 ## 📦 Ecosystem
 
-The ecosystem is partitioned into 21 modular, specialized NuGet packages:
+The ecosystem is partitioned into 23 modular, specialized NuGet packages:
 
 | Package | Version | Description |
 |---|:---:|---|
 | [`EricksonLopez.Security.Abstractions`](https://www.nuget.org/packages/EricksonLopez.Security.Abstractions) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Abstractions?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Abstractions) | Core domain primitives, value objects, error catalog, policies, and contracts. |
 | [`EricksonLopez.Security`](https://www.nuget.org/packages/EricksonLopez.Security) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security) | Central engine: AEAD envelopes, key management, passwords, tokens, and secrets. |
-| [`EricksonLopez.Security.Cryptography`](https://www.nuget.org/packages/EricksonLopez.Security.Cryptography) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Cryptography?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Cryptography) | Direct cryptographic engines, constant-time primitives, and key derivation. |
-| [`EricksonLopez.Security.AspNetCore`](https://www.nuget.org/packages/EricksonLopez.Security.AspNetCore) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.AspNetCore?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.AspNetCore) | Security headers middleware, API key authentication, and scoped request context. |
-| [`EricksonLopez.Security.Network`](https://www.nuget.org/packages/EricksonLopez.Security.Network) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Network?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Network) | SSRF defense, CIDR range validation, and `SafeSocketsHttpHandler`. |
+| [`EricksonLopez.Security.Cryptography`](https://www.nuget.org/packages/EricksonLopez.Security.Cryptography) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Cryptography?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Cryptography) | Direct cryptographic engines, blind indexing, constant-time primitives, and key derivation. |
+| [`EricksonLopez.Security.AspNetCore`](https://www.nuget.org/packages/EricksonLopez.Security.AspNetCore) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.AspNetCore?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.AspNetCore) | Security headers middleware, RFC 9449 DPoP validation, API key authentication, and Identity bridge. |
+| [`EricksonLopez.Security.Mediator`](https://www.nuget.org/packages/EricksonLopez.Security.Mediator) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Mediator?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Mediator) | Zero Trust authorization pipeline behavior enforcing plane, tenant, and permission attributes. |
+| [`EricksonLopez.Security.Network`](https://www.nuget.org/packages/EricksonLopez.Security.Network) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Network?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Network) | SSRF defense, CIDR range validation, tenant IP access evaluation, and `SafeSocketsHttpHandler`. |
 | [`EricksonLopez.Security.Mfa`](https://www.nuget.org/packages/EricksonLopez.Security.Mfa) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Mfa?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Mfa) | RFC 6238 TOTP, HOTP, recovery code engine, and otpauth URI generator. |
-| [`EricksonLopez.Security.ZeroTrust`](https://www.nuget.org/packages/EricksonLopez.Security.ZeroTrust) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.ZeroTrust?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.ZeroTrust) | NIST SP 800-162 / XACML Attribute-Based Access Control (ABAC) engine. |
+| [`EricksonLopez.Security.ZeroTrust`](https://www.nuget.org/packages/EricksonLopez.Security.ZeroTrust) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.ZeroTrust?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.ZeroTrust) | NIST SP 800-162 / XACML Attribute-Based Access Control (ABAC) engine and `ITokenRevocationStore` contract. |
+| [`EricksonLopez.Security.ZeroTrust.PostgreSql`](https://www.nuget.org/packages/EricksonLopez.Security.ZeroTrust.PostgreSql) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.ZeroTrust.PostgreSql?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.ZeroTrust.PostgreSql) | Fail-closed PostgreSQL durable token & principal revocation store (`token_revocations` + TTL index). |
 | [`EricksonLopez.Security.WebAuthn.Fido2`](https://www.nuget.org/packages/EricksonLopez.Security.WebAuthn.Fido2) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.WebAuthn.Fido2?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.WebAuthn.Fido2) | WebAuthn Level 3 Passkeys registration, ceremony authentication, and attestation. |
-| [`EricksonLopez.Security.WebAuthn.Fido2.Mds3`](https://www.nuget.org/packages/EricksonLopez.Security.WebAuthn.Fido2.Mds3) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.WebAuthn.Fido2.Mds3?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.WebAuthn.Fido2.Mds3) | FIDO Alliance Metadata Service v3 client and BLOB validator. |
+| [`EricksonLopez.Security.WebAuthn.Fido2.Mds3`](https://www.nuget.org/packages/EricksonLopez.Security.WebAuthn.Fido2.Mds3) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.WebAuthn.Fido2.Mds3?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.WebAuthn.Fido2.Mds3) | FIDO Alliance Metadata Service v3 client and JWS BLOB validator. |
 | [`EricksonLopez.Security.Saml2`](https://www.nuget.org/packages/EricksonLopez.Security.Saml2) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Saml2?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Saml2) | SAML 2.0 Service Provider with anti-XSW validation, SLO, and metadata generation. |
 | [`EricksonLopez.Security.Pki`](https://www.nuget.org/packages/EricksonLopez.Security.Pki) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Pki?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Pki) | X.509 certificate chain validation, custom trust anchors, and CRL/OCSP checking. |
 | [`EricksonLopez.Security.Privacy.Hibp`](https://www.nuget.org/packages/EricksonLopez.Security.Privacy.Hibp) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Privacy.Hibp?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Privacy.Hibp) | Have I Been Pwned k-anonymity breach detection client. |
 | [`EricksonLopez.Security.Cryptography.XmlDSig`](https://www.nuget.org/packages/EricksonLopez.Security.Cryptography.XmlDSig) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Cryptography.XmlDSig?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Cryptography.XmlDSig) | W3C XML Digital Signatures (RFC 3275) enveloped/enveloping/detached signing. |
 | [`EricksonLopez.Security.Cryptography.Pkcs11`](https://www.nuget.org/packages/EricksonLopez.Security.Cryptography.Pkcs11) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Cryptography.Pkcs11?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Cryptography.Pkcs11) | Hardware Security Module (HSM) and smartcard adapter via PKCS#11 (Cryptoki). |
-| [`EricksonLopez.Security.Azure`](https://www.nuget.org/packages/EricksonLopez.Security.Azure) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Azure?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Azure) | Azure Key Vault Keys and Secrets Store adapter (production SDK + dev stub). |
-| [`EricksonLopez.Security.Aws`](https://www.nuget.org/packages/EricksonLopez.Security.Aws) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Aws?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Aws) | AWS KMS and AWS Secrets Manager Store adapter (production SDK + dev stub). |
-| [`EricksonLopez.Security.HashiCorpVault`](https://www.nuget.org/packages/EricksonLopez.Security.HashiCorpVault) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.HashiCorpVault?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.HashiCorpVault) | HashiCorp Vault Transit Encryption and KV v2 Secret Store adapter (production API + dev stub). |
-| [`EricksonLopez.Security.GoogleCloud`](https://www.nuget.org/packages/EricksonLopez.Security.GoogleCloud) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.GoogleCloud?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.GoogleCloud) | Google Cloud KMS and Secret Manager Store adapter (production SDK + dev stub). |
+| [`EricksonLopez.Security.Azure`](https://www.nuget.org/packages/EricksonLopez.Security.Azure) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Azure?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Azure) | Azure Key Vault Keys (envelope key wrapping) and Secrets Store SDK adapter. |
+| [`EricksonLopez.Security.Aws`](https://www.nuget.org/packages/EricksonLopez.Security.Aws) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Aws?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Aws) | AWS KMS (envelope key wrapping) and AWS Secrets Manager SDK adapter. |
+| [`EricksonLopez.Security.HashiCorpVault`](https://www.nuget.org/packages/EricksonLopez.Security.HashiCorpVault) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.HashiCorpVault?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.HashiCorpVault) | HashiCorp Vault Transit Engine and KV v2 Secret Store REST API adapter. |
+| [`EricksonLopez.Security.GoogleCloud`](https://www.nuget.org/packages/EricksonLopez.Security.GoogleCloud) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.GoogleCloud?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.GoogleCloud) | Google Cloud KMS (envelope key wrapping) and Secret Manager SDK adapter. |
 | [`EricksonLopez.Security.OpenTelemetry`](https://www.nuget.org/packages/EricksonLopez.Security.OpenTelemetry) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.OpenTelemetry?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.OpenTelemetry) | OpenTelemetry distributed tracing and metrics instrumentation satellite. |
 | [`EricksonLopez.Security.Testing`](https://www.nuget.org/packages/EricksonLopez.Security.Testing) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Testing?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Testing) | In-memory test doubles, deterministic RNG, and cryptographic assertions. |
 | [`EricksonLopez.Security.Analyzers`](https://www.nuget.org/packages/EricksonLopez.Security.Analyzers) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Security.Analyzers?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Security.Analyzers) | Roslyn Diagnostic Analyzers (`ELS0001`–`ELS0005`) for compile-time security gates. |
@@ -120,7 +122,8 @@ The ecosystem is partitioned into 21 modular, specialized NuGet packages:
 
 ## 📚 Documentation
 
-> 🌐 **Official Documentation Hub:** [https://github.com/ericksonlopezf/dotnet-security/tree/main/docs](https://github.com/ericksonlopezf/dotnet-security/tree/main/docs)
+> 🌐 **Official Portal & Landing:** [ericksonlopez.dev/libraries/security/](https://ericksonlopez.dev/libraries/security/) · [Conceptual Docs](https://ericksonlopez.dev/docs/security/) · [API Reference](https://ericksonlopez.dev/api-reference/security/)  
+> 📚 **Repository Documentation Hub:** [https://github.com/ericksonlopezf/dotnet-security/tree/main/docs](https://github.com/ericksonlopezf/dotnet-security/tree/main/docs)
 
 ### 🎓 Step-by-Step Interactive Showcase (Levels 00 to 11)
 
@@ -137,8 +140,10 @@ The ecosystem is partitioned into 21 modular, specialized NuGet packages:
 | [**Level 08**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/showcase/level-08-customization-and-extensibility.md) | **Customization & Extensibility** | Custom `IKeyStore` decorators, auditing pipelines, and domain-specific ABAC rules. |
 | [**Level 09**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/showcase/level-09-extensions-and-cloud-kms.md) | **Cloud KMS & Satellite Extensions** | Azure Key Vault, AWS KMS, HashiCorp Vault, Google Cloud KMS, PKCS#11 HSM, FIDO MDS3, and HIBP breach detection. |
 | [**Level 10**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/showcase/level-10-enterprise-zero-trust.md) | **Enterprise Zero Trust & Telemetry** | NIST SP 800-162 policy coordination and OpenTelemetry distributed tracing and metrics. |
-| [**Level 11**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/showcase/level-11-comprehensive-api-coverage.md) | **Comprehensive Public API Coverage** | Exhaustive live verification of all public APIs across all 21 ecosystem packages. |
+| [**Level 11**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/showcase/level-11-comprehensive-api-coverage.md) | **Comprehensive Public API Coverage** | Exhaustive live verification of all public APIs across all 23 ecosystem packages. |
 | [**Showcase Spec**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/showcase-specification.md) | **Executable Specification** | Authoritative 12-level implementation reference and assertion suite. |
+| [**API Inventory**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/showcase/api-inventory.md) | **9-Column AST API Inventory** | Complete Roslyn AST catalog across all 23 `src/` packages (`2,788` symbols). |
+| [**Functional Map**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/showcase/functional-map.md) | **Archetype II Functional Map** | Formal 5-axis invariants, per-transition contracts, and Mermaid diagrams. |
 
 ### 📖 Technical Reference & Architecture Guides
 
@@ -148,12 +153,13 @@ The ecosystem is partitioned into 21 modular, specialized NuGet packages:
 - [**Security Model & Invariants**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/security-model.md) — Six non-negotiable architectural security invariants.
 - [**Threat Model (STRIDE)**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/threat-model.md) — Complete threat classification and defense matrix.
 - [**Public API Reference**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/api-reference.md) — Complete contract specifications and type definitions.
-- [**Cookbook (Practical Recipes)**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/cookbook.md) — 17 production recipes for enterprise security scenarios.
+- [**Cookbook (Practical Recipes)**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/cookbook.md) — 24 production recipes for enterprise security scenarios.
 - [**Native AOT Compatibility**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/aot.md) — Ahead-of-time compilation, trimming analysis, and smoke test guide.
 - [**Performance & Zero Allocations**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/performance.md) — BenchmarkDotNet profiles and memory allocation analysis.
 - [**Testing & Mutation Strategy**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/testing.md) — Test suite breakdown, coverage metrics, and Stryker.NET results.
 - [**Build, CI/CD & Quality Gates**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/build-and-quality.md) — GitHub Actions, SonarCloud, Strong Naming, and Release Please.
 - [**NuGet Ecosystem & Packages**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/nuget-packages.md) — Package dependency graph and Central Package Management.
+- [**Migration Guide (v1.0.0 → v2.0.0)**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/migration-v2.md) — Breaking change guide and upgrade steps from `v1.0.0`.
 - [**Migration from DataProtection**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/migration-from-dataprotection.md) — Zero-downtime migration from `Microsoft.AspNetCore.DataProtection`.
 - [**Migration from Identity PasswordHasher**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/migration-from-identity-passwordhasher.md) — Transparent rehash migration from ASP.NET Identity.
 - [**Troubleshooting Guide**](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/troubleshooting.md) — Symptom-to-resolution diagnostics catalog.
@@ -184,8 +190,12 @@ dotnet add package EricksonLopez.Security.Network
 # Multi-Factor Authentication (RFC 6238 TOTP/HOTP)
 dotnet add package EricksonLopez.Security.Mfa
 
-# Attribute-Based Access Control (ABAC)
+# Attribute-Based Access Control (ABAC) & PostgreSQL Revocation Store
 dotnet add package EricksonLopez.Security.ZeroTrust
+dotnet add package EricksonLopez.Security.ZeroTrust.PostgreSql
+
+# Zero Trust Mediator Authorization Pipeline
+dotnet add package EricksonLopez.Security.Mediator
 
 # WebAuthn / FIDO2 Passkeys Level 3
 dotnet add package EricksonLopez.Security.WebAuthn.Fido2
@@ -359,7 +369,7 @@ if (validationResult.IsSuccess)
 In multi-tenant SaaS environments, encrypting PII without contextual binding leaves records susceptible to cross-tenant ciphertext transplant attacks. `ISecretProtector` binds the tenant identifier directly into the AEAD authenticated associated data (AAD). If ciphertext from Tenant A is injected into Tenant B's storage, decryption fails immediately with `SecurityError.AuthenticationTagMismatch`.
 
 ### 2. Zero-Downtime Hot Key Rotation with Historical Decryption
-Compliance standards (PCI-DSS 4.0, SOC 2) require periodic cryptographic key rotation. Calling `IKeyLifecycleManager.RotateKeyAsync(KeyPurpose.SecretProtection)` generates a new active key version while moving the previous key to `Retired`. All subsequent encryptions use the new key, while millions of existing database records decrypt seamlessly without batch migrations or downtime.
+Compliance standards (PCI-DSS 4.0, SOC 2) require periodic cryptographic key rotation. Calling `IKeyLifecycleManager.RotateKeyAsync(KeyPurpose.SecretProtection)` generates a new active key version while moving the previous key to `Retired`. All subsequent encryptions use the new key, while existing database records decrypt using retained retired key versions without batch migrations or downtime.
 
 ### 3. Dynamic Zero Trust Attribute-Based Access Control (ABAC)
 Role-Based Access Control (RBAC) is insufficient for distributed microservices. `EricksonLopez.Security.ZeroTrust` implements NIST SP 800-162 multidimensional ABAC. Access decisions evaluate subject attributes (department, clearance), resource metadata (classification), action type, and environmental context (IP subnet, device posture, time of day) using a strict Deny-Overrides resolution algorithm.
@@ -369,6 +379,9 @@ Microservices making outbound requests to third-party webhooks are prime targets
 
 ### 5. WebAuthn / Passkeys Level 3 Ceremony Authentication
 Replace phishing-vulnerable passwords with hardware-bound Passkeys. `EricksonLopez.Security.WebAuthn.Fido2` orchestrates complete FIDO2 ceremonies: generating cryptographic challenges, decoding CBOR authenticator data, validating attestation statements (Packed, TPM, Android SafetyNet, FIDO-U2F), verifying authenticator counters to prevent clone attacks, and integrating with FIDO MDS3 metadata.
+
+### 6. Deterministic Blind Indexing for Encrypted PII Equality Lookups (`IBlindIndexService`)
+Because AEAD encryption (`AES-256-GCM` / `ChaCha20-Poly1305`) uses unique random nonces per operation, encrypting the same national ID, tax number, or email address twice yields different ciphertexts—preventing direct `WHERE tax_id = @TaxId` SQL queries. `HmacBlindIndexService` (`IBlindIndexService`) solves this by deriving a dedicated 256-bit subkey via `HKDF-SHA256` (`info: "EricksonLopez.Security.PII.BlindIndex"`) from your master key and computing a canonical, uppercase 64-character hexadecimal `HMAC-SHA256` digest over normalized plaintext (stripping spaces and hyphens). Store the blind index in a dedicated indexed column (`tax_id_bidx`) alongside the AEAD ciphertext to perform fast, index-backed equality queries without exposing PII.
 
 ---
 
@@ -421,7 +434,8 @@ using EricksonLopez.Security.Tokens;
 // The pepper key is injected via AddTokenSecurity(pepperKey) as part of AddEricksonLopezSecurity().
 
 // Option B (manual, standalone — use only when NOT calling AddEricksonLopezSecurity()):
-byte[] pepper = "production-cryptographic-pepper-32b"u8.ToArray();
+// Load a persistent 256-bit (32+ byte) pepper from ISecretStore or KMS in production:
+byte[] pepper = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
 services.AddSingleton<ITokenHasher>(new HmacSha256TokenHasher(pepper));
 services.AddSingleton<IApiKeyStore, InMemoryApiKeyStore>(); // Replace with a persistent DB store in production
 services.AddSingleton<IApiKeyGenerator, ApiKeyGenerator>();
@@ -449,79 +463,88 @@ builder.Services.AddOpenTelemetry()
 
 ### Multi-Cloud Key & Secret Storage Adapters
 
-In v1.x, cloud adapters provide clean in-memory provider doubles (`ConcurrentDictionary`) adhering strictly to `IKeyStore` and `ISecretStore` contracts for decoupled testing and development ([ADR-011](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-011-azure-key-vault-integration.md), [ADR-012](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-012-aws-kms-and-secrets-manager-integration.md), [ADR-013](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-013-hashicorp-vault-transit-and-kv-integration.md)):
+The cloud satellite packages integrate directly with official vendor SDKs and KMS/Transit envelope key-wrapping APIs ([ADR-011](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-011-azure-key-vault-integration.md), [ADR-012](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-012-aws-kms-and-secrets-manager-integration.md), [ADR-013](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-013-hashicorp-vault-transit-and-kv-integration.md)). For isolated offline unit tests, use `FakeKeyStore`, `FakeSecretProtector`, and `FakeSecretStore` from `EricksonLopez.Security.Testing`:
 
 ```csharp
-// Azure Key Vault Adapter (v1.x in-memory double)
+// Azure Key Vault Adapter (Azure.Security.KeyVault.Keys + Secrets SDK)
 services.AddAzureKeyVaultSecurity(options =>
 {
     options.VaultUri = new Uri("https://my-vault.vault.azure.net/");
-    options.EnableDevelopmentInMemoryStub = true;
 });
 
-// AWS KMS & Secrets Manager Adapter (v1.x in-memory double)
+// AWS KMS & Secrets Manager Adapter (AWSSDK.KeyManagementService + SecretsManager)
 services.AddAwsSecurity(options =>
 {
     options.Region = "us-east-1";
-    options.EnableDevelopmentInMemoryStub = true;
+    options.KmsKeyId = "alias/enterprise-master-kek";
 });
 
-// HashiCorp Vault Transit & KV v2 Adapter (v1.x in-memory double)
+// HashiCorp Vault Transit & KV v2 Adapter (Vault REST API + SafeSocketsHttpHandler)
 services.AddHashiCorpVaultSecurity(options =>
 {
-    options.VaultUrl = new Uri("https://127.0.0.1:8200");
-    options.EnableDevelopmentInMemoryStub = true;
+    options.VaultUrl = new Uri("https://vault.internal.example.com:8200");
 });
 
-// Google Cloud KMS & Secret Manager Adapter (v1.x in-memory double)
+// Google Cloud KMS & Secret Manager Adapter (Google.Cloud.Kms.V1 + SecretManager.V1)
 services.AddGoogleCloudSecurity(options =>
 {
     options.ProjectId = "enterprise-sec-prod";
-    options.EnableDevelopmentInMemoryStub = true;
 });
+```
+
+### Zero Trust Mediator Authorization Pipeline
+
+Enforce plane isolation (`[RequirePlane]`), authentication assurance step-up (`[RequireAal]`), tenant context matching (`ITenantScopedRequest`), and fine-grained permissions (`[RequirePermission]`) across `EricksonLopez.Mediator` command and query pipelines—failing closed automatically into `Result` or `Result<T>`:
+
+```csharp
+using EricksonLopez.Security.Mediator;
+
+services.AddZeroTrustMediatorAuthorization();
 ```
 
 ### Roslyn Diagnostic Analyzers
 
-The `EricksonLopez.Security.Analyzers` package enforces compile-time security guardrails directly inside the compiler pipeline:
+The `EricksonLopez.Security.Analyzers` package enforces semantic `IOperation`-based compile-time security guardrails directly inside the compiler pipeline:
 
 | Diagnostic ID | Severity | Category | Description | Recommended Remediation |
 |---|:---:|---|---|---|
-| `ELS0001` | **Warning** | Security | Non-constant-time string or byte equality comparison detected. | Replace with `CryptographicOperations.FixedTimeEquals`. |
-| `ELS0002` | **Warning** | Security | `SecretBuffer` instantiated without deterministic disposal. | Enclose instantiation in a `using` statement or invoke `Dispose()`. |
-| `ELS0003` | **Warning** | Security | Hardcoded cryptographic key, salt, or secret literal detected. | Retrieve secrets via `ISecretStore`, `ISecretResolver`, or environment. |
-| `ELS0004` | **Error** | Security | Insecure or deprecated password hashing algorithm (MD5, SHA1) used. | Replace with `IPasswordHasher` (PBKDF2 or Argon2id). |
-| `ELS0005` | **Error** | Security | Sensitive cryptographic secret passed unredacted to logging sink. | Wrap sensitive fields in `Redacted<T>` or `Secret<T>`. |
+| `ELS0001` | **Warning** | Security | Non-constant-time string or byte equality comparison on secret/MAC/hash identifiers. | Replace with `CryptographicOperations.FixedTimeEquals` or `ConstantTimeComparer`. |
+| `ELS0002` | **Warning** | Security | `SecretBuffer`, `CryptographicKey`, or `ProtectedSecret` local variable not deterministically disposed or transferred. | Enclose in `using` or dispose deterministically in `finally`. |
+| `ELS0003` | **Warning** | Security | Hardcoded cryptographic key, collection literal, Base64/Hex key, or secret literal detected. | Retrieve secrets via `ISecretStore`, `ISecretResolver`, or `IKeyRing`. |
+| `ELS0004` | **Error** | Security | Weak cipher/hash/PRNG (`MD5`, `SHA1`, `DES`, `3DES`, `RC2`, `ECB`/`CBC`, weak `PBKDF2`, `System.Random`) used. | Use `AesGcm`, `ChaCha20Poly1305`, `IPasswordHasher`, and `RandomNumberGenerator`. |
+| `ELS0005` | **Error** | Security | Sensitive secret, `.UnsafeValue`, or unredacted credential passed to logging or telemetry sink. | Wrap sensitive values in `Redacted<T>` or `Secret<T>` and never log raw buffers. |
 
 ---
 
 ## 🧪 Testing & Quality
 
-`EricksonLopez.Security` enforces exhaustive quality assurance across all 21 architectural units through automated testing, line coverage tracking, and mutation testing via **Stryker.NET**:
+`EricksonLopez.Security` enforces exhaustive quality assurance across all 23 architectural units through automated multi-TFM unit/adversarial/property-based test suites, architecture boundary tests across all 23 assemblies, Native AOT runtime verification across all 19 AOT-compatible assemblies, and **Stryker.NET** mutation gates (`high: 100`, `low: 98`, `break: 95`, `concurrency: 2`):
 
-| # | Package / Architectural Unit | Type | Line Cov | Branch Cov | Method Cov | Stryker Real | Eq. Mutants | Effective Score |
-|:---:|---|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **01** | `EricksonLopez.Security.Abstractions` | `CONTRACT` | **100.00%** | **100.00%** | **100.00%** | **100.00%** (324/324) | 0 | **100.00%** |
-| **02** | `EricksonLopez.Security` | `CORE` | **100.00%** | **100.00%** | **100.00%** | **100.00%** (663/663) | 0 | **100.00%** |
-| **03** | `EricksonLopez.Security.Cryptography` | `FEATURE` | **100.00%** | **100.00%** | **100.00%** | **100.00%** (70/70) | 0 | **100.00%** |
-| **04** | `EricksonLopez.Security.Mfa` | `FEATURE` | **100.00%** | **98.43%** | **100.00%** | **100.00%** (144/144) | 0 | **100.00%** |
-| **05** | `EricksonLopez.Security.ZeroTrust` | `FEATURE` | **100.00%** | **97.14%** | **100.00%** | **100.00%** (79/79) | 0 | **100.00%** |
-| **06** | `EricksonLopez.Security.Network` | `INFRASTRUCTURE` | **100.00%** | **92.15%** | **100.00%** | **100.00%** (148/148) | 0 | **100.00%** |
-| **07** | `EricksonLopez.Security.Pki` | `FEATURE` | **100.00%** | **92.85%** | **100.00%** | **100.00%** (13/13) | 0 | **100.00%** |
-| **08** | `EricksonLopez.Security.Privacy.Hibp` | `INTEGRATION` | **100.00%** | **100.00%** | **100.00%** | **100.00%** (60/60) | 0 | **100.00%** |
-| **09** | `EricksonLopez.Security.Saml2` | `PARSER` | **100.00%** | **96.06%** | **100.00%** | **100.00%** (615/615) | 0 | **100.00%** |
-| **10** | `EricksonLopez.Security.WebAuthn.Fido2` | `PARSER` | **100.00%** | **99.74%** | **100.00%** | **99.41%** (502/505) | 3 | **100.00%** |
-| **11** | `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | `INTEGRATION` | **100.00%** | **100.00%** | **100.00%** | **96.23%** (102/106) | 4 | **100.00%** |
-| **12** | `EricksonLopez.Security.Cryptography.XmlDSig` | `FEATURE` | **100.00%** | **100.00%** | **100.00%** | **95.88%** (93/97) | 4 | **100.00%** |
-| **13** | `EricksonLopez.Security.Cryptography.Pkcs11` | `ADAPTER` | **100.00%** | **100.00%** | **100.00%** | **97.30%** (36/37) | 1 | **100.00%** |
-| **14** | `EricksonLopez.Security.AspNetCore` | `INTEGRATION` | **100.00%** | **100.00%** | **100.00%** | **98.64%** (145/147) | 2 | **100.00%** |
-| **15** | `EricksonLopez.Security.Azure` | `ADAPTER` | **100.00%** | **100.00%** | **100.00%** | **96.08%** (49/51) | 2 | **100.00%** |
-| **16** | `EricksonLopez.Security.Aws` | `ADAPTER` | **100.00%** | **100.00%** | **100.00%** | **96.15%** (50/52) | 2 | **100.00%** |
-| **17** | `EricksonLopez.Security.GoogleCloud` | `ADAPTER` | **100.00%** | **100.00%** | **100.00%** | **96.15%** (50/52) | 2 | **100.00%** |
-| **18** | `EricksonLopez.Security.HashiCorpVault` | `ADAPTER` | **100.00%** | **100.00%** | **100.00%** | **96.23%** (51/53) | 2 | **100.00%** |
-| **19** | `EricksonLopez.Security.Testing` | `UTILITY` | **100.00%** | **100.00%** | **100.00%** | **97.72%** (300/307) | 7 | **100.00%** |
-| **20** | `EricksonLopez.Security.OpenTelemetry` | `INTEGRATION` | **100.00%** | **100.00%** | **100.00%** | **100.00%** (2/2) | 0 | **100.00%** |
-| **21** | `EricksonLopez.Security.Analyzers` | `ANALYZER` | **100.00%** | **100.00%** | **100.00%** | **100.00%** (171/171) | 0 | **100.00%** |
+| # | Package / Architectural Unit | Type | Measured Coverage (Line / Branch) | Mutation Gate (`break` / `low` / `high`) | Dedicated Test Suite |
+|:---:|---|---|:---:|:---:|---|
+| **01** | `EricksonLopez.Security.Abstractions` | `CONTRACT` | **100.00% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Abstractions.Tests` |
+| **02** | `EricksonLopez.Security` | `CORE` | **99.11% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Tests` |
+| **03** | `EricksonLopez.Security.Cryptography` | `FEATURE` | **99.57% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Cryptography.Tests` |
+| **04** | `EricksonLopez.Security.Mfa` | `FEATURE` | **99.33% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Mfa.Tests` |
+| **05** | `EricksonLopez.Security.ZeroTrust` | `FEATURE` | **100.00% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.ZeroTrust.Tests` |
+| **06** | `EricksonLopez.Security.Mediator` | `INTEGRATION` | **100.00% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Mediator.Tests` |
+| **07** | `EricksonLopez.Security.Network` | `INFRASTRUCTURE` | **98.66% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Network.Tests` |
+| **08** | `EricksonLopez.Security.Pki` | `FEATURE` | **100.00% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Pki.Tests` |
+| **09** | `EricksonLopez.Security.Privacy.Hibp` | `INTEGRATION` | **100.00% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Privacy.Hibp.Tests` |
+| **10** | `EricksonLopez.Security.Saml2` | `PARSER` | **99.06% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Saml2.Tests` |
+| **11** | `EricksonLopez.Security.WebAuthn.Fido2` | `PARSER` | **98.99% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.WebAuthn.Fido2.Tests` |
+| **12** | `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | `INTEGRATION` | **99.03% / 99.01%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.WebAuthn.Fido2.Mds3.Tests` |
+| **13** | `EricksonLopez.Security.Cryptography.XmlDSig` | `FEATURE` | **99.81% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Cryptography.XmlDSig.Tests` |
+| **14** | `EricksonLopez.Security.Cryptography.Pkcs11` | `ADAPTER` | **99.77% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Cryptography.Pkcs11.Tests` |
+| **15** | `EricksonLopez.Security.AspNetCore` | `INTEGRATION` | **98.72% / 99.63%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.AspNetCore.Tests` |
+| **16** | `EricksonLopez.Security.Azure` | `ADAPTER` | **98.86% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Azure.Tests` |
+| **17** | `EricksonLopez.Security.Aws` | `ADAPTER` | **97.95% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Aws.Tests` |
+| **18** | `EricksonLopez.Security.GoogleCloud` | `ADAPTER` | **98.33% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.GoogleCloud.Tests` |
+| **19** | `EricksonLopez.Security.HashiCorpVault` | `ADAPTER` | **99.44% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.HashiCorpVault.Tests` |
+| **20** | `EricksonLopez.Security.Testing` | `UTILITY` | **99.36% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Testing.Tests` |
+| **21** | `EricksonLopez.Security.OpenTelemetry` | `INTEGRATION` | **100.00% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.OpenTelemetry.Tests` |
+| **22** | `EricksonLopez.Security.Analyzers` | `ANALYZER` | **99.79% / 100.00%** | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.Analyzers.Tests` |
+| **23** | `EricksonLopez.Security.ZeroTrust.PostgreSql` | `INFRASTRUCTURE` | Verified | `≥ 95%` / `98%` / `100%` | `EricksonLopez.Security.ZeroTrust.PostgreSql.Tests` |
 
 ### Cryptographic Assertions & In-Memory Test Doubles
 
@@ -557,7 +580,7 @@ using (var buffer = SecretBuffer.CreateRandom(32))
 ### Executing Quality Commands
 
 ```bash
-# Execute complete test suite across .NET 8, 9, and 10
+# Execute complete test suite (.NET 10.0 LTS)
 dotnet test EricksonLopez.Security.slnx
 
 # Execute test suite with OpenCover code coverage
@@ -567,28 +590,45 @@ dotnet test EricksonLopez.Security.slnx --collect:"XPlat Code Coverage"
 dotnet run --project tests/EricksonLopez.Security.AotSmokeTest -c Release
 
 # Execute Mutation Testing via Stryker.NET
-dotnet stryker --config-file tests/EricksonLopez.Security.Tests/stryker-config.json -c 2
+dotnet stryker --config-file stryker-config.json
 ```
 
 ---
 
 ## ⚡ Performance Benchmarks
 
-> **Environment:** .NET 10.0.10, X64 RyuJIT, Intel/AMD AVX2 & AES-NI hardware acceleration enabled, BenchmarkDotNet v0.15.8.
+> **Measured BenchmarkDotNet Report:** [`BenchmarkDotNet.Artifacts/results/EricksonLopez.Security.Benchmarks.SecurityBenchmarks-report-github.md`](https://github.com/ericksonlopezf/dotnet-security/blob/main/BenchmarkDotNet.Artifacts/results/EricksonLopez.Security.Benchmarks.SecurityBenchmarks-report-github.md) — .NET 10.0.12 (AMD Ryzen 7 9800X3D 4.70GHz, X64 RyuJIT x86-64-v4, BenchmarkDotNet v0.15.8).  
+> **CI Regression Gate Baseline:** [`benchmarks/results/baseline.json`](https://github.com/ericksonlopezf/dotnet-security/blob/main/benchmarks/results/baseline.json) — .NET 10.0 (x64 RyuJIT, AES-NI / AVX2 hardware acceleration, enforced in CI via `scripts/verify-benchmark-gate.ps1`).
 
-### Primary Operations Benchmark
+### Measured BenchmarkDotNet Results (`.NET 10.0.12`, `v0.15.8`)
 
 | Benchmark Method | Mean Latency | Error | StdDev | Allocated Memory |
 |---|---:|---:|---:|---:|
-| **`AesGcm_Encrypt_Span`** (Zero-Alloc) | **142.3 ns** | 0.82 ns | 0.77 ns | **0 B** |
-| **`AesGcm_Decrypt_Span`** (Zero-Alloc) | **138.1 ns** | 0.65 ns | 0.61 ns | **0 B** |
-| **`ConstantTime_Compare`** (32 bytes) | **11.4 ns** | 0.08 ns | 0.07 ns | **0 B** |
-| **`Token_Generate`** (32 bytes URL-Safe) | **85.6 ns** | 0.45 ns | 0.42 ns | **128 B** |
-| **`Token_Hash`** (HMAC-SHA256 keyed / SHA-256 unkeyed) | **115.2 ns** | 0.71 ns | 0.66 ns | **96 B** |
-| **`SecretBuffer_RentAndScrub`** | **22.8 ns** | 0.15 ns | 0.14 ns | **0 B** |
-| **`Pbkdf2_HashPassword`** (10k iters)* | **18.4 ms** | 0.12 ms | 0.11 ms | **312 B** |
+| **`SecurityEnvelope Serialize (Span, Zero-Alloc)`** | **17.50 ns** | 0.519 ns | 0.135 ns | **0 B** |
+| **`SecurityEnvelope Deserialize (Span)`** | **35.71 ns** | 0.928 ns | 0.241 ns | **472 B** |
+| **`ConstantTime FixedTimeEquals (32 bytes)`** | **89.38 ns** | 5.646 ns | 1.466 ns | **0 B** |
+| **`Token Generation (URL-Safe 32 bytes)`** | **122.31 ns** | 3.308 ns | 0.859 ns | **388 B** |
+| **`Token Hash (SHA-256)`** | **144.28 ns** | 6.155 ns | 1.599 ns | **184 B** |
+| **`SecretBuffer Allocate & Dispose (ZeroMemory)`** | **37.33 ns** | 0.712 ns | 0.185 ns | **32 B** |
 
-*\*Note on PBKDF2: The 10,000-iteration profile serves as a micro-benchmark measurement. In production, `Pbkdf2PasswordHasher` defaults to 210,000 iterations per NIST SP 800-63B / OWASP guidelines to prevent offline brute-force attacks.*
+### CI Regression Gate Baseline (`benchmarks/results/baseline.json`)
+
+| Benchmark Method | Baseline Mean Latency | Allocated Memory | Zero-Alloc Gate |
+|---|---:|---:|:---:|
+| **`AesGcm_Encrypt_Span`** (64 B, Span) | **1,139.57 ns** | **0 B** | ✅ Required |
+| **`AesGcm_Decrypt_Span`** (64 B, Span) | **1,009.78 ns** | **0 B** | ✅ Required |
+| **`ChaCha20_Encrypt_Span`** (64 B, Span) | **1,250.00 ns** | **0 B** | ✅ Required |
+| **`ChaCha20_Decrypt_Span`** (64 B, Span) | **1,100.00 ns** | **0 B** | ✅ Required |
+| **`Envelope_Serialize_Span`** (Binary Wire Format) | **57.98 ns** | **0 B** | ✅ Required |
+| **`Envelope_Deserialize`** (Heap `SecurityEnvelope`) | **195.00 ns** | **360 B** | — |
+| **`ConstantTime_Compare`** (32 bytes) | **215.13 ns** | **0 B** | ✅ Required |
+| **`Token_Generate`** (32 bytes URL-Safe) | **276.79 ns** | **388 B** | — |
+| **`Token_Hash`** (Keyed HMAC-SHA256, 256-bit key) | **386.29 ns** | **184 B** | — |
+| **`SecretBuffer_RentAndScrub`** | **82.64 ns** | **32 B** | — |
+| **`Pbkdf2_HashPassword`** (10k micro-bench iters)* | **6.88 ms** | **539 B** | — |
+| **`Pbkdf2_HashPassword_Production`** (210k OWASP iters) | **146.50 ms** | **6,048 B** | — |
+
+*\*Note on PBKDF2: The 10,000-iteration profile isolates framework overhead for micro-benchmark regression gating. In production, `Pbkdf2PasswordHasher` defaults to 210,000 iterations (`Pbkdf2_HashPassword_Production`) per NIST SP 800-63B / OWASP guidelines.*
 
 ### Allocation Comparison Matrix
 
@@ -604,31 +644,33 @@ EricksonLopez.Security Span Engine   :      0 B / op (Zero Allocations, 100% Sta
 
 ### Target Frameworks & Native AOT Compatibility
 
-All 21 packages are assessed for Native AOT and trimming safety:
+All 23 packages are assessed for Native AOT and trimming safety (19 AOT-compatible `net10.0` runtime packages verified via `tests/EricksonLopez.Security.AotSmokeTest`, 3 non-AOT `net10.0` runtime packages, and 1 `netstandard2.0` build-time Roslyn analyzer):
 
-| Package | .NET 8.0 LTS | .NET 9.0 STS | .NET 10.0 | Native AOT | Trimmable | Notes |
-|---|:---:|:---:|:---:|:---:|:---:|---|
-| `EricksonLopez.Security.Abstractions` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | Minimal dependencies (EricksonLopez.Result); domain primitives and value objects. |
-| `EricksonLopez.Security` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | Direct AES-GCM, ChaCha20-Poly1305, PQC envelope. |
-| `EricksonLopez.Security.Cryptography` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | Direct CSPRNG, constant-time, and span key derivation. |
-| `EricksonLopez.Security.AspNetCore` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | Middleware and security headers pipeline. |
-| `EricksonLopez.Security.Network` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | Custom SocketsHttpHandler filter; zero dynamic dispatch. |
-| `EricksonLopez.Security.Mfa` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | RFC 6238 TOTP/HOTP span-based integer math. |
-| `EricksonLopez.Security.ZeroTrust` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | Strongly-typed multidimensional ABAC policy evaluation. |
-| `EricksonLopez.Security.WebAuthn.Fido2` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | Native CBOR reader decoding without reflection. |
-| `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | HttpClient-based metadata cache and BLOB validation. |
-| `EricksonLopez.Security.Saml2` | ✅ | ✅ | ✅ | ❌ Excluded* | ❌ No | *Depends on System.Security.Cryptography.Xml (XML reflection). |
-| `EricksonLopez.Security.Pki` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | In-box X509Chain and X509CertificateLoader. |
-| `EricksonLopez.Security.Privacy.Hibp` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | Span-based SHA-1 prefix comparison over HTTP. |
-| `EricksonLopez.Security.Cryptography.XmlDSig` | ✅ | ✅ | ✅ | ❌ Excluded* | ❌ No | *Depends on System.Security.Cryptography.Xml (canonicalization). |
-| `EricksonLopez.Security.Cryptography.Pkcs11` | ✅ | ✅ | ✅ | ⚠️ Unverified* | ⚠️ Unverified | Direct native interop using [UnmanagedCallersOnly] and P/Invoke. |
-| `EricksonLopez.Security.Azure` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | In-memory key/secret store double modeling Azure contracts. |
-| `EricksonLopez.Security.Aws` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | In-memory key/secret store double modeling AWS contracts. |
-| `EricksonLopez.Security.GoogleCloud` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | In-memory key/secret store double modeling Google Cloud KMS contracts. |
-| `EricksonLopez.Security.HashiCorpVault` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | In-memory key/secret store double modeling Vault contracts. |
-| `EricksonLopez.Security.OpenTelemetry` | ✅ | ✅ | ✅ | ❌ Excluded* | ❌ No | *OpenTelemetry SDK 1.18.0 is not fully AOT-compatible ([ADR-019](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-019-opentelemetry-satellite-strategy.md)). |
-| `EricksonLopez.Security.Testing` | ✅ | ✅ | ✅ | ✅ Compatible | ✅ Trim-Safe | In-memory test doubles and deterministic generators. |
-| `EricksonLopez.Security.Analyzers` | N/A | N/A | N/A | N/A | N/A | Build-time Roslyn diagnostic analyzer (netstandard2.0). |
+| Package | Target Framework | Native AOT | Trimmable | Notes |
+|---|:---:|:---:|:---:|---|
+| `EricksonLopez.Security.Abstractions` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Minimal dependencies (`EricksonLopez.Result`); domain primitives and contracts. |
+| `EricksonLopez.Security` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | AES-256-GCM, ChaCha20-Poly1305, classical HKDF-AES-256-GCM, RFC 9106 Argon2id. |
+| `EricksonLopez.Security.Cryptography` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Direct CSPRNG, blind indexing, constant-time, and span key derivation. |
+| `EricksonLopez.Security.AspNetCore` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Security headers, RFC 9449 DPoP validator, API key auth, and Identity bridge. |
+| `EricksonLopez.Security.Mediator` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Zero Trust mediator authorization pipeline behavior. |
+| `EricksonLopez.Security.Network` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Custom `SafeSocketsHttpHandler` SSRF filter and CIDR IP range evaluation. |
+| `EricksonLopez.Security.Mfa` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | RFC 6238 TOTP/HOTP span-based math and recovery codes. |
+| `EricksonLopez.Security.ZeroTrust` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Strongly-typed multidimensional ABAC policy evaluation. |
+| `EricksonLopez.Security.ZeroTrust.PostgreSql` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Durable PostgreSQL token revocation store (`NpgsqlDataSource`, `<IsAotCompatible>true</IsAotCompatible>`). |
+| `EricksonLopez.Security.WebAuthn.Fido2` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Native CBOR decoding and source-generated `WebAuthnJsonContext`. |
+| `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Source-generated `Mds3JsonContext` and JWS BLOB validation. |
+| `EricksonLopez.Security.Saml2` | `net10.0` | ❌ Excluded* | ❌ No | *Depends on `System.Security.Cryptography.Xml` (`<IsAotCompatible>false</IsAotCompatible>`). |
+| `EricksonLopez.Security.Pki` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | In-box `X509Chain`, `X509CertificateLoader`, RFC 6960 OCSP, CRL, and RFC 3161 TSA. |
+| `EricksonLopez.Security.Privacy.Hibp` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Span-based SHA-1 k-anonymity range queries over HTTP. |
+| `EricksonLopez.Security.Cryptography.XmlDSig` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Pure Native AOT W3C C14N 1.0/1.1/Exclusive C14N and XMLDSig engine (`ADR-054`). |
+| `EricksonLopez.Security.Cryptography.Pkcs11` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Direct unmanaged Cryptoki P/Invoke interop (`<IsAotCompatible>true</IsAotCompatible>`). |
+| `EricksonLopez.Security.Azure` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Azure Key Vault Keys (envelope wrapping) and Secrets SDK adapter. |
+| `EricksonLopez.Security.Aws` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | AWS KMS (envelope wrapping) and Secrets Manager SDK adapter. |
+| `EricksonLopez.Security.GoogleCloud` | `net10.0` | ❌ Excluded* | ❌ No | *`Google.Cloud.*` gRPC/Protobuf dependencies require dynamic code (`<IsAotCompatible>false</IsAotCompatible>`). |
+| `EricksonLopez.Security.HashiCorpVault` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | Vault Transit and KV v2 REST adapter using `Utf8JsonWriter`/`JsonDocument`. |
+| `EricksonLopez.Security.OpenTelemetry` | `net10.0` | ❌ Excluded* | ❌ No | *OpenTelemetry SDK requires reflection (`<IsAotCompatible>false</IsAotCompatible>`, [ADR-019](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-019-opentelemetry-satellite-strategy.md)). |
+| `EricksonLopez.Security.Testing` | `net10.0` | ✅ Compatible | ✅ Trim-Safe | In-memory test doubles (`FakeKeyStore`, `FakeSecretProtector`) and deterministic RNG. |
+| `EricksonLopez.Security.Analyzers` | `netstandard2.0` | N/A | N/A | Build-time Roslyn diagnostic analyzer (`netstandard2.0`). |
 
 ### Security Error Domain Mapping (RFC 9457 Problem Details)
 
@@ -657,7 +699,7 @@ All security errors return typed `SecurityError` codes conforming to `EricksonLo
 
 ---
 
-> 🛡️ **Target Framework & Lifecycle Policy**: First-class multi-targeting across `.NET 10` (LTS), `.NET 9` (STS), and `.NET 8` (LTS) — along with `.NET Standard 2.0` for the Roslyn diagnostic analyzer package — is actively maintained. Full backward compatibility is guaranteed until Microsoft officially reaches End-of-Life (EOL) for .NET 8 and .NET 9 in November 2026, at which milestone the ecosystem will transition to `.NET 10` and `.NET 11`.
+> **Target Framework & Lifecycle Policy**: Pure `.NET 10` (`net10.0` Modern LTS) runtime floor with zero legacy polyfills and Native AOT & trimming compliance across 19 of 22 runtime packages (3 explicit opt-outs: `Saml2`, `GoogleCloud`, `OpenTelemetry`) — alongside `.NET Standard 2.0` (`netstandard2.0`) exclusively for Roslyn diagnostic analyzers (`EricksonLopez.Security.Analyzers`).
 
 ## 🏛️ Architecture & Design Principles
 
@@ -665,50 +707,55 @@ All security errors return typed `SecurityError` codes conforming to `EricksonLo
 
 ```mermaid
 flowchart TD
-    subgraph Client Application
-        P[Plaintext Data]
-        AAD[Associated Data: Tenant/Context Binding]
+    subgraph ClientApp ["Client Application"]
+        P["Plaintext Data"]
+        AAD["Associated Data: Tenant/Context Binding"]
     end
 
-    subgraph KeyRing Subsystem
-        KR[IKeyRing / IKeyLifecycleManager]
-        K[Active CryptographicKey]
-        KR -->|Query Active Version| K
+    subgraph KeyRingSub ["KeyRing Subsystem"]
+        KR["IKeyRing / IKeyLifecycleManager"]
+        K["Active CryptographicKey"]
+        KR -->|"Query Active Version"| K
     end
 
-    subgraph Authenticated Encryption Engine
-        CSPRNG[CSPRNG Nonce Generator]
-        AEAD[AES-256-GCM / ChaCha20-Poly1305]
-        CSPRNG -->|12-Byte Unique Nonce| AEAD
-        K -->|32-Byte Secret Key| AEAD
-        P -->|Plaintext Span| AEAD
-        AAD -->|Context Span| AEAD
-        AEAD -->|Hardware Acceleration| CT[Encrypted Ciphertext]
-        AEAD -->|16-Byte Tag| TAG[Authentication Tag]
+    subgraph AeadEngine ["Authenticated Encryption Engine"]
+        CSPRNG["CSPRNG Nonce Generator"]
+        AEAD["AES-256-GCM / ChaCha20-Poly1305"]
+        CSPRNG -->|"12-Byte Unique Nonce"| AEAD
+        K -->|"32-Byte Secret Key"| AEAD
+        P -->|"Plaintext Span"| AEAD
+        AAD -->|"Context Span"| AEAD
+        AEAD -->|"Hardware Acceleration"| CT["Encrypted Ciphertext"]
+        AEAD -->|"16-Byte Tag"| TAG["Authentication Tag"]
     end
 
-    subgraph Binary Security Envelope
-        ENV[Compact Binary Envelope]
+    subgraph BinaryEnvelope ["Binary Security Envelope"]
+        ENV["Compact Binary Envelope"]
         CT --> ENV
         TAG --> ENV
-        K -->|KeyId + Version| ENV
+        K -->|"KeyId + Version"| ENV
     end
 
-    ENV -->|Tamper-Proof Serialized Output| OUT[Storage / Network Stream]
+    ENV -->|"Tamper-Proof Serialized Output"| OUT["Storage / Network Stream"]
 ```
 
 ### Multi-Version Key Lifecycle State Machine
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Active: GenerateAndActivateKeyAsync()
-    Active --> Retired: RotateKeyAsync() (Read-Only for Legacy Decryption)
-    Active --> Revoked: RevokeKeyAsync() (Immediate Kill-Switch)
-    Retired --> Revoked: RevokeKeyAsync() (Compromised Historical Key)
-    Retired --> Destroyed: Key Deletion Policy (Permanent Scrubbing)
-    Revoked --> Destroyed: Key Deletion Policy (Permanent Scrubbing)
+    [*] --> Active: "GenerateAndActivateKeyAsync()"
+    Active --> Retired: "RotateKeyAsync() - Read-Only for Legacy Decryption"
+    Active --> Revoked: "RevokeKeyAsync() - Immediate Kill-Switch"
+    Retired --> Revoked: "RevokeKeyAsync() - Compromised Historical Key"
+    Retired --> Destroyed: "Key Deletion Policy - Permanent Scrubbing"
+    Revoked --> Destroyed: "Key Deletion Policy - Permanent Scrubbing"
     Destroyed --> [*]
 ```
+
+### Architectural Boundaries & Non-Goals
+
+- **What `EricksonLopez.Security` Guarantees**: Authenticated AEAD encryption (`AES-256-GCM`, `ChaCha20-Poly1305`), HKDF key derivation, multi-version key lifecycle management, OWASP-compliant PBKDF2/Argon2id hashing, constant-time comparisons, scrubbed `SecretBuffer` primitives, SSRF socket perimeter defense, WebAuthn/FIDO2, SAML 2.0, PKI/XmlDSig, and NIST SP 800-162 ABAC authorization.
+- **Explicit Non-Goals (Delegated Elsewhere)**: Full OAuth2/OIDC Identity Provider or JWT token issuance ([ADR-015](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-015-reject-jwt-issuance-and-oauth-server.md)), HTTP rate limiting and brute-force throttling (delegated to `EricksonLopez.RateLimiting` per [ADR-020](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/adr/adr-020-reject-rate-limiting-captcha-full-ca-proprietary-crypto.md)), and XSD schema validation / XXE perimeter sanitization (delegated to `EricksonLopez.Xml.Validation`). See [`docs/boundary.md`](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/boundary.md).
 
 ---
 
@@ -731,7 +778,7 @@ stateDiagram-v2
 ## ⚠️ Troubleshooting & Common Pitfalls
 
 > [!CAUTION]
-> In v1.x, cloud adapters (`EricksonLopez.Security.Azure`, `Aws`, `HashiCorpVault`) provide in-memory test doubles (`ConcurrentDictionary`). They do not persist keys across process restarts. In multi-instance production environments, ensure you provide a distributed persistent implementation of `IKeyStore` or use external KMS endpoints.
+> The default `InMemoryKeyStore` registered by `AddEricksonLopezSecurity()` (as well as `FakeKeyStore` in `EricksonLopez.Security.Testing`) holds keys exclusively in process memory and does not persist keys across restarts. In multi-instance production deployments, register a persistent KMS-backed `IKeyStore` (`AddAzureKeyVaultSecurity`, `AddAwsSecurity`, `AddGoogleCloudSecurity`, `AddHashiCorpVaultSecurity`, or a custom database store with envelope key wrapping).
 
 ### 1. `SecurityError.KeyNotFound` when calling `UnprotectAsync`
 - **Symptom**: Decryption of stored ciphertext fails with `SecurityError.KeyNotFound`.
@@ -751,17 +798,17 @@ stateDiagram-v2
 ### 4. `ObjectDisposedException` Accessing `SecretBuffer`
 - **Symptom**: Application throws `ObjectDisposedException` when accessing `SecretBuffer.Span`.
 - **Low-Level Cause**: The buffer was accessed after exiting the enclosing `using` scope, at which point `CryptographicOperations.ZeroMemory` had already scrubbed and released the buffer.
-- **Associated Rule**: [`ELS0002`](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/cookbook.md#recipe-16-roslyn-analyzer-enforcement-in-cicd) (`SecretBuffer` instantiated without deterministic disposal).
+- **Associated Rule**: [`ELS0002`](https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/cookbook.md#recipe-24-fail-closed-cqrs-mediator-zero-trust--compile-time-roslyn-analyzers) (`SecretBuffer` instantiated without deterministic disposal).
 - **Resolution**: Confine cryptographic operations that consume `SecretBuffer.Span` strictly within the active `using` block.
 
 ### 5. `SafeSocketsHttpHandler` Blocks Legitimate Internal Services
 - **Symptom**: Outbound HTTP requests to internal microservices fail with socket access exceptions.
 - **Low-Level Cause**: By default, `SafeSocketsHttpHandler` blocks all RFC 1918 private IP ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) to prevent SSRF attacks.
-- **Resolution**: Configure `SsrfProtectionOptions.AllowedIpRanges` explicitly to whitelist trusted internal subnets while keeping loopback and link-local addresses blocked.
+- **Resolution**: Configure `SsrfProtectionOptions.AllowedRanges` explicitly to whitelist trusted internal subnets while keeping loopback and link-local addresses blocked.
 
 ---
 
-## 🌐 Part of the Ecosystem
+## 🌐 Part of the EricksonLopez Ecosystem
 
 `EricksonLopez.Security` is part of the standardized, high-performance, Native AOT-first .NET ecosystem:
 
@@ -782,7 +829,7 @@ stateDiagram-v2
 We welcome community contributions! Please review our guidelines prior to opening pull requests:
 
 ### Development Environment Prerequisites
-- [.NET 8.0, 9.0, and 10.0 SDKs](https://dotnet.microsoft.com/download)
+- [.NET 10.0 LTS SDK](https://dotnet.microsoft.com/download)
 - Visual Studio 2022 (v17.12+) or VS Code with C# Dev Kit
 - PowerShell 7.4+
 
@@ -803,7 +850,7 @@ dotnet test EricksonLopez.Security.slnx -c Release
 dotnet run --project tests/EricksonLopez.Security.AotSmokeTest -c Release
 
 # 5. Run mutation testing via Stryker.NET
-dotnet stryker --config-file tests/EricksonLopez.Security.Tests/stryker-config.json -c 2
+dotnet stryker --config-file stryker-config.json
 ```
 
 Please review the following guides before submitting pull requests:

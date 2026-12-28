@@ -13,7 +13,7 @@ public interface ITotpService
     /// </summary>
     /// <param name="byteLength">The key length in bytes (default is 20 bytes = 160 bits, recommended by RFC 4226).</param>
     /// <returns>A raw cryptographically random byte array. Consumers should format this securely or store it in an encrypted buffer.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="byteLength"/> is less than 16 (128 bits minimum)</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="byteLength"/> is less than <c>16</c> (128 bits minimum) or greater than <c>128</c>.</exception>
     byte[] GenerateSecretKey(int byteLength = 20);
 
     /// <summary>

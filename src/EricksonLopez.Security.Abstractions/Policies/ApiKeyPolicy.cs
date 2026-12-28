@@ -11,7 +11,10 @@ using EricksonLopez.Security.Abstractions.Primitives;
 /// Defines policy rules governing API key issuance constraints, entropy length, prefix formats, and maximum lifetime.
 /// </summary>
 /// <param name="SecretByteLength">Entropy byte length for the secret component (min 24 bytes = 192 bits).</param>
-/// <param name="MaxLifetime">Maximum permitted lifetime for an issued API key (defaults to 365 days).</param>
+/// <param name="MaxLifetime">
+/// Maximum permitted lifetime for an issued API key, or <see langword="null"/> for no maximum lifetime check
+/// (defaults to <see langword="null"/>; <see cref="Default"/> specifies 365 days).
+/// </param>
 /// <param name="RequireExpiration">Specifies a value indicating whether API keys must have an explicit expiration date.</param>
 public sealed record ApiKeyPolicy(
     int SecretByteLength = 32,

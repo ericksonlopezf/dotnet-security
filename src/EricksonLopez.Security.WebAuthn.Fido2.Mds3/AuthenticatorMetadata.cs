@@ -47,7 +47,7 @@ public sealed record AuthenticatorMetadata
     /// <param name="attestationRootCertificates">The collection of trusted root certificates for verifying attestation statements.</param>
     /// <param name="timeOfLastStatusChange">The timestamp when this entry was last updated in MDS3.</param>
     /// <param name="aaguid">The optional Authenticator Attestation GUID identifying this authenticator model.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="description"/>, <paramref name="statusReports"/>, or <paramref name="attestationRootCertificates"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="description"/>, <paramref name="statusReports"/>, or <paramref name="attestationRootCertificates"/> is <see langword="null"/>.</exception>
     public AuthenticatorMetadata(
         string description,
         IReadOnlyList<AuthenticatorStatusReport> statusReports,

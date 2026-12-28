@@ -2,19 +2,18 @@
 
 namespace EricksonLopez.Security.Analyzers;
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Linq;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 
 /// <summary>
-/// Represents a diagnostic analyzer that detects secret buffers that are not properly disposed.
+/// Represents a diagnostic analyzer that detects secret buffers and cryptographic keys that are not properly disposed.
 /// </summary>
 /// <remarks>
-/// Ensures that instances of <c>SecretBuffer</c> are scoped within using statements or explicitly disposed
-/// to guarantee that sensitive memory is zeroed upon disposal.
+/// Ensures that instances of <c>SecretBuffer</c>, <c>ISecretBuffer</c>, and <c>CryptographicKey</c> are scoped within
+/// <c>using</c> statements, explicitly disposed, or transferred to caller/owner responsibility so sensitive memory is zeroed.
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class UndisposedSecretBufferAnalyzer : DiagnosticAnalyzer
@@ -26,10 +25,10 @@ public sealed class UndisposedSecretBufferAnalyzer : DiagnosticAnalyzer
         category: "Security",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "SecretBuffer holds sensitive data in managed memory. If not disposed, " +
-                     "the ZeroMemory scrubbing in Dispose() is never called, leaving secret bytes " +
-                     "potentially accessible in memory for the lifetime of the process.",
-        helpLinkUri: "https://ericksonlopez.dev/security/analyzers/ELS0002");
+        description: "SecretBuffer and CryptographicKey hold sensitive material in managed memory. If not disposed, " +
+                     "deterministic ZeroMemory scrubbing in Dispose() is never invoked, leaving secret bytes " +
+                     "accessible in memory beyond their intended lifetime.",
+        helpLinkUri: "https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/analyzers.md#els0002");
 
     /// <summary>
     /// Gets a set of descriptors for the diagnostic rules that this analyzer is capable of producing.
@@ -38,49 +37,232 @@ public sealed class UndisposedSecretBufferAnalyzer : DiagnosticAnalyzer
         ImmutableArray.Create(Rule);
 
     /// <inheritdoc/>
-    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
-        context.RegisterSyntaxNodeAction(AnalyzeLocalDeclaration, SyntaxKind.LocalDeclarationStatement);
+        context.RegisterOperationBlockAction(AnalyzeOperationBlock);
+        context.RegisterSymbolAction(AnalyzeMemberSymbol, SymbolKind.Field, SymbolKind.Property);
     }
 
-    private static void AnalyzeLocalDeclaration(SyntaxNodeAnalysisContext context)
+    private static void AnalyzeMemberSymbol(SymbolAnalysisContext context)
     {
-        var localDecl = (LocalDeclarationStatementSyntax)context.Node;
-
-        // Skip if already declared with 'using'
-        if (localDecl.UsingKeyword.IsKind(SyntaxKind.UsingKeyword))
-            return;
-
-        foreach (var variable in localDecl.Declaration.Variables)
+        if (context.Symbol.IsStatic)
         {
-            if (variable.Initializer?.Value is null)
-                continue;
+            return;
+        }
 
-            var typeInfo = context.SemanticModel.GetTypeInfo(variable.Initializer.Value);
-            var type = typeInfo.Type;
+        ITypeSymbol? memberType = context.Symbol switch
+        {
+            IFieldSymbol field when !field.IsImplicitlyDeclared => field.Type,
+            IPropertySymbol property when IsAutoProperty(property) => property.Type,
+            _ => null,
+        };
 
-            if (!IsSecretBufferType(type))
-                continue;
+        if (!AnalyzerSemanticHelpers.IsDisposableSecretType(memberType))
+        {
+            return;
+        }
 
-            // Check if parent block has a 'using' statement or the variable is in a 'using' block higher up
-            // Heuristic: if there's no using keyword on the declaration, warn.
+        var containingType = context.Symbol.ContainingType;
+        if (containingType is null || AnalyzerSemanticHelpers.ImplementsIDisposable(containingType))
+        {
+            return;
+        }
+
+        if (context.Symbol.Locations.Length > 0)
+        {
             context.ReportDiagnostic(Diagnostic.Create(
                 Rule,
-                variable.GetLocation(),
-                variable.Identifier.Text));
+                context.Symbol.Locations[0],
+                context.Symbol.Name));
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
-    private static bool IsSecretBufferType(ITypeSymbol? type)
+    private static bool IsAutoProperty(IPropertySymbol property)
     {
-        if (type is null) return false;
-        return type.Name == "SecretBuffer" &&
-               type.ContainingNamespace?.ToDisplayString() is
-                   "EricksonLopez.Security.Secrets" or
-                   "EricksonLopez.Security.Memory";
+        foreach (var member in property.ContainingType.GetMembers())
+        {
+            if (member is IFieldSymbol field &&
+                SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void AnalyzeOperationBlock(OperationBlockAnalysisContext context)
+    {
+        var candidateDeclarators = new List<(ILocalSymbol Local, IVariableDeclaratorOperation Declarator)>();
+        var escapedOrDisposedLocals = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+
+        foreach (var root in context.OperationBlocks)
+        {
+            if (root is IFieldInitializerOperation or IPropertyInitializerOperation)
+            {
+                continue;
+            }
+
+            foreach (var operation in root.DescendantsAndSelf())
+            {
+                switch (operation)
+                {
+                    case IVariableDeclaratorOperation declarator:
+                        InspectVariableDeclarator(declarator, candidateDeclarators);
+                        break;
+
+                    case IReturnOperation { ReturnedValue: { } returnedValue }:
+                        MarkReferencedLocalsSafe(returnedValue, escapedOrDisposedLocals);
+                        break;
+
+                    case ISimpleAssignmentOperation assignment:
+                        var unwrappedTarget = AnalyzerSemanticHelpers.UnwrapConversion(assignment.Target);
+                        if (unwrappedTarget is IFieldReferenceOperation or IPropertyReferenceOperation)
+                        {
+                            MarkReferencedLocalsSafe(assignment.Value, escapedOrDisposedLocals);
+                        }
+                        else if (unwrappedTarget is IDiscardOperation &&
+                                 IsOwnedSecretAllocation(assignment.Value, out var discardedOp))
+                        {
+                            context.ReportDiagnostic(Diagnostic.Create(
+                                Rule,
+                                discardedOp.Syntax.GetLocation(),
+                                discardedOp.Syntax.ToString()));
+                        }
+
+                        break;
+
+                    case IExpressionStatementOperation exprStmt:
+                        if (IsOwnedSecretAllocation(exprStmt.Operation, out var standaloneOp))
+                        {
+                            context.ReportDiagnostic(Diagnostic.Create(
+                                Rule,
+                                standaloneOp.Syntax.GetLocation(),
+                                standaloneOp.Syntax.ToString()));
+                        }
+
+                        break;
+
+                    case IObjectCreationOperation objectCreation:
+                        foreach (var arg in objectCreation.Arguments)
+                        {
+                            MarkReferencedLocalsSafe(arg.Value, escapedOrDisposedLocals);
+                        }
+
+                        break;
+
+                    case IInvocationOperation invocation:
+                        if (invocation.TargetMethod.Name is "Dispose" or "DisposeAsync" &&
+                            invocation.Instance is not null)
+                        {
+                            MarkReferencedLocalsSafe(invocation.Instance, escapedOrDisposedLocals);
+                        }
+
+                        break;
+                }
+            }
+        }
+
+        foreach (var (local, declarator) in candidateDeclarators)
+        {
+            if (escapedOrDisposedLocals.Contains(local))
+            {
+                continue;
+            }
+
+            context.ReportDiagnostic(Diagnostic.Create(
+                Rule,
+                declarator.Syntax.GetLocation(),
+                local.Name));
+        }
+    }
+
+    private static void InspectVariableDeclarator(
+        IVariableDeclaratorOperation declarator,
+        List<(ILocalSymbol Local, IVariableDeclaratorOperation Declarator)> candidateDeclarators)
+    {
+        var local = declarator.Symbol;
+        if (local.IsUsing)
+        {
+            return;
+        }
+
+        var initializer = declarator.Initializer ?? (declarator.Parent as IVariableDeclarationOperation)?.Initializer;
+        if (initializer?.Value is null)
+        {
+            return;
+        }
+
+        var initValue = UnwrapAwaitAndConversion(initializer.Value);
+        if (AnalyzerSemanticHelpers.IsNullConstant(initValue) ||
+            initValue is IDefaultValueOperation ||
+            IsEmptySingletonAccess(initValue))
+        {
+            return;
+        }
+
+        if (!AnalyzerSemanticHelpers.IsDisposableSecretType(local.Type) &&
+            !AnalyzerSemanticHelpers.IsDisposableSecretType(initValue.Type))
+        {
+            return;
+        }
+
+        candidateDeclarators.Add((local, declarator));
+    }
+
+    private static bool IsOwnedSecretAllocation(IOperation operation, out IOperation allocationOp)
+    {
+        var unwrapped = UnwrapAwaitAndConversion(operation);
+        if ((unwrapped is IObjectCreationOperation or IInvocationOperation) &&
+            !IsEmptySingletonAccess(unwrapped) &&
+            AnalyzerSemanticHelpers.IsDisposableSecretType(unwrapped.Type))
+        {
+            allocationOp = unwrapped;
+            return true;
+        }
+
+        allocationOp = operation;
+        return false;
+    }
+
+    private static bool IsEmptySingletonAccess(IOperation operation) =>
+        operation switch
+        {
+            IPropertyReferenceOperation { Property.Name: "Empty" } => true,
+            IFieldReferenceOperation { Field.Name: "Empty" } => true,
+            _ => false,
+        };
+
+    private static IOperation UnwrapAwaitAndConversion(IOperation operation)
+    {
+        var current = operation;
+        while (true)
+        {
+            if (current is IConversionOperation conversion)
+            {
+                current = conversion.Operand;
+            }
+            else if (current is IAwaitOperation awaitOp)
+            {
+                current = awaitOp.Operation;
+            }
+            else
+            {
+                return current;
+            }
+        }
+    }
+
+    private static void MarkReferencedLocalsSafe(IOperation operation, HashSet<ISymbol> safeLocals)
+    {
+        foreach (var child in operation.DescendantsAndSelf())
+        {
+            if (child is ILocalReferenceOperation localRef)
+            {
+                safeLocals.Add(localRef.Local);
+            }
+        }
     }
 }

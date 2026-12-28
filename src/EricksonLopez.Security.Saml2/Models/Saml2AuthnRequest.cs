@@ -79,7 +79,7 @@ public sealed record Saml2AuthnRequest
     /// <param name="forceAuthn">A value indicating whether the IdP must forcibly re-authenticate the user.</param>
     /// <param name="isPassive">A value indicating whether authentication must proceed without user interaction.</param>
     /// <param name="relayState">The optional state string preserved across SSO redirects.</param>
-    /// <exception cref="ArgumentException"><paramref name="id"/>, <paramref name="issuer"/>, <paramref name="destination"/>, <paramref name="assertionConsumerServiceUrl"/>, or <paramref name="rawXml"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/>, <paramref name="issuer"/>, <paramref name="destination"/>, <paramref name="assertionConsumerServiceUrl"/>, or <paramref name="rawXml"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public Saml2AuthnRequest(
         string id,
         string issuer,

@@ -1,4 +1,5 @@
 // Copyright © Erickson Lopez. MIT License.
+using System;
 
 namespace EricksonLopez.Security.ZeroTrust;
 
@@ -25,7 +26,7 @@ public readonly record struct AbacDecision(
     /// Ensures that the decision is permitted, throwing an <see cref="UnauthorizedAccessException"/> otherwise.
     /// Enforces the Secure-by-Default principle to prevent Fail-Open authorization vulnerabilities (SEC-003).
     /// </summary>
-    /// <exception cref="UnauthorizedAccessException"><see cref="IsPermitted"/> is <see langword="false"/></exception>
+    /// <exception cref="UnauthorizedAccessException"><see cref="IsPermitted"/> is <see langword="false"/>.</exception>
     public void EnsurePermitted()
     {
         if (!IsPermitted)

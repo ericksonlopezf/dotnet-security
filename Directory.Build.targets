@@ -8,6 +8,11 @@
     <SuppressAotAnalysisWarnings>true</SuppressAotAnalysisWarnings>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <KnownILLinkPack Update="Microsoft.NET.ILLink.Tasks" ILLinkPackVersion="10.0.16" />
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILLinkPackVersion="10.0.16" />
+  </ItemGroup>
+
   <ItemGroup Condition="$(MSBuildProjectDirectory.Contains('tests'))">
     <PackageReference Include="coverlet.collector">
       <PrivateAssets>all</PrivateAssets>

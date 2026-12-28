@@ -35,7 +35,7 @@ public sealed class AbacRule
     /// <param name="effect">The authorization effect returned when the condition evaluates to <see langword="true"/>.</param>
     /// <param name="condition">The predicate evaluated against the attribute context.</param>
     /// <param name="description">The optional human-readable description of the rule.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="ruleId"/> or <paramref name="condition"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="ruleId"/> or <paramref name="condition"/> is <see langword="null"/>.</exception>
     public AbacRule(string ruleId, AbacEffect effect, Func<AbacContext, bool> condition, string? description = null)
     {
         ArgumentNullException.ThrowIfNull(ruleId);

@@ -1,7 +1,7 @@
 # ADR-020: Reject Rate Limiting, CAPTCHA / Bot Detection, Full Certificate Authority, and Proprietary Cryptographic Algorithms
 
 ## Status
-Rejected
+Accepted (Decision to Reject Scope)
 
 ## Date
 2026-09-01
@@ -60,9 +60,9 @@ All four requests were formally evaluated against the library's bounded context 
 
 - The cryptographic community's consensus, supported by decades of research and incident analysis, is unambiguous: **do not roll your own crypto**. Even cryptographers at major research institutions avoid implementing new cryptographic primitives for production use without years of public peer review and third-party cryptanalysis.
 - EricksonLopez.Security exclusively uses:
-  - NIST-approved algorithms: AES-256-GCM (NIST SP 800-38D), ChaCha20-Poly1305 (RFC 8439), PBKDF2 (NIST SP 800-132), SHA-2 (FIPS 180-4), ML-KEM-768 (NIST FIPS 203).
-  - IETF-standardized algorithms: HKDF (RFC 5869), Argon2id (RFC 9106), HMAC-SHA256 (RFC 2104).
-  - Only BCL implementations: `System.Security.Cryptography.*`, `Microsoft.AspNetCore.Cryptography.KeyDerivation`. No third-party cryptographic implementations in core.
+  - NIST-approved algorithms: AES-256-GCM (NIST SP 800-38D), ChaCha20-Poly1305 (RFC 8439), PBKDF2 (NIST SP 800-132), SHA-2 (FIPS 180-4) — with NIST FIPS 203 ML-KEM-768 planned once inbox in .NET ([ADR-025](./adr-025-hkdf-enhanced-encryption-engine-pqc-roadmap.md)).
+  - IETF-standardized algorithms: HKDF (RFC 5869), Argon2id (RFC 9106), HMAC-SHA256 (RFC 2104), Ed25519 (RFC 8032).
+  - Inbox BCL implementations (`System.Security.Cryptography.*`), supplemented in core solely by audited `Konscious.Security.Cryptography.Argon2` for genuine memory-hard RFC 9106 Argon2id per [ADR-031](./adr-031-konscious-argon2id-rfc9106-adoption.md).
 - Any request to implement "a faster version of AES," "a custom key derivation function," or "a proprietary signing algorithm" will be rejected without review.
 - **If a legitimate need for a new algorithm arises** (e.g., a NIST-standardized post-quantum algorithm added to FIPS 203/204/205 that BCL does not yet support), the approach is: wait for BCL support, or use a FIPS-validated third-party library while it is not yet in BCL.
 

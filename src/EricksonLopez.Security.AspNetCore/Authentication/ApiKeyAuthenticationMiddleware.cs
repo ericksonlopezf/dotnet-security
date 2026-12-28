@@ -4,6 +4,7 @@ namespace EricksonLopez.Security.AspNetCore.Authentication;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using EricksonLopez.Security.Abstractions.Primitives;
@@ -12,9 +13,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Provides middleware that intercepts HTTP requests, extracts API keys from headers or query parameters,
-/// validates them against the registered <see cref="IApiKeyValidator"/>, and assigns
-/// a validated <see cref="ClaimsPrincipal"/> to <see cref="HttpContext.User"/>.
+/// Provides middleware that intercepts HTTP requests, extracts API keys from configured HTTP headers,
+/// enforces duplicate-header rejection and client IP CIDR allowlists via <see cref="IApiKeyValidator"/>,
+/// and assigns a validated <see cref="ClaimsPrincipal"/> to <see cref="HttpContext.User"/>.
 /// </summary>
 public sealed class ApiKeyAuthenticationMiddleware
 {
@@ -31,7 +32,7 @@ public sealed class ApiKeyAuthenticationMiddleware
     /// </summary>
     /// <param name="next">The next middleware delegate in the HTTP request pipeline.</param>
     /// <param name="options">The configured API key authentication options accessor.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="next"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="next"/> is <see langword="null"/>.</exception>
     public ApiKeyAuthenticationMiddleware(RequestDelegate next, IOptions<ApiKeyAuthenticationOptions> options)
     {
         _next = next ?? throw new ArgumentNullException(nameof(next));
@@ -43,8 +44,8 @@ public sealed class ApiKeyAuthenticationMiddleware
     /// </summary>
     /// <param name="context">The current HTTP context for the request.</param>
     /// <param name="validator">The API key validation service.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="context"/> or <paramref name="validator"/> is <see langword="null"/></exception>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="context"/> or <paramref name="validator"/> is <see langword="null"/>.</exception>
     public async Task InvokeAsync(HttpContext context, IApiKeyValidator validator)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -52,19 +53,45 @@ public sealed class ApiKeyAuthenticationMiddleware
 
         string? presentedKey = null;
 
-        // 1. Try Header
-        if (!string.IsNullOrEmpty(_options.HeaderName) && context.Request.Headers.TryGetValue(_options.HeaderName, out var headerValues))
+        // 1. Try configured custom header (rejecting duplicate headers fail-closed)
+        if (!string.IsNullOrEmpty(_options.HeaderName) &&
+            IsCustomHeaderAllowedForPath(context.Request.Path.Value) &&
+            context.Request.Headers.TryGetValue(_options.HeaderName, out var headerValues) &&
+            headerValues.Count > 0)
         {
-            presentedKey = headerValues.ToString();
+            if (headerValues.Count != 1)
+            {
+                await WriteUnauthorizedAsync(context, "Multiple API key headers are not permitted.").ConfigureAwait(false);
+                return;
+            }
+
+            presentedKey = headerValues[0];
         }
 
-        // 2. Try Authorization: Bearer / ApiKey header fallback
-        if (string.IsNullOrEmpty(presentedKey) && context.Request.Headers.TryGetValue("Authorization", out var authHeaderValues))
+        // 2. Try Authorization: ApiKey <token> header fallback
+        if (string.IsNullOrEmpty(presentedKey) &&
+            context.Request.Headers.TryGetValue("Authorization", out var authHeaderValues) &&
+            authHeaderValues.Count > 0)
         {
-            var authHeader = authHeaderValues.ToString();
-            if (authHeader.StartsWith("ApiKey ", StringComparison.OrdinalIgnoreCase))
+            if (authHeaderValues.Count != 1)
             {
-                presentedKey = authHeader[7..].Trim();
+                for (int i = 0; i < authHeaderValues.Count; i++)
+                {
+                    var candidate = authHeaderValues[i];
+                    if (candidate is not null && candidate.TrimStart().StartsWith("ApiKey ", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await WriteUnauthorizedAsync(context, "Multiple Authorization headers are not permitted.").ConfigureAwait(false);
+                        return;
+                    }
+                }
+            }
+            else
+            {
+                var authHeader = authHeaderValues[0];
+                if (!string.IsNullOrEmpty(authHeader) && authHeader.StartsWith("ApiKey ", StringComparison.OrdinalIgnoreCase))
+                {
+                    presentedKey = authHeader[7..].Trim();
+                }
             }
         }
 
@@ -72,11 +99,7 @@ public sealed class ApiKeyAuthenticationMiddleware
         {
             if (_options.RequireApiKey)
             {
-                // EC-003 fix: include WWW-Authenticate header per RFC 7235 §4.1.
-                // Clients use this header to discover supported authentication scheme and realm.
-                context.Response.Headers["WWW-Authenticate"] = $"ApiKey realm=\"API\", header=\"{_options.HeaderName}\"";
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                await context.Response.WriteAsync("API key is required.").ConfigureAwait(false);
+                await WriteUnauthorizedAsync(context, "API key is required.").ConfigureAwait(false);
                 return;
             }
 
@@ -84,13 +107,37 @@ public sealed class ApiKeyAuthenticationMiddleware
             return;
         }
 
-        var validationResult = await validator.ValidateApiKeyAsync(presentedKey, context.RequestAborted).ConfigureAwait(false);
+        EricksonLopez.Result.Result<ApiKey> validationResult;
+        try
+        {
+            validationResult = await validator.ValidateApiKeyAsync(
+                presentedKey,
+                context.Connection.RemoteIpAddress,
+                context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (TokenRevocationStoreUnavailableException)
+        {
+            int retryAfter = _options.RetryAfterSeconds > 0 ? _options.RetryAfterSeconds : 5;
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            context.Response.Headers["Retry-After"] = retryAfter.ToString(CultureInfo.InvariantCulture);
+            context.Response.ContentType = "application/problem+json";
+
+            var body503 = Authorization.SafeMultiSchemeAuthorizationResultHandler.BuildProblemDetailsJson(
+                type: "urn:problem-type:security.denylist-unavailable",
+                title: "Service Unavailable",
+                status: StatusCodes.Status503ServiceUnavailable,
+                detail: "Authentication infrastructure is temporarily unavailable.",
+                instance: context.Request.Path.HasValue ? context.Request.Path.Value! : "/",
+                code: Authorization.AuthorizationFailureConstants.ServiceUnavailable,
+                traceId: context.TraceIdentifier);
+
+            await context.Response.Body.WriteAsync(body503, context.RequestAborted).ConfigureAwait(false);
+            return;
+        }
+
         if (validationResult.IsFailure)
         {
-            // EC-003 fix: include WWW-Authenticate header per RFC 7235 to indicate the supported scheme.
-            context.Response.Headers["WWW-Authenticate"] = $"ApiKey realm=\"API\", header=\"{_options.HeaderName}\"";
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            await context.Response.WriteAsync("Invalid API Key").ConfigureAwait(false);
+            await WriteUnauthorizedAsync(context, "Invalid API Key").ConfigureAwait(false);
             return;
         }
 
@@ -116,5 +163,54 @@ public sealed class ApiKeyAuthenticationMiddleware
         context.User = new ClaimsPrincipal(identity);
 
         await _next(context).ConfigureAwait(false);
+    }
+
+    private async Task WriteUnauthorizedAsync(HttpContext context, string plainTextMessage)
+    {
+        context.Response.Headers["WWW-Authenticate"] = $"ApiKey realm=\"API\", header=\"{ApiKeyAuthenticationHandler.SanitizeHeaderToken(_options.HeaderName)}\"";
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+
+        if (_options.UseProblemDetailsResponses)
+        {
+            context.Response.ContentType = "application/problem+json";
+            var body401 = Authorization.SafeMultiSchemeAuthorizationResultHandler.BuildProblemDetailsJson(
+                type: "urn:problem-type:security.invalid-api-key",
+                title: "Unauthorized",
+                status: StatusCodes.Status401Unauthorized,
+                detail: "A valid active M2M API credential is required.",
+                instance: context.Request.Path.HasValue ? context.Request.Path.Value! : "/",
+                code: Authorization.AuthorizationFailureConstants.InvalidApiKey,
+                traceId: context.TraceIdentifier);
+
+            await context.Response.Body.WriteAsync(body401, context.RequestAborted).ConfigureAwait(false);
+            return;
+        }
+
+        await context.Response.WriteAsync(plainTextMessage, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    private bool IsCustomHeaderAllowedForPath(string? requestPath)
+    {
+        if (_options.AllowedHeaderPathPrefixes.Count == 0)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrEmpty(requestPath))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < _options.AllowedHeaderPathPrefixes.Count; i++)
+        {
+            var prefix = _options.AllowedHeaderPathPrefixes[i];
+            if (!string.IsNullOrWhiteSpace(prefix) &&
+                requestPath.StartsWith(prefix.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

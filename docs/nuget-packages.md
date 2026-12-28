@@ -1,7 +1,7 @@
 # NuGet Packages & Ecosystem Guide — EricksonLopez.Security
 
-> **Version**: v1.0.0  
-> **Total Published Packages**: 21  
+> **Version**: v2.0.0  
+> **Total Published Packages**: 23  
 > **Central Package Management**: Enabled via `Directory.Packages.props`
 
 ---
@@ -10,27 +10,29 @@
 
 | # | Package Name | Target Frameworks | Native AOT | Primary Classification |
 |---|---|---|:---:|---|
-| **01** | [`EricksonLopez.Security.Abstractions`](../src/EricksonLopez.Security.Abstractions) | `net8.0;net9.0;net10.0` | ✅ Yes | Core Contracts & Value Objects |
-| **02** | [`EricksonLopez.Security`](../src/EricksonLopez.Security) | `net8.0;net9.0;net10.0` | ✅ Yes | Central Cryptographic Engine |
-| **03** | [`EricksonLopez.Security.Cryptography`](../src/EricksonLopez.Security.Cryptography) | `net8.0;net9.0;net10.0` | ✅ Yes | Direct Primitives & Constant-Time |
-| **04** | [`EricksonLopez.Security.AspNetCore`](../src/EricksonLopez.Security.AspNetCore) | `net8.0;net9.0;net10.0` | ✅ Yes | Web Security Headers & API Key Auth |
-| **05** | [`EricksonLopez.Security.Network`](../src/EricksonLopez.Security.Network) | `net8.0;net9.0;net10.0` | ✅ Yes | SSRF Defense & Socket Filter |
-| **06** | [`EricksonLopez.Security.Mfa`](../src/EricksonLopez.Security.Mfa) | `net8.0;net9.0;net10.0` | ✅ Yes | RFC 6238 TOTP, HOTP & Recovery |
-| **07** | [`EricksonLopez.Security.ZeroTrust`](../src/EricksonLopez.Security.ZeroTrust) | `net8.0;net9.0;net10.0` | ✅ Yes | NIST SP 800-162 Dynamic ABAC |
-| **08** | [`EricksonLopez.Security.WebAuthn.Fido2`](../src/EricksonLopez.Security.WebAuthn.Fido2) | `net8.0;net9.0;net10.0` | ✅ Yes | WebAuthn Level 3 Passkeys Ceremonies |
-| **09** | [`EricksonLopez.Security.WebAuthn.Fido2.Mds3`](../src/EricksonLopez.Security.WebAuthn.Fido2.Mds3) | `net8.0;net9.0;net10.0` | ✅ Yes | FIDO Alliance MDS3 Metadata Cache |
-| **10** | [`EricksonLopez.Security.Saml2`](../src/EricksonLopez.Security.Saml2) | `net8.0;net9.0;net10.0` | ❌ No | SAML 2.0 SP & Anti-XSW Engine |
-| **11** | [`EricksonLopez.Security.Pki`](../src/EricksonLopez.Security.Pki) | `net8.0;net9.0;net10.0` | ✅ Yes | X.509 Certificate Chain Validator |
-| **12** | [`EricksonLopez.Security.Privacy.Hibp`](../src/EricksonLopez.Security.Privacy.Hibp) | `net8.0;net9.0;net10.0` | ✅ Yes | Have I Been Pwned Breach Client |
-| **13** | [`EricksonLopez.Security.Cryptography.XmlDSig`](../src/EricksonLopez.Security.Cryptography.XmlDSig) | `net8.0;net9.0;net10.0` | ❌ No | W3C XML Digital Signatures |
-| **14** | [`EricksonLopez.Security.Cryptography.Pkcs11`](../src/EricksonLopez.Security.Cryptography.Pkcs11) | `net8.0;net9.0;net10.0` | ✅ Yes | Hardware Security Module (HSM) |
-| **15** | [`EricksonLopez.Security.Azure`](../src/EricksonLopez.Security.Azure) | `net8.0;net9.0;net10.0` | ✅ Yes | Azure Key Vault Adapter |
-| **16** | [`EricksonLopez.Security.Aws`](../src/EricksonLopez.Security.Aws) | `net8.0;net9.0;net10.0` | ✅ Yes | AWS KMS & Secrets Manager Adapter |
-| **17** | [`EricksonLopez.Security.HashiCorpVault`](../src/EricksonLopez.Security.HashiCorpVault) | `net8.0;net9.0;net10.0` | ✅ Yes | HashiCorp Vault Transit / KV v2 |
-| **18** | [`EricksonLopez.Security.GoogleCloud`](../src/EricksonLopez.Security.GoogleCloud) | `net8.0;net9.0;net10.0` | ✅ Yes | Google Cloud KMS & Secret Manager |
-| **19** | [`EricksonLopez.Security.OpenTelemetry`](../src/EricksonLopez.Security.OpenTelemetry) | `net8.0;net9.0;net10.0` | ❌ No | Tracing & Metrics Satellite |
-| **20** | [`EricksonLopez.Security.Testing`](../src/EricksonLopez.Security.Testing) | `net8.0;net9.0;net10.0` | ✅ Yes | Test Doubles & Assertions |
-| **21** | [`EricksonLopez.Security.Analyzers`](../src/EricksonLopez.Security.Analyzers) | `netstandard2.0` | N/A (Build tool) | Roslyn Security Analyzers |
+| **01** | [`EricksonLopez.Security.Abstractions`](../src/EricksonLopez.Security.Abstractions) | `net10.0` | ✅ Yes | Core Contracts & Value Objects |
+| **02** | [`EricksonLopez.Security`](../src/EricksonLopez.Security) | `net10.0` | ✅ Yes | Central Cryptographic Engine |
+| **03** | [`EricksonLopez.Security.Cryptography`](../src/EricksonLopez.Security.Cryptography) | `net10.0` | ✅ Yes | Direct Primitives, Blind Index & Constant-Time |
+| **04** | [`EricksonLopez.Security.AspNetCore`](../src/EricksonLopez.Security.AspNetCore) | `net10.0` | ✅ Yes | Web Security Headers, DPoP & API Key Auth |
+| **05** | [`EricksonLopez.Security.Mediator`](../src/EricksonLopez.Security.Mediator) | `net10.0` | ✅ Yes | Zero Trust Mediator Authorization Pipeline |
+| **06** | [`EricksonLopez.Security.Network`](../src/EricksonLopez.Security.Network) | `net10.0` | ✅ Yes | SSRF Defense & Socket Filter |
+| **07** | [`EricksonLopez.Security.Mfa`](../src/EricksonLopez.Security.Mfa) | `net10.0` | ✅ Yes | RFC 6238 TOTP, HOTP & Recovery |
+| **08** | [`EricksonLopez.Security.ZeroTrust`](../src/EricksonLopez.Security.ZeroTrust) | `net10.0` | ✅ Yes | NIST SP 800-162 Dynamic ABAC |
+| **09** | [`EricksonLopez.Security.ZeroTrust.PostgreSql`](../src/EricksonLopez.Security.ZeroTrust.PostgreSql) | `net10.0` | ✅ Yes | Durable PostgreSQL Token Revocation Store |
+| **10** | [`EricksonLopez.Security.WebAuthn.Fido2`](../src/EricksonLopez.Security.WebAuthn.Fido2) | `net10.0` | ✅ Yes | WebAuthn Level 3 Passkeys Ceremonies |
+| **11** | [`EricksonLopez.Security.WebAuthn.Fido2.Mds3`](../src/EricksonLopez.Security.WebAuthn.Fido2.Mds3) | `net10.0` | ✅ Yes | FIDO Alliance MDS3 Metadata Cache |
+| **12** | [`EricksonLopez.Security.Saml2`](../src/EricksonLopez.Security.Saml2) | `net10.0` | ❌ No | SAML 2.0 SP & Anti-XSW Engine |
+| **13** | [`EricksonLopez.Security.Pki`](../src/EricksonLopez.Security.Pki) | `net10.0` | ✅ Yes | X.509 Certificate Chain Validator |
+| **14** | [`EricksonLopez.Security.Privacy.Hibp`](../src/EricksonLopez.Security.Privacy.Hibp) | `net10.0` | ✅ Yes | Have I Been Pwned Breach Client |
+| **15** | [`EricksonLopez.Security.Cryptography.XmlDSig`](../src/EricksonLopez.Security.Cryptography.XmlDSig) | `net10.0` | ✅ Yes | W3C XML Digital Signatures (Native AOT) |
+| **16** | [`EricksonLopez.Security.Cryptography.Pkcs11`](../src/EricksonLopez.Security.Cryptography.Pkcs11) | `net10.0` | ✅ Yes | Hardware Security Module (HSM) |
+| **17** | [`EricksonLopez.Security.Azure`](../src/EricksonLopez.Security.Azure) | `net10.0` | ✅ Yes | Azure Key Vault SDK & Envelope Wrapping Adapter |
+| **18** | [`EricksonLopez.Security.Aws`](../src/EricksonLopez.Security.Aws) | `net10.0` | ✅ Yes | AWS KMS & Secrets Manager SDK Adapter |
+| **19** | [`EricksonLopez.Security.HashiCorpVault`](../src/EricksonLopez.Security.HashiCorpVault) | `net10.0` | ✅ Yes | HashiCorp Vault Transit / KV v2 REST Adapter |
+| **20** | [`EricksonLopez.Security.GoogleCloud`](../src/EricksonLopez.Security.GoogleCloud) | `net10.0` | ❌ No | Google Cloud KMS & Secret Manager SDK Adapter |
+| **21** | [`EricksonLopez.Security.OpenTelemetry`](../src/EricksonLopez.Security.OpenTelemetry) | `net10.0` | ❌ No | Tracing & Metrics Satellite |
+| **22** | [`EricksonLopez.Security.Testing`](../src/EricksonLopez.Security.Testing) | `net10.0` | ✅ Yes | Test Doubles & Assertions |
+| **23** | [`EricksonLopez.Security.Analyzers`](../src/EricksonLopez.Security.Analyzers) | `netstandard2.0` | N/A (Build tool) | Roslyn Security Analyzers |
 
 ---
 
@@ -47,7 +49,6 @@ graph TD
     Core["EricksonLopez.Security"] --> Abstractions
     Crypto["EricksonLopez.Security.Cryptography"] --> Abstractions
     Saml2["EricksonLopez.Security.Saml2"] --> Abstractions
-    Saml2 --> Crypto
     WebAuthn["EricksonLopez.Security.WebAuthn.Fido2"] --> Abstractions
     Mds3["EricksonLopez.Security.WebAuthn.Fido2.Mds3"] --> WebAuthn
     Hibp["EricksonLopez.Security.Privacy.Hibp"] --> Abstractions
@@ -55,6 +56,8 @@ graph TD
 
     %% Cloud & Web Integrations
     AspNetCore["EricksonLopez.Security.AspNetCore"] --> Core
+    AspNetCore --> ZeroTrust
+    Mediator["EricksonLopez.Security.Mediator"] --> Abstractions
     Azure["EricksonLopez.Security.Azure"] --> Core
     Azure --> Abstractions
     Aws["EricksonLopez.Security.Aws"] --> Core
@@ -70,14 +73,16 @@ graph TD
 
     %% Standalone / Zero Internal Dependency Libraries
     ZeroTrust["EricksonLopez.Security.ZeroTrust\n(Self-Contained ABAC)"]
+    ZeroTrustPg["EricksonLopez.Security.ZeroTrust.PostgreSql"] --> ZeroTrust
+    ZeroTrustPg --> Abstractions
     Network["EricksonLopez.Security.Network\n(Self-Contained SSRF Handler)"]
-    Pki["EricksonLopez.Security.Pki\n(Depends on EricksonLopez.Result)"]
+    Pki["EricksonLopez.Security.Pki"] --> Network
     Mfa["EricksonLopez.Security.Mfa\n(Depends on EricksonLopez.Result)"]
     XmlDSig["EricksonLopez.Security.Cryptography.XmlDSig\n(Self-Contained W3C XMLDSig)"]
     Analyzers["EricksonLopez.Security.Analyzers\n(Roslyn Diagnostic Analyzer)"]
 ```
 
-> **Standalone Packages**: Exactly 7 packages have zero internal references to other `EricksonLopez.Security.*` packages: `Abstractions`, `ZeroTrust`, `Network`, `Pki`, `Mfa`, `Cryptography.XmlDSig`, and `Analyzers`.
+> **Standalone Packages**: Exactly 6 packages have zero internal references to other `EricksonLopez.Security.*` packages: `Abstractions`, `ZeroTrust`, `Network`, `Mfa`, `Cryptography.XmlDSig`, and `Analyzers` (`Pki` references `Network`).
 
 ---
 
@@ -88,7 +93,8 @@ All third-party and ecosystem dependency versions are centralized in [`Directory
 ### Internal Ecosystem Packages
 | Dependency | Pinned Version | Consumed By |
 |---|---|---|
-| `EricksonLopez.Result` | `2.0.0` | `Abstractions`, `Core`, `Testing`, etc. (Functional error handling) |
+| `EricksonLopez.Result` | `4.0.0` | `Abstractions`, `Core`, `Testing`, etc. (Functional error handling) |
+| `EricksonLopez.Mediator` | `3.0.0` | `Mediator` (Zero Trust mediator pipeline) |
 
 > [!NOTE]
 > `EricksonLopez.Security.Abstractions` depends only on `EricksonLopez.Result` (ecosystem sibling package for functional error handling). It has **no** dependencies on web frameworks, ORMs, cloud SDKs, or other third-party libraries per ADR-001. All domain primitives (`KeyIdentifier`, `KeyVersion`, `Nonce`, `Salt`) and auditable events (`ISecurityEvent`) are implemented natively within the package.
@@ -96,35 +102,34 @@ All third-party and ecosystem dependency versions are centralized in [`Directory
 ### Microsoft Extensions & Runtime
 | Dependency | Pinned Version | Purpose |
 |---|---|---|
-| `Microsoft.Extensions.DependencyInjection.Abstractions` | `10.0.11` | Inversion of Control & DI contracts |
-| `Microsoft.Extensions.DependencyInjection` | `10.0.11` | DI container runtime |
-| `Microsoft.Extensions.Logging.Abstractions` | `10.0.11` | Logging abstraction |
-| `Microsoft.Extensions.Options` | `10.0.11` | Options pattern configuration |
-| `Microsoft.Extensions.Http` | `10.0.11` | HTTP client factory and resilient handlers |
-| `Microsoft.Extensions.TimeProvider.Testing` | `10.1.0` | Deterministic time testing |
-| `Microsoft.SourceLink.GitHub` | `10.0.400` | SourceLink debugging metadata |
-| `System.Formats.Cbor` | `10.0.11` | WebAuthn CBOR attestation parsing |
-| `System.Security.Cryptography.Xml` | `10.0.10` | SAML 2.0 & XmlDSig canonicalization |
+| `Microsoft.Extensions.DependencyInjection.Abstractions` | `10.0.16` | Inversion of Control & DI contracts |
+| `Microsoft.Extensions.DependencyInjection` | `10.0.16` | DI container runtime |
+| `Microsoft.Extensions.Logging.Abstractions` | `10.0.16` | Logging abstraction |
+| `Microsoft.Extensions.Options` | `10.0.16` | Options pattern configuration |
+| `Microsoft.Extensions.Http` | `10.0.12` | HTTP client factory and resilient handlers |
+| `Microsoft.Extensions.TimeProvider.Testing` | `10.10.0` | Deterministic time testing |
+| `Microsoft.SourceLink.GitHub` | `10.0.401` | SourceLink debugging metadata |
+| `System.Formats.Cbor` | `10.0.16` | WebAuthn CBOR attestation parsing |
+| `System.Security.Cryptography.Xml` | `10.0.13` | SAML 2.0 XML verification (`XmlDSig` is Native AOT per ADR-054) |
 
 ### Observability & Tooling
 | Dependency | Pinned Version | Purpose |
 |---|---|---|
-| `OpenTelemetry.Api` | `1.18.0` | OTel ActivitySource & Meter bridge |
-| `OpenTelemetry` | `1.18.0` | Telemetry SDK |
-| `Microsoft.CodeAnalysis.CSharp` | `4.13.0` | Roslyn analyzer syntax trees |
+| `OpenTelemetry.Api` | `1.19.1` | OTel ActivitySource & Meter bridge |
+| `OpenTelemetry` | `1.19.1` | Telemetry SDK |
+| `Microsoft.CodeAnalysis.CSharp` | `5.9.0` | Roslyn analyzer syntax trees |
 | `Microsoft.CodeAnalysis.CSharp.Workspaces` | `5.9.0` | Roslyn analyzer workspaces and testing |
-| `Microsoft.CodeAnalysis.Analyzers` | `3.11.0` | Roslyn analyzer verification |
+| `Microsoft.CodeAnalysis.Analyzers` | `5.9.0` | Roslyn analyzer verification |
 
 ### Testing & Quality Frameworks
 | Dependency | Pinned Version | Purpose |
 |---|---|---|
-| `Microsoft.NET.Test.Sdk` | `18.9.0` | Test host runner SDK |
+| `Microsoft.NET.Test.Sdk` | `18.10.1` | Test host runner SDK |
 | `xunit` | `2.9.3` | Test framework core engine |
 | `xunit.runner.visualstudio` | `4.0.0` | Visual Studio and `dotnet test` adapter |
 | `AwesomeAssertions` | `9.6.0` | Fluent assertion library |
-| `NSubstitute` | `5.3.0` | Test double mocking engine |
+| `NSubstitute` | `6.2.0` | Test double mocking engine |
 | `FsCheck.Xunit` | `3.4.0` | Property-based and fuzzing test harness |
-| `NetArchTest.Rules` | `1.3.2` | Clean architecture rule enforcement |
 | `coverlet.collector` | `10.0.1` | Cross-platform coverage data collector |
 | `coverlet.msbuild` | `10.0.1` | MSBuild coverage integration |
 | `BenchmarkDotNet` | `0.15.8` | Microbenchmarking and zero-allocation validation |
@@ -146,8 +151,12 @@ All third-party and ecosystem dependency versions are centralized in [`Directory
 - **Exported Types**: `AesGcmAuthenticatedEncryptionEngine`, `ConstantTimeComparer`, `CryptographicRandomNumberGenerator`, `Pbkdf2PasswordHasher` (`PBKDF2.V1`, 600k iterations), `CryptographyServiceCollectionExtensions`.
 
 ### 4. `EricksonLopez.Security.AspNetCore`
-- **Purpose**: ASP.NET Core integration, response security headers, and API key middleware.
-- **Exported Types**: `SecurityHeadersMiddleware`, `ApiKeyAuthenticationMiddleware`, `RequestSecurityContext`, `IdentityPasswordHasherBridge<TUser>`, `AspNetCoreSecurityExtensions`.
+- **Purpose**: ASP.NET Core integration, response security headers, RFC 9449 DPoP proof validation, and API key middleware.
+- **Exported Types**: `SecurityHeadersMiddleware`, `ApiKeyAuthenticationMiddleware`, `DPoPProofValidator`, `RequestSecurityContext`, `IdentityPasswordHasherBridge<TUser>`, `NullByteSanitizingStringJsonConverter`, `AspNetCoreSecurityExtensions`.
+
+### 4b. `EricksonLopez.Security.Mediator`
+- **Purpose**: Fail-closed Zero Trust authorization pipeline behavior for `EricksonLopez.Mediator` enforcing plane isolation, tenant matching, and permission attributes over `Result` and `Result<T>` commands/queries.
+- **Exported Types**: `ZeroTrustAuthorizationBehavior<TRequest, TResponse>`, `ZeroTrustMediatorOptions`, `SecurityMediatorServiceCollectionExtensions`.
 
 ### 5. `EricksonLopez.Security.Network`
 - **Purpose**: SSRF mitigation and socket-level IP connection authorization.
@@ -158,8 +167,12 @@ All third-party and ecosystem dependency versions are centralized in [`Directory
 - **Exported Types**: `TotpService`, `IRecoveryCodeGenerator`, `RecoveryCodeGenerator`, `DelegateTotpReplayStore`, `InMemoryTotpReplayStore`, `Base32Encoding`, `TotpOptions`.
 
 ### 7. `EricksonLopez.Security.ZeroTrust`
-- **Purpose**: Attribute-Based Access Control dynamic policy evaluation.
-- **Exported Types**: `AbacPolicyEngine`, `AbacPolicy`, `AbacRule`, `AbacContext`, `AbacDecision`.
+- **Purpose**: Attribute-Based Access Control dynamic policy evaluation and revocation contracts.
+- **Exported Types**: `AbacPolicyEngine`, `AbacPolicy`, `AbacRule`, `AbacContext`, `AbacDecision`, `ITokenRevocationStore`.
+
+### 7b. `EricksonLopez.Security.ZeroTrust.PostgreSql`
+- **Purpose**: Durable Native AOT PostgreSQL token revocation store (`NpgsqlDataSource`).
+- **Exported Types**: `PostgreSqlTokenRevocationStore`, `ZeroTrustPostgreSqlOptions`, `ZeroTrustPostgreSqlServiceCollectionExtensions`.
 
 ### 8. `EricksonLopez.Security.WebAuthn.Fido2`
 - **Purpose**: Passkeys FIDO2 ceremonies and attestation verification.
@@ -171,11 +184,11 @@ All third-party and ecosystem dependency versions are centralized in [`Directory
 
 ### 10. `EricksonLopez.Security.Saml2`
 - **Purpose**: SAML 2.0 Service Provider and anti-XSW signature validation.
-- **Exported Types**: `Saml2Service`, `Saml2XswValidator`, `Saml2AssertionDecryptor`, `Saml2Options`, `SamlValidationOptions`.
+- **Exported Types**: `Saml2Service`, `Saml2XswValidator`, `Saml2AssertionDecryptor`, `Saml2Options`.
 
 ### 11. `EricksonLopez.Security.Pki`
 - **Purpose**: X.509 certificate chain validation and trust anchor enforcement.
-- **Exported Types**: `CertificateChainValidator`, `PkiValidationOptions`.
+- **Exported Types**: `CertificateChainValidator`, `PkiOptions`, `CertificateValidationOptions`, `OcspRequestOptions`, `CrlCheckOptions`, `TimeStampRequestOptions`.
 
 ### 12. `EricksonLopez.Security.Privacy.Hibp`
 - **Purpose**: Have I Been Pwned password breach checking.
@@ -190,20 +203,20 @@ All third-party and ecosystem dependency versions are centralized in [`Directory
 - **Exported Types**: `Pkcs11DigitalSignatureEngine`, `Pkcs11SessionManager`, `Pkcs11NativeLibrary`, `Pkcs11Options`, `Pkcs11ServiceCollectionExtensions`.
 
 ### 15. `EricksonLopez.Security.Azure`
-- **Purpose**: Azure Key Vault Keys and Secrets Store adapter.
-- **Exported Types**: `AzureKeyVaultKeyStore`, `AzureKeyVaultSecretStore`, `AzureKeyVaultOptions`, `AzureSecurityServiceCollectionExtensions`.
+- **Purpose**: Azure Key Vault Keys (envelope key wrapping) and Secrets Store SDK adapter.
+- **Exported Types**: `AzureKeyVaultKeyStore`, `AzureKeyVaultSecretStore`, `AzureKeyVaultOptions`, `AzureKeyVaultSecurityExtensions`.
 
 ### 16. `EricksonLopez.Security.Aws`
-- **Purpose**: AWS KMS and AWS Secrets Manager adapter.
-- **Exported Types**: `AwsKmsKeyStore`, `AwsSecretsManagerSecretStore`, `AwsKmsOptions`, `AwsSecurityServiceCollectionExtensions`.
+- **Purpose**: AWS KMS (envelope key wrapping) and AWS Secrets Manager SDK adapter.
+- **Exported Types**: `AwsKmsKeyStore`, `AwsSecretsManagerSecretStore`, `AwsSecurityOptions`, `AwsSecurityExtensions`.
 
 ### 17. `EricksonLopez.Security.HashiCorpVault`
-- **Purpose**: HashiCorp Vault Transit Engine and KV v2 Secret Store adapter.
+- **Purpose**: HashiCorp Vault Transit Engine and KV v2 Secret Store REST API adapter.
 - **Exported Types**: `HashiCorpVaultKeyStore`, `HashiCorpVaultSecretStore`, `HashiCorpVaultOptions`, `HashiCorpVaultSecurityExtensions`.
 
 ### 18. `EricksonLopez.Security.GoogleCloud`
-- **Purpose**: Google Cloud KMS and Secret Manager Store adapter.
-- **Exported Types**: `GoogleCloudKmsKeyStore`, `GoogleCloudSecretManagerStore`, `GoogleCloudKmsOptions`, `GoogleCloudSecurityExtensions`.
+- **Purpose**: Google Cloud KMS (envelope key wrapping) and Secret Manager SDK adapter.
+- **Exported Types**: `GoogleCloudKmsKeyStore`, `GoogleCloudSecretManagerStore`, `GoogleCloudSecurityOptions`, `GoogleCloudSecurityExtensions`.
 
 ### 19. `EricksonLopez.Security.OpenTelemetry`
 - **Purpose**: Distributed tracing and metrics telemetry integration.
@@ -219,16 +232,16 @@ All third-party and ecosystem dependency versions are centralized in [`Directory
 
 ---
 
-## 5. Reference Samples
+## 5. Reference Showcase
 
-The repository provides 4 runnable sample projects in [`samples/`](../samples):
+The repository provides the official 12-level executable reference showcase in [`samples/EricksonLopez.Security.Showcase`](../samples/EricksonLopez.Security.Showcase):
 
-| Project | Target | Description |
+| Project / Module | Target | Description |
 |---|---|---|
-| [`EricksonLopez.Security.Sample`](../samples/EricksonLopez.Security.Sample) | Console (`net10.0`) | **Official Executable Reference Showcase (Levels 00 through 11).** |
-| [`EricksonLopez.Security.ApiKeys.Sample`](../samples/EricksonLopez.Security.ApiKeys.Sample) | ASP.NET Core (`net10.0`) | Minimal API demonstrating API key generation, storage, validation, and middleware. |
-| [`EricksonLopez.Security.Totp.Sample`](../samples/EricksonLopez.Security.Totp.Sample) | Console (`net10.0`) | RFC 6238 TOTP enrollment, validation, and emergency recovery code redemption. |
-| [`EricksonLopez.Security.Secrets.Sample`](../samples/EricksonLopez.Security.Secrets.Sample) | Console (`net10.0`) | AES-256-GCM envelope protection, hot key rotation, and multi-tenant AAD isolation. |
+| [`EricksonLopez.Security.Showcase`](../samples/EricksonLopez.Security.Showcase) | Console (`net10.0`) | **Official Executable Reference Showcase (Levels 00 through 11 across all 23 packages).** |
+| [`Level3_RealWorldUseCases.cs`](../samples/EricksonLopez.Security.Showcase/Levels/Level3_RealWorldUseCases.cs) | Level 03 | API key lifecycle, RFC 6238 TOTP enrollment/replay defense, and emergency recovery codes. |
+| [`Level2_FullConfiguration.cs`](../samples/EricksonLopez.Security.Showcase/Levels/Level2_FullConfiguration.cs) | Level 02 | AES-256-GCM / ChaCha20-Poly1305 / HKDF envelope protection, hot key rotation, and multi-tenant AAD isolation. |
+| [`Level9_ExtensionsAndCloudKms.cs`](../samples/EricksonLopez.Security.Showcase/Levels/Level9_ExtensionsAndCloudKms.cs) | Level 09 | Azure Key Vault, AWS KMS, Google Cloud KMS, HashiCorp Vault, PKCS#11 HSM, MDS3, and HIBP integrations. |
 
 ---
 
@@ -240,4 +253,4 @@ Performance and zero-allocation tests are maintained in [`benchmarks/EricksonLop
 dotnet run -c Release --project benchmarks/EricksonLopez.Security.Benchmarks
 ```
 
-All core encryption, envelope serialization, and constant-time comparisons achieve **0 B heap allocations** on .NET 8.0, .NET 9.0, and .NET 10.0.
+All core encryption, envelope serialization, and constant-time comparisons achieve **0 B heap allocations** on .NET 10.0 LTS.

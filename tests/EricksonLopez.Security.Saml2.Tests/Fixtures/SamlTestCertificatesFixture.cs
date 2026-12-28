@@ -6,10 +6,6 @@ using System;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
-/// <summary>
-/// Shared test fixture providing pre-generated self-signed RSA certificates for SAML2 test execution,
-/// avoiding redundant RSA key generation per test method and ensuring deterministic disposal.
-/// </summary>
 public sealed class SamlTestCertificatesFixture : IDisposable
 {
     public X509Certificate2 IdpCert { get; }

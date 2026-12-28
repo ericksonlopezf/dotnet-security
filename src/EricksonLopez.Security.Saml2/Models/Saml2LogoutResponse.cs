@@ -49,7 +49,7 @@ public sealed record Saml2LogoutResponse
     /// <param name="statusCode">The SAML status code URI.</param>
     /// <param name="rawXml">The raw XML string representation of the logout response.</param>
     /// <param name="statusMessage">The optional status message returned by the Identity Provider.</param>
-    /// <exception cref="ArgumentException"><paramref name="id"/>, <paramref name="issuer"/>, <paramref name="inResponseTo"/>, <paramref name="statusCode"/>, or <paramref name="rawXml"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/>, <paramref name="issuer"/>, <paramref name="inResponseTo"/>, <paramref name="statusCode"/>, or <paramref name="rawXml"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public Saml2LogoutResponse(
         string id,
         string issuer,

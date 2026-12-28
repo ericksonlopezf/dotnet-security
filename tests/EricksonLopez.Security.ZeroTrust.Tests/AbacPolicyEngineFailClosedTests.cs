@@ -8,12 +8,8 @@ using System.Collections.Generic;
 using AwesomeAssertions;
 using Xunit;
 
-/// <summary>
-/// Regression tests for SEC-003: EvaluateFailClosed must convert NotApplicable to Deny.
-/// </summary>
 public sealed class AbacPolicyEngineFailClosedTests
 {
-    // ── SEC-003 REGRESSION TESTS ────────────────────────────────────────────────
 
     [Fact]
     public void EvaluateFailClosed_NoPoliciesProvided_ReturnsDeny_NotNotApplicable()

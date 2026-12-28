@@ -22,7 +22,10 @@ public interface ISecretProtector
     /// <param name="purpose">Cryptographic key purpose (defaults to <see cref="KeyPurpose.SecretProtection"/>).</param>
     /// <param name="expectedAssociatedData">Optional authenticated associated data.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result{T}"/> containing the serialized protected binary envelope on success.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with the serialized protected binary envelope on success.
+    /// </returns>
     ValueTask<Result<byte[]>> ProtectAsync(
         ReadOnlyMemory<byte> secret,
         KeyPurpose purpose = KeyPurpose.SecretProtection,
@@ -35,7 +38,10 @@ public interface ISecretProtector
     /// <param name="protectedData">Protected binary envelope memory.</param>
     /// <param name="expectedAssociatedData">Optional authenticated associated data to verify.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result{T}"/> containing the decrypted plaintext byte array on success.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with the decrypted plaintext byte array on success.
+    /// </returns>
     ValueTask<Result<byte[]>> UnprotectAsync(
         ReadOnlyMemory<byte> protectedData,
         AuthenticatedContext expectedAssociatedData = default,
@@ -48,7 +54,10 @@ public interface ISecretProtector
     /// <param name="protectedData">Protected binary envelope memory.</param>
     /// <param name="expectedAssociatedData">Optional authenticated associated data to verify.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation. The task result contains a <see cref="Result{T}"/> containing the decrypted <see cref="ISecretBuffer"/> on success.</returns>
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result{T}"/> with the decrypted <see cref="ISecretBuffer"/> on success.
+    /// </returns>
     ValueTask<Result<ISecretBuffer>> UnprotectToSecretBufferAsync(
         ReadOnlyMemory<byte> protectedData,
         AuthenticatedContext expectedAssociatedData = default,

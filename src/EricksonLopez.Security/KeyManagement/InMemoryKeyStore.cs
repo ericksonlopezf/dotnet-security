@@ -3,7 +3,6 @@
 namespace EricksonLopez.Security.KeyManagement;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
@@ -17,25 +16,31 @@ using EricksonLopez.Security.Memory;
 
 /// <summary>
 /// Provides a thread-safe in-memory key store implementation of <see cref="IKeyStore"/> suitable for
-/// testing, development, and containerized microservice deployments.
+/// testing, development, and containerized microservice deployments, enforcing atomic key cloning,
+/// deterministic zeroization, and strict <see cref="KeyStatus"/> state-machine transitions.
 /// </summary>
 public sealed class InMemoryKeyStore : IKeyStore
 {
     /// <summary>
-    /// Maximum number of keys that can be stored in a single <see cref="InMemoryKeyStore"/> instance.
-    /// Prevents unbounded memory growth if used as a long-lived store. See DOS-002, CON-003.
+    /// Specifies the maximum number of keys that can be stored in a single <see cref="InMemoryKeyStore"/> instance.
+    /// Prevents unbounded memory growth if used as a long-lived store.
     /// </summary>
     public const int MaxKeys = 10_000;
 
-    private readonly ConcurrentDictionary<string, (KeyMetadata Metadata, byte[] KeyBytes)> _storage = new(StringComparer.Ordinal);
+    private readonly Lock _sync = new();
+    private readonly Dictionary<string, (KeyMetadata Metadata, byte[] KeyBytes)> _storage = new(StringComparer.Ordinal);
+
     internal int MaxKeysCapacity { get; set; } = MaxKeys;
     internal int MaxRetries { get; set; } = 10;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InMemoryKeyStore"/> class.
-    /// Throws if the environment is set to Production to prevent data loss.
     /// </summary>
-    /// <exception cref="NotSupportedException">The execution environment is set to Production</exception>
+    /// <remarks>
+    /// Fails closed in <c>Production</c>, <c>Prod</c>, or <c>Live</c> environments (<c>ASPNETCORE_ENVIRONMENT</c>
+    /// or <c>DOTNET_ENVIRONMENT</c>) to prevent accidental key loss.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">The execution environment is set to Production.</exception>
     public InMemoryKeyStore()
     {
         var aspnetEnv = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
@@ -55,104 +60,186 @@ public sealed class InMemoryKeyStore : IKeyStore
 
     private static string GetKeyIndex(KeyIdentifier keyId, KeyVersion version) => $"{keyId.Value}:{version.Value}";
 
+    internal bool AreStoredKeyBytesZeroedForTesting(KeyIdentifier keyId, KeyVersion version)
+    {
+        var index = GetKeyIndex(keyId, version);
+        lock (_sync)
+        {
+            if (!_storage.TryGetValue(index, out var entry))
+            {
+                return true;
+            }
+
+            for (int i = 0; i < entry.KeyBytes.Length; i++)
+            {
+                if (entry.KeyBytes[i] != 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
     /// <inheritdoc />
     public ValueTask<Result> SaveKeyAsync(CryptographicKey key, CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<Result>(cancellationToken);
+        }
+
         ArgumentNullException.ThrowIfNull(key);
 
         var index = GetKeyIndex(key.Metadata.KeyId, key.Metadata.Version);
-
-        // DOS-002 / CON-003: Reject if adding a new key would exceed capacity.
-        if (!_storage.ContainsKey(index) && _storage.Count >= MaxKeysCapacity)
-        {
-            return ValueTask.FromResult(Result.Failure(SecurityError.StoreCapacityExceeded(
-                $"InMemoryKeyStore capacity exceeded ({MaxKeysCapacity} keys). " +
-                "This store is intended for testing and development only. " +
-                "For production use, configure a persistent cloud key store.")));
-        }
-
         var keyBytes = key.GetKeyBytes().ToArray();
 
-        _storage[index] = (key.Metadata, keyBytes);
+        if (key.Metadata.Status is KeyStatus.Revoked or KeyStatus.Destroyed)
+        {
+            CryptographicOperations.ZeroMemory(keyBytes);
+        }
+
+        lock (_sync)
+        {
+            bool exists = _storage.TryGetValue(index, out var existingEntry);
+            if (!exists && _storage.Count >= MaxKeysCapacity)
+            {
+                CryptographicOperations.ZeroMemory(keyBytes);
+                return ValueTask.FromResult(Result.Failure(SecurityError.StoreCapacityExceeded(
+                    $"InMemoryKeyStore capacity exceeded ({MaxKeysCapacity} keys). " +
+                    "This store is intended for testing and development only. " +
+                    "For production use, configure a persistent cloud key store.")));
+            }
+
+            CryptographicOperations.ZeroMemory(existingEntry.KeyBytes);
+
+            _storage[index] = (key.Metadata, keyBytes);
+        }
+
         return ValueTask.FromResult(Result.Success());
     }
 
     /// <inheritdoc />
     public ValueTask<Result<CryptographicKey>> GetKeyAsync(KeyIdentifier keyId, KeyVersion version, CancellationToken cancellationToken = default)
     {
-        var index = GetKeyIndex(keyId, version);
-        if (!_storage.TryGetValue(index, out var entry))
+        if (cancellationToken.IsCancellationRequested)
         {
-            return ValueTask.FromResult<Result<CryptographicKey>>(SecurityError.KeyNotFound($"{keyId}:{version}"));
+            return ValueTask.FromCanceled<Result<CryptographicKey>>(cancellationToken);
         }
 
-        var secretBuffer = SecretBuffer.FromSpan(entry.KeyBytes);
-        var cryptographicKey = new CryptographicKey(entry.Metadata, secretBuffer);
-        return ValueTask.FromResult<Result<CryptographicKey>>(cryptographicKey);
+        var index = GetKeyIndex(keyId, version);
+
+        lock (_sync)
+        {
+            if (!_storage.TryGetValue(index, out var entry))
+            {
+                return ValueTask.FromResult<Result<CryptographicKey>>(SecurityError.KeyNotFound($"{keyId}:{version}"));
+            }
+
+            if (entry.Metadata.Status == KeyStatus.Destroyed)
+            {
+                return ValueTask.FromResult<Result<CryptographicKey>>(
+                    SecurityError.KeyRevoked(
+                        keyId.Value,
+                        $"The cryptographic key with identifier '{keyId}' is not usable because its status is 'Destroyed'."));
+            }
+
+            var secretBuffer = SecretBuffer.FromSpan(entry.KeyBytes);
+            var cryptographicKey = new CryptographicKey(entry.Metadata, secretBuffer);
+            return ValueTask.FromResult<Result<CryptographicKey>>(cryptographicKey);
+        }
     }
 
     /// <inheritdoc />
     public ValueTask<Result<IReadOnlyList<KeyMetadata>>> ListMetadataAsync(KeyPurpose? purpose = null, CancellationToken cancellationToken = default)
     {
-        var query = _storage.Values.Select(v => v.Metadata);
-        if (purpose.HasValue)
+        if (cancellationToken.IsCancellationRequested)
         {
-            query = query.Where(m => m.Purpose == purpose.Value);
+            return ValueTask.FromCanceled<Result<IReadOnlyList<KeyMetadata>>>(cancellationToken);
         }
 
-        IReadOnlyList<KeyMetadata> results = query.OrderByDescending(m => m.Version.Value).ToList();
-        return ValueTask.FromResult<Result<IReadOnlyList<KeyMetadata>>>(Result<IReadOnlyList<KeyMetadata>>.Success(results));
+        lock (_sync)
+        {
+            var query = _storage.Values.Select(v => v.Metadata);
+            if (purpose.HasValue)
+            {
+                query = query.Where(m => m.Purpose == purpose.Value);
+            }
+
+            IReadOnlyList<KeyMetadata> results = query.OrderByDescending(m => m.Version.Value).ToList();
+            return ValueTask.FromResult<Result<IReadOnlyList<KeyMetadata>>>(Result<IReadOnlyList<KeyMetadata>>.Success(results));
+        }
     }
 
     /// <inheritdoc />
     public ValueTask<Result> UpdateStatusAsync(KeyIdentifier keyId, KeyVersion version, KeyStatus newStatus, CancellationToken cancellationToken = default)
     {
-        var index = GetKeyIndex(keyId, version);
-
-        // CONC-002/KM-005 fix: use a CAS loop with TryUpdate to prevent lost-update race conditions.
-        // Two concurrent callers reading the same entry could overwrite each other's writes.
-        // TryUpdate atomically replaces the value only if it still matches the expected current value.
-        var maxRetries = MaxRetries;
-        // Stryker disable once Update : CAS retry loop counter
-        for (var attempt = 0; attempt < maxRetries; attempt++)
+        if (cancellationToken.IsCancellationRequested)
         {
+            return ValueTask.FromCanceled<Result>(cancellationToken);
+        }
+
+        var index = GetKeyIndex(keyId, version);
+        int maxRetries = MaxRetries;
+
+        lock (_sync)
+        {
+            if (maxRetries <= 0)
+            {
+                return ValueTask.FromResult<Result>(
+                    Error.Failure(
+                        "InMemoryKeyStore.UpdateStatusFailed",
+                        $"Failed to update status for key '{keyId}:{version}' after {maxRetries} attempts due to concurrent modification."));
+            }
+
             if (!_storage.TryGetValue(index, out var current))
             {
                 return ValueTask.FromResult<Result>(SecurityError.KeyNotFound($"{keyId}:{version}"));
             }
 
+            if (!IsValidStatusTransition(current.Metadata.Status, newStatus))
+            {
+                return ValueTask.FromResult<Result>(
+                    Error.Failure(
+                        "Security.InvalidKeyTransition",
+                        $"Cannot change status of key '{keyId}:{version}' from state '{current.Metadata.Status}' to '{newStatus}'."));
+            }
+
             var updatedMetadata = current.Metadata with
             {
                 Status = newStatus,
-                RevokedAtUtc = newStatus == KeyStatus.Revoked ? DateTimeOffset.UtcNow : current.Metadata.RevokedAtUtc
+                RevokedAtUtc = newStatus == KeyStatus.Revoked
+                    ? (current.Metadata.RevokedAtUtc ?? DateTimeOffset.UtcNow)
+                    : current.Metadata.RevokedAtUtc
             };
 
-            // KM-003 fix: zero key bytes when transitioning to Revoked or Destroyed.
-            // This minimizes the window during which key material resides in memory after a key
-            // is no longer authorized for use. The entry is replaced with a zeroed byte array
-            // to preserve the store structure while clearing the sensitive material.
             byte[] finalKeyBytes = current.KeyBytes;
-            if (newStatus == KeyStatus.Revoked || newStatus == KeyStatus.Destroyed)
+            if (newStatus is KeyStatus.Revoked or KeyStatus.Destroyed)
             {
-                finalKeyBytes = new byte[current.KeyBytes.Length]; // zeroed by runtime
-                // Stryker disable once Statement : Defense-in-depth zeroing of superseded key material
-                CryptographicOperations.ZeroMemory(current.KeyBytes); // zero the original
+                finalKeyBytes = new byte[current.KeyBytes.Length];
+                CryptographicOperations.ZeroMemory(current.KeyBytes);
             }
 
-            var newEntry = (updatedMetadata, finalKeyBytes);
+            _storage[index] = (updatedMetadata, finalKeyBytes);
+            return ValueTask.FromResult(Result.Success());
+        }
+    }
 
-            // Atomically replace only if the current value hasn't changed since we read it.
-            if (_storage.TryUpdate(index, newEntry, current))
-            {
-                return ValueTask.FromResult(Result.Success());
-            }
-
-            // Another thread updated the same key concurrently. Retry.
+    private static bool IsValidStatusTransition(KeyStatus currentStatus, KeyStatus targetStatus)
+    {
+        if (currentStatus == targetStatus)
+        {
+            return true;
         }
 
-        // Extremely unlikely: failed all retries under heavy contention.
-        return ValueTask.FromResult<Result>(
-            Error.Failure("InMemoryKeyStore.UpdateStatusFailed",
-                $"Failed to update status for key '{keyId}:{version}' after {maxRetries} attempts due to concurrent modification."));
+        return currentStatus switch
+        {
+            KeyStatus.Active => targetStatus is KeyStatus.Retired or KeyStatus.Revoked or KeyStatus.Destroyed,
+            KeyStatus.Retired => targetStatus is KeyStatus.Revoked or KeyStatus.Destroyed,
+            KeyStatus.Revoked => false,
+            KeyStatus.Destroyed => false,
+            _ => false
+        };
     }
 }

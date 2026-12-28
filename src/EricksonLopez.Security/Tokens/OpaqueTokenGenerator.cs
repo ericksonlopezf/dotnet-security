@@ -59,4 +59,15 @@ public sealed class OpaqueTokenGenerator : ITokenGenerator
 
         return new string(code);
     }
+
+    /// <inheritdoc />
+    public ISecretBuffer GenerateTokenSecretBuffer(int byteLength = 32)
+    {
+        if (byteLength <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(byteLength), byteLength, "Byte length must be positive.");
+        }
+
+        return Memory.SecretBuffer.CreateRandom(byteLength);
+    }
 }

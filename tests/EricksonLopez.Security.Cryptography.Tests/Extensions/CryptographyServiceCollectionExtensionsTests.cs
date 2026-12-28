@@ -2,14 +2,14 @@
 
 namespace EricksonLopez.Security.Cryptography.Tests.Extensions;
 
-using Microsoft.Extensions.DependencyInjection;
+using AwesomeAssertions;
 using EricksonLopez.Security.Abstractions.Cryptography;
 using EricksonLopez.Security.Abstractions.Passwords;
 using EricksonLopez.Security.Abstractions.Randomness;
 using EricksonLopez.Security.Cryptography.Encryption;
 using EricksonLopez.Security.Cryptography.Passwords;
 using EricksonLopez.Security.Cryptography.Randomness;
-using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 public sealed class CryptographyServiceCollectionExtensionsTests

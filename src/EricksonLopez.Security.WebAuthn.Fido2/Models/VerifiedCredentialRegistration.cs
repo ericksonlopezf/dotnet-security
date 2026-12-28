@@ -60,7 +60,7 @@ public sealed record VerifiedCredentialRegistration
     /// <param name="isBackupEligible">A value indicating whether the credential is a discoverable passkey capable of multi-device synchronization.</param>
     /// <param name="isBackedUp">A value indicating whether the credential is currently synced/backed up.</param>
     /// <param name="attestationFormat">The verified attestation format identifier.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="credentialId"/>, <paramref name="userHandle"/>, <paramref name="publicKey"/>, or <paramref name="attestationFormat"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="credentialId"/>, <paramref name="userHandle"/>, <paramref name="publicKey"/>, or <paramref name="attestationFormat"/> is <see langword="null"/>.</exception>
     public VerifiedCredentialRegistration(
         byte[] credentialId,
         byte[] userHandle,

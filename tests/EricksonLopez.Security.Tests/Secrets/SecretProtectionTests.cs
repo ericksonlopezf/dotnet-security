@@ -61,10 +61,6 @@ public sealed class SecretProtectionTests
         }
     }
 
-    // ==========================================
-    // EnvironmentSecretStore Tests
-    // ==========================================
-
     [Fact]
     public async Task EnvironmentSecretStore_GetAndSet_OperatesCorrectly()
     {
@@ -116,10 +112,6 @@ public sealed class SecretProtectionTests
         Assert.Equal("my-db-conn-string", getRes.Value.UnsafeValue);
     }
 
-    // ==========================================
-    // CompositeSecretResolver Tests
-    // ==========================================
-
     [Fact]
     public async Task CompositeSecretResolver_ResolvesDifferentSchemesAndValidates()
     {
@@ -128,11 +120,22 @@ public sealed class SecretProtectionTests
 
         var mockStore = new FakeSingleSecretStore();
         var envStore = new EnvironmentSecretStore(prefix: "TEST_SEC_");
-        var resolver = new CompositeSecretResolver(mockStore, envStore);
+        var defaultFailClosedResolver = new CompositeSecretResolver(mockStore, envStore);
+        var resolver = new CompositeSecretResolver(mockStore, envStore, allowRawSecrets: true);
 
         Environment.SetEnvironmentVariable("TEST_SEC_API_KEY", "env-secret-value-777");
 
-        // 1. raw: scheme
+        // 0. Default allowRawSecrets == false rejects raw: fail-closed WITHOUT leaking the inline secret (SEC-024, INV-08)
+        var blockedRaw = await defaultFailClosedResolver.ResolveAsync("raw:super-sensitive-inline-secret-value");
+        Assert.True(blockedRaw.IsFailure);
+        Assert.DoesNotContain("super-sensitive-inline-secret-value", blockedRaw.Error.Description);
+
+        // Unknown scheme also never leaks text after ':'
+        var unknownScheme = await defaultFailClosedResolver.ResolveAsync("vault:hidden-vault-token-999");
+        Assert.True(unknownScheme.IsFailure);
+        Assert.DoesNotContain("hidden-vault-token-999", unknownScheme.Error.Description);
+
+        // 1. raw: scheme when explicitly opted-in via allowRawSecrets: true
         var rawResult = await resolver.ResolveAsync("raw:inline-secret-value");
         Assert.True(rawResult.IsSuccess);
         Assert.Equal("inline-secret-value", rawResult.Value.UnsafeValue);
@@ -194,10 +197,6 @@ public sealed class SecretProtectionTests
         Assert.True(customSerializer.SerializeCalled);
     }
 
-    // ==========================================
-    // AesGcmSecretProtector Tests
-    // ==========================================
-
     [Fact]
     public async Task AesGcmSecretProtector_ProtectAndUnprotect_RoundtripsSuccessfully()
     {
@@ -215,12 +214,12 @@ public sealed class SecretProtectionTests
         var protectResult = await protector.ProtectAsync(secretBytes, KeyPurpose.SecretProtection, AuthenticatedContext.FromBytes(aad));
         Assert.True(protectResult.IsSuccess);
 
-        // SEC-002: Unprotect with matching caller AAD succeeds
+        // Unprotect with matching caller AAD succeeds
         var unprotectResult = await protector.UnprotectAsync(protectResult.Value, AuthenticatedContext.FromBytes(aad));
         Assert.True(unprotectResult.IsSuccess);
         Assert.Equal("SuperSecretConnectionString123", Encoding.UTF8.GetString(unprotectResult.Value));
 
-        // SEC-002: Unprotect without passing caller AAD when envelope has AAD MUST fail with AssociatedDataMismatch
+        // Unprotect without passing caller AAD when envelope has AAD MUST fail with AssociatedDataMismatch
         var unprotectWithoutAadResult = await protector.UnprotectAsync(protectResult.Value);
         Assert.True(unprotectWithoutAadResult.IsFailure);
         Assert.Equal("Security.AssociatedDataMismatch", unprotectWithoutAadResult.Error.Code);
@@ -309,8 +308,9 @@ public sealed class SecretProtectionTests
         Assert.True(resRevoked.IsFailure);
         Assert.Equal("Security.KeyRevoked", resRevoked.Error.Code);
 
-        // Restore active key status
-        await keyStore.UpdateStatusAsync(keyMeta.KeyId, keyMeta.Version, KeyStatus.Active);
+        // Revocation is a terminal state. Generate and activate a new key for subsequent operations.
+        await lifecycleManager.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection);
+        var activeProtected = (await protector.ProtectAsync(new byte[] { 1, 2, 3 })).Value;
 
         // 4. Failing engine on protect and unprotect
         var failingProtector = new AesGcmSecretProtector(keyRing, new FailingEncryptionEngine());
@@ -318,7 +318,7 @@ public sealed class SecretProtectionTests
         Assert.True(resFailProtect.IsFailure);
         Assert.Equal("Security.EncryptionFailed", resFailProtect.Error.Code);
 
-        var resFailDecrypt = await failingProtector.UnprotectAsync(protectedBytes);
+        var resFailDecrypt = await failingProtector.UnprotectAsync(activeProtected);
         Assert.True(resFailDecrypt.IsFailure);
         Assert.Equal("Security.DecryptionFailed", resFailDecrypt.Error.Code);
 
@@ -344,13 +344,12 @@ public sealed class SecretProtectionTests
         var syncRevoked = protector.Unprotect(protectedBytes);
         Assert.True(syncRevoked.IsFailure);
         Assert.Equal("Security.KeyRevoked", syncRevoked.Error.Code);
-        await keyStore.UpdateStatusAsync(keyMeta.KeyId, keyMeta.Version, KeyStatus.Active);
 
         var syncFailProtect = failingProtector.Protect(new byte[] { 1, 2, 3 });
         Assert.True(syncFailProtect.IsFailure);
         Assert.Equal("Security.EncryptionFailed", syncFailProtect.Error.Code);
 
-        var syncFailDecrypt = failingProtector.Unprotect(protectedBytes);
+        var syncFailDecrypt = failingProtector.Unprotect(activeProtected);
         Assert.True(syncFailDecrypt.IsFailure);
         Assert.Equal("Security.DecryptionFailed", syncFailDecrypt.Error.Code);
 
@@ -481,11 +480,6 @@ public sealed class SecretProtectionTests
         private readonly KeyMetadata _meta;
         private readonly byte[] _keyBytes;
 
-        /// <summary>
-        /// MEM-007: Stores raw key bytes so a fresh <see cref="CryptographicKey"/> can be created
-        /// on each call. AesGcmSecretProtector disposes the key after each Protect/Unprotect call,
-        /// so returning the same instance would cause ObjectDisposedException on the second call.
-        /// </summary>
         public StandaloneKeyProvider(KeyMetadata meta, int keyLengthBytes)
         {
             _meta = meta;

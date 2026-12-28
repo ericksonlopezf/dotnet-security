@@ -332,5 +332,44 @@ public sealed class ChaCha20Poly1305EncryptionEngineTests
             ChaCha20Poly1305EncryptionEngine.s_isSupportedOverride = null;
         }
     }
+
+    [Fact]
+    public void ChaCha20Poly1305_Rfc8439Section282TestVector_DecryptsAndRejectsOverlappingBuffers_SEC004()
+    {
+        if (!ChaCha20Poly1305EncryptionEngine.IsSupported)
+        {
+            return;
+        }
+
+        // RFC 8439 Section 2.8.2 AEAD_CHACHA20_POLY1305 official KAT vector
+        byte[] key = Convert.FromHexString("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f");
+        byte[] nonce = Convert.FromHexString("070000004041424344454647");
+        byte[] aad = Convert.FromHexString("50515253c0c1c2c3c4c5c6c7");
+        byte[] ciphertext = Convert.FromHexString(
+            "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d6" +
+            "3dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b36" +
+            "92ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc" +
+            "3ff4def08e4b7a9de576d26586cec64b6116");
+        byte[] tag = Convert.FromHexString("1ae10b594f09e26a7e902ecbd0600691");
+        string expectedPlaintext = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
+
+        var engine = ChaCha20Poly1305EncryptionEngine.Shared;
+        byte[] plainOut = new byte[ciphertext.Length];
+        var dec = engine.Decrypt(ciphertext, key, nonce, tag, aad, plainOut, out int written);
+
+        Assert.True(dec.IsSuccess);
+        Assert.Equal(expectedPlaintext.Length, written);
+        Assert.Equal(expectedPlaintext, Encoding.ASCII.GetString(plainOut));
+
+        // Overlapping destination spans rejected before mutating buffers
+        Span<byte> shared = stackalloc byte[48];
+        var overlapEnc = engine.Encrypt(shared[..16], key, shared[..12], shared[8..24], stackalloc byte[16]);
+        Assert.True(overlapEnc.IsFailure);
+
+        var overlapDec = engine.Decrypt(ciphertext, key, shared[..12], tag, aad, shared[4..(4 + ciphertext.Length < 44 ? 4 + ciphertext.Length : 40)], out _);
+        Assert.True(overlapDec.IsFailure);
+
+        ChaCha20Poly1305EncryptionEngine.PurgeCurrentThreadCache();
+    }
 }
 

@@ -7,6 +7,7 @@ using AwesomeAssertions;
 using EricksonLopez.Security.Testing.Fakes;
 using Xunit;
 
+[Collection("DeterministicRngEnvironmentSerial")]
 public sealed class DeterministicRandomNumberGeneratorTests
 {
     [Fact]
@@ -24,12 +25,13 @@ public sealed class DeterministicRandomNumberGeneratorTests
     }
 
     [Fact]
-    public void GetBytes_WithZeroOrNegativeCount_ReturnsEmptyArray()
+    public void GetBytes_ZeroReturnsEmpty_NegativeThrowsArgumentOutOfRangeException()
     {
         var rng = new DeterministicRandomNumberGenerator();
 
-        rng.GetBytes(0).Should().BeSameAs(Array.Empty<byte>());
-        rng.GetBytes(-5).Should().BeSameAs(Array.Empty<byte>());
+        rng.GetBytes(0).Should().BeEmpty();
+        var act = () => rng.GetBytes(-5);
+        act.Should().Throw<ArgumentOutOfRangeException>();
     }
 
     [Fact]

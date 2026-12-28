@@ -1,7 +1,6 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Security.Cryptography.X509Certificates;
-using System.Security.Cryptography.Xml;
 using System.Xml;
 using EricksonLopez.Result;
 
@@ -26,12 +25,12 @@ public static class XmlSignatureCertificateExtractor
 
         try
         {
-            var doc = new XmlDocument();
-            // Stryker disable once Initializer : Required for defense-in-depth OWASP XML DTD security configuration
+            var doc = new XmlDocument { XmlResolver = null };
             using var reader = XmlReader.Create(new System.IO.StringReader(xmlContent), new XmlReaderSettings
             {
                 DtdProcessing = DtdProcessing.Prohibit,
-                XmlResolver = null
+                XmlResolver = null,
+                MaxCharactersInDocument = 10_000_000,
             });
             doc.Load(reader);
             return ExtractCertificate(doc);
@@ -47,19 +46,19 @@ public static class XmlSignatureCertificateExtractor
     /// </summary>
     /// <param name="document">The XML document.</param>
     /// <returns>A successful result containing the certificate, or an error if missing or invalid.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="document"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is <see langword="null"/>.</exception>
     public static Result<X509Certificate2> ExtractCertificate(XmlDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        var signatureNodes = document.GetElementsByTagName("Signature", SignedXml.XmlDsigNamespaceUrl);
+        var signatureNodes = document.GetElementsByTagName("Signature", XmlDSigConstants.XmlDsigNamespaceUrl);
         if (signatureNodes.Count == 0)
         {
             return Error.NotFound("XmlSignatureCertificateExtractor.SignatureNotFound", "No <Signature> element found in the document.");
         }
 
         var signatureElement = (XmlElement)signatureNodes[0]!;
-        var certNodes = signatureElement.GetElementsByTagName("X509Certificate", SignedXml.XmlDsigNamespaceUrl);
+        var certNodes = signatureElement.GetElementsByTagName("X509Certificate", XmlDSigConstants.XmlDsigNamespaceUrl);
         if (certNodes.Count == 0)
         {
             return Error.NotFound("XmlSignatureCertificateExtractor.CertificateNotFound", "No <X509Certificate> element found inside the <Signature>.");
@@ -74,13 +73,7 @@ public static class XmlSignatureCertificateExtractor
         try
         {
             var rawBytes = Convert.FromBase64String(certBase64);
-#if NET9_0_OR_GREATER
             var certificate = X509CertificateLoader.LoadCertificate(rawBytes);
-#else
-#pragma warning disable SYSLIB0057
-            var certificate = new X509Certificate2(rawBytes);
-#pragma warning restore SYSLIB0057
-#endif
             return Result<X509Certificate2>.Success(certificate);
         }
         catch (Exception ex)

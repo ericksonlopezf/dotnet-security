@@ -27,6 +27,7 @@ public sealed class ApiKeyAuthenticationHandlerTests
     {
         public bool ShouldSucceed { get; set; } = true;
         public IReadOnlySet<string>? ScopesToReturn { get; set; } = new HashSet<string> { "read:reports", "write:reports" };
+        public IReadOnlyList<string>? AllowedCidrsToReturn { get; set; }
 
         public ValueTask<Result<ApiKey>> ValidateApiKeyAsync(string plaintextApiKey, CancellationToken cancellationToken = default)
         {
@@ -39,7 +40,10 @@ public sealed class ApiKeyAuthenticationHandlerTests
                     DisplayPrefix: "secret_***",
                     HashedSecret: "hashed_val",
                     CreatedAtUtc: DateTimeOffset.UtcNow,
-                    Scopes: ScopesToReturn);
+                    Scopes: ScopesToReturn)
+                {
+                    AllowedCidrs = AllowedCidrsToReturn
+                };
 
                 return ValueTask.FromResult<Result<ApiKey>>(apiKey);
             }
@@ -139,7 +143,7 @@ public sealed class ApiKeyAuthenticationHandlerTests
     [Fact]
     public async Task HandleAuthenticateAsync_BearerAuthHeader_ReturnsNoResult()
     {
-        var options = new ApiKeyAuthenticationOptions { HeaderName = "X-Api-Key" };
+        var options = new ApiKeyAuthenticationOptions { HeaderName = "X-Api-Key", RequireApiKey = false };
         var monitor = new TestOptionsMonitor<ApiKeyAuthenticationOptions>(options);
         var validator = new FakeApiKeyValidator();
         var handler = new ApiKeyAuthenticationHandler(monitor, NullLoggerFactory.Instance, UrlEncoder.Default, validator);
@@ -158,7 +162,7 @@ public sealed class ApiKeyAuthenticationHandlerTests
     [Fact]
     public async Task HandleAuthenticateAsync_MissingKey_ReturnsNoResult()
     {
-        var options = new ApiKeyAuthenticationOptions { HeaderName = "X-Api-Key" };
+        var options = new ApiKeyAuthenticationOptions { HeaderName = "X-Api-Key", RequireApiKey = false };
         var monitor = new TestOptionsMonitor<ApiKeyAuthenticationOptions>(options);
         var validator = new FakeApiKeyValidator();
         var handler = new ApiKeyAuthenticationHandler(monitor, NullLoggerFactory.Instance, UrlEncoder.Default, validator);
@@ -173,9 +177,27 @@ public sealed class ApiKeyAuthenticationHandlerTests
     }
 
     [Fact]
+    public async Task HandleAuthenticateAsync_MissingKeyWithRequireApiKeyTrue_ReturnsFail()
+    {
+        var options = new ApiKeyAuthenticationOptions { HeaderName = "X-Api-Key", RequireApiKey = true };
+        var monitor = new TestOptionsMonitor<ApiKeyAuthenticationOptions>(options);
+        var validator = new FakeApiKeyValidator();
+        var handler = new ApiKeyAuthenticationHandler(monitor, NullLoggerFactory.Instance, UrlEncoder.Default, validator);
+
+        var context = new DefaultHttpContext();
+        var scheme = new AuthenticationScheme("ApiKey", "ApiKey", typeof(ApiKeyAuthenticationHandler));
+        await handler.InitializeAsync(scheme, context);
+
+        var result = await handler.AuthenticateAsync();
+
+        result.Failure.Should().NotBeNull();
+        result.Failure!.Message.Should().Be("API key is required.");
+    }
+
+    [Fact]
     public async Task HandleAuthenticateAsync_EmptyOrWhitespaceKey_ReturnsNoResult()
     {
-        var options = new ApiKeyAuthenticationOptions { HeaderName = "X-Api-Key" };
+        var options = new ApiKeyAuthenticationOptions { HeaderName = "X-Api-Key", RequireApiKey = false };
         var monitor = new TestOptionsMonitor<ApiKeyAuthenticationOptions>(options);
         var validator = new FakeApiKeyValidator();
         var handler = new ApiKeyAuthenticationHandler(monitor, NullLoggerFactory.Instance, UrlEncoder.Default, validator);
@@ -267,5 +289,42 @@ public sealed class ApiKeyAuthenticationHandlerTests
         await handler.ChallengeAsync(new AuthenticationProperties());
 
         context.Response.Headers["WWW-Authenticate"].ToString().Should().Be("ApiKey realm=\"API\", header=\"X-Custom-Key\"");
+    }
+
+    [Fact]
+    public async Task HandleAuthenticateAsync_DuplicateHeadersAndCidrAllowlist_EnforcedFailClosed()
+    {
+        var options = new ApiKeyAuthenticationOptions { HeaderName = "X-Api-Key" };
+        var monitor = new TestOptionsMonitor<ApiKeyAuthenticationOptions>(options);
+        var validator = new FakeApiKeyValidator
+        {
+            ShouldSucceed = true,
+            AllowedCidrsToReturn = ["203.0.113.0/24"]
+        };
+        var scheme = new AuthenticationScheme("ApiKey", "ApiKey", typeof(ApiKeyAuthenticationHandler));
+
+        // 1. Duplicate X-Api-Key headers rejected even when both contain the valid key!
+        var dupCtx = new DefaultHttpContext();
+        dupCtx.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("203.0.113.10");
+        dupCtx.Request.Headers["X-Api-Key"] = new Microsoft.Extensions.Primitives.StringValues(["secret_key_123", "secret_key_123"]);
+        var dupHandler = new ApiKeyAuthenticationHandler(monitor, NullLoggerFactory.Instance, UrlEncoder.Default, validator);
+        await dupHandler.InitializeAsync(scheme, dupCtx);
+        (await dupHandler.AuthenticateAsync()).Succeeded.Should().BeFalse();
+
+        // 2. Client IP outside AllowedCidrs -> rejected!
+        var wrongIpCtx = new DefaultHttpContext();
+        wrongIpCtx.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("198.51.100.77");
+        wrongIpCtx.Request.Headers["X-Api-Key"] = "secret_key_123";
+        var wrongIpHandler = new ApiKeyAuthenticationHandler(monitor, NullLoggerFactory.Instance, UrlEncoder.Default, validator);
+        await wrongIpHandler.InitializeAsync(scheme, wrongIpCtx);
+        (await wrongIpHandler.AuthenticateAsync()).Succeeded.Should().BeFalse();
+
+        // 3. Client IP inside AllowedCidrs -> succeeds!
+        var allowedIpCtx = new DefaultHttpContext();
+        allowedIpCtx.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("203.0.113.42");
+        allowedIpCtx.Request.Headers["X-Api-Key"] = "secret_key_123";
+        var allowedIpHandler = new ApiKeyAuthenticationHandler(monitor, NullLoggerFactory.Instance, UrlEncoder.Default, validator);
+        await allowedIpHandler.InitializeAsync(scheme, allowedIpCtx);
+        (await allowedIpHandler.AuthenticateAsync()).Succeeded.Should().BeTrue();
     }
 }

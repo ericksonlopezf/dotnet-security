@@ -2,7 +2,7 @@
 name: Mutation Testing (Stryker)
 
 # ─── Purpose ─────────────────────────────────────────────────────────────────
-# Runs Stryker.NET mutation testing across all functional EricksonLopez.Security packages:
+# Runs Stryker.NET mutation testing across all 23 EricksonLopez.Security packages:
 #   • Core Library (EricksonLopez.Security)
 #   • Abstractions (EricksonLopez.Security.Abstractions)
 #   • Analyzers (EricksonLopez.Security.Analyzers)
@@ -14,15 +14,18 @@ name: Mutation Testing (Stryker)
 #   • Cryptography.XmlDSig (EricksonLopez.Security.Cryptography.XmlDSig)
 #   • GoogleCloud (EricksonLopez.Security.GoogleCloud)
 #   • HashiCorpVault (EricksonLopez.Security.HashiCorpVault)
+#   • Mediator (EricksonLopez.Security.Mediator)
 #   • Mfa (EricksonLopez.Security.Mfa)
 #   • Network (EricksonLopez.Security.Network)
 #   • OpenTelemetry (EricksonLopez.Security.OpenTelemetry)
 #   • Pki (EricksonLopez.Security.Pki)
 #   • Privacy.Hibp (EricksonLopez.Security.Privacy.Hibp)
 #   • Saml2 (EricksonLopez.Security.Saml2)
+#   • Testing (EricksonLopez.Security.Testing)
 #   • WebAuthn.Fido2 (EricksonLopez.Security.WebAuthn.Fido2)
 #   • WebAuthn.Fido2.Mds3 (EricksonLopez.Security.WebAuthn.Fido2.Mds3)
 #   • ZeroTrust (EricksonLopez.Security.ZeroTrust)
+#   • ZeroTrust.PostgreSql (EricksonLopez.Security.ZeroTrust.PostgreSql)
 #
 # Threshold policy (single source of truth defined in stryker-*.json):
 #   • high  (≥100%) — ✅ HIGH
@@ -60,6 +63,7 @@ concurrency:
 env:
   DOTNET_NOLOGO: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  STRYKER_MUTATION_RUN: "true"
 
 permissions:
   contents: read
@@ -68,6 +72,8 @@ jobs:
   mutation-test:
     name: Stryker — ${{ matrix.name }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 480
     strategy:
       fail-fast: false
@@ -117,6 +123,10 @@ jobs:
             config: stryker-hashicorpvault-config.json
             output-dir: StrykerOutput/hashicorpvault
             artifact-name: stryker-report-hashicorpvault
+          - name: Mediator
+            config: stryker-mediator-config.json
+            output-dir: StrykerOutput/mediator
+            artifact-name: stryker-report-mediator
           - name: Mfa
             config: stryker-mfa-config.json
             output-dir: StrykerOutput/mfa
@@ -157,43 +167,54 @@ jobs:
             config: stryker-zerotrust-config.json
             output-dir: StrykerOutput/zerotrust
             artifact-name: stryker-report-zerotrust
+          - name: ZeroTrustPostgreSql
+            config: stryker-zerotrust-postgresql-config.json
+            output-dir: StrykerOutput/zerotrust-postgresql
+            artifact-name: stryker-report-zerotrust-postgresql
 
     steps:
       - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
 
-      - name: Restore dependencies
-        run: dotnet restore EricksonLopez.Security.slnx
+      - name: Restore dependencies (locked mode)
+        run: dotnet restore EricksonLopez.Security.slnx --locked-mode
 
       - name: Build (Release)
         run: dotnet build EricksonLopez.Security.slnx --no-restore --configuration Release
 
       - name: Install Stryker
-        # SC-SUPPLY-01 (resolved): pinned to explicit version to prevent silent breakage from major upgrades
         run: dotnet tool install --global dotnet-stryker --version 5.0.0
 
       - name: Run Stryker (${{ matrix.name }})
         id: stryker
+        env:
+          STRYKER_CONFIG: ${{ matrix.config }}
+          MUTATION_LEVEL: ${{ inputs.mutation-level || 'Standard' }}
+          OUTPUT_REL_DIR: ${{ matrix.output-dir }}
         run: |
           set +e
+          case "$MUTATION_LEVEL" in
+            Basic|Standard|Advanced|Complete) ;;
+            *) echo "::error::Invalid mutation-level '$MUTATION_LEVEL'."; exit 1 ;;
+          esac
           dotnet-stryker \
-            --config-file ${{ matrix.config }} \
-            --mutation-level ${{ inputs.mutation-level || 'Standard' }} \
+            --config-file "$STRYKER_CONFIG" \
+            --mutation-level "$MUTATION_LEVEL" \
             --concurrency 2 \
-            --output ${{ github.workspace }}/${{ matrix.output-dir }}
+            --output "$GITHUB_WORKSPACE/$OUTPUT_REL_DIR"
           STRYKER_EXIT_CODE=$?
-          echo "exit_code=$STRYKER_EXIT_CODE" >> $GITHUB_OUTPUT
+          echo "exit_code=$STRYKER_EXIT_CODE" >> "$GITHUB_OUTPUT"
           echo "Stryker finished with exit code: $STRYKER_EXIT_CODE"
           exit 0
 
       - name: Upload Stryker report (${{ matrix.name }})
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact-name }}-${{ github.run_id }}
           path: ${{ matrix.output-dir }}/
@@ -203,11 +224,15 @@ jobs:
       - name: Extract and report mutation score (${{ matrix.name }})
         id: report
         if: always()
-        run: node scripts/record-stryker-result.js "${{ matrix.output-dir }}" "${{ matrix.name }}" "${{ matrix.config }}"
+        env:
+          OUTPUT_REL_DIR: ${{ matrix.output-dir }}
+          MATRIX_NAME: ${{ matrix.name }}
+          STRYKER_CONFIG: ${{ matrix.config }}
+        run: node scripts/record-stryker-result.js "$OUTPUT_REL_DIR" "$MATRIX_NAME" "$STRYKER_CONFIG"
 
       - name: Upload summary JSON (${{ matrix.name }})
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stryker-summary-${{ matrix.name }}
           path: StrykerOutput/summary-${{ matrix.name }}.json
@@ -215,10 +240,13 @@ jobs:
 
       - name: Enforce Stryker exit code (${{ matrix.name }})
         if: always()
+        env:
+          STRYKER_EXIT: ${{ steps.stryker.outputs.exit_code }}
+          MATRIX_NAME: ${{ matrix.name }}
         run: |
-          if [ "${{ steps.stryker.outputs.exit_code }}" != "0" ]; then
-            echo "❌ Stryker execution failed for ${{ matrix.name }} with exit code ${{ steps.stryker.outputs.exit_code }}"
-            exit ${{ steps.stryker.outputs.exit_code }}
+          if [ "$STRYKER_EXIT" != "0" ]; then
+            echo "❌ Stryker execution failed for $MATRIX_NAME with exit code $STRYKER_EXIT"
+            exit "$STRYKER_EXIT"
           fi
 
   # ─── Consolidated Gate Aggregation & Commit Status ───────────────────────────
@@ -228,19 +256,18 @@ jobs:
     needs: mutation-test
     if: always()
     permissions:
-      contents: write
+      contents: read
       statuses: write
       actions: read
 
     steps:
       - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download all summary artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: stryker-summary-*
           path: ./all-summaries
@@ -271,14 +298,13 @@ jobs:
             }
 
             const summaryFiles = findSummaryFiles(summariesDir);
-
             console.log(`Found ${summaryFiles.length} summary files in ${summariesDir}`);
 
             const packages = [];
             let totalKilled = 0;
             let totalMutants = 0;
             let allPassed = summaryFiles.length > 0;
-            let breakThreshold = 95;
+            const breakThreshold = 95;
 
             for (const file of summaryFiles) {
               try {
@@ -313,7 +339,6 @@ jobs:
             console.log(`Consolidated Score: ${overallScore}%`);
             const execDate = new Date().toISOString();
 
-            // Append Consolidated Summary Table to Step Summary
             let md = `\n# 🛡️ Consolidated Stryker Mutation Testing Gate\n\n`;
             md += `| Metric | Value |\n`;
             md += `|--------|-------|\n`;
@@ -341,7 +366,6 @@ jobs:
               fs.appendFileSync(summaryPath, md, 'utf8');
             }
 
-            // Post GitHub Commit Status
             const targetSha = context.sha;
             const state = allPassed ? 'success' : 'failure';
             const description = `Score: ${overallScore}% (${packages.filter(p => p.passed_break || p.passed).length}/${packages.length} packages >= ${breakThreshold}%) - ${statusLabel}`;
@@ -361,38 +385,6 @@ jobs:
               console.log('✅ Successfully created commit status mutation-testing/stryker');
             } catch (err) {
               console.error('⚠️ Failed to create commit status:', err.message);
-            }
-
-            // Update README.md badge with rounded-up integer score if gate passed
-            if (allPassed) {
-              const roundedScore = Math.ceil(parseFloat(overallScore));
-              const badgeColor = roundedScore >= 98 ? 'brightgreen' : (roundedScore >= 90 ? 'green' : 'yellow');
-              const readmePath = 'README.md';
-              if (fs.existsSync(readmePath)) {
-                const readme = fs.readFileSync(readmePath, 'utf8');
-                const updatedReadme = readme.replace(
-                  /(img\.shields\.io\/badge\/Mutation_Score-)[^?-]+-[a-z]+(\?[^)\s]*)/g,
-                  (m, p1, p2) => `${p1}${roundedScore}%25-${badgeColor}${p2}`
-                );
-
-                if (updatedReadme !== readme) {
-                  fs.writeFileSync(readmePath, updatedReadme, 'utf8');
-                  console.log(`📝 Updated README.md with Mutation Score: ${roundedScore}%`);
-                  try {
-                    const { execSync } = require('child_process');
-                    execSync('git config user.name "github-actions[bot]"', { stdio: 'inherit' });
-                    execSync('git config user.email "github-actions[bot]@users.noreply.github.com"', { stdio: 'inherit' });
-                    execSync('git add README.md', { stdio: 'inherit' });
-                    execSync(`git commit -m "docs: update mutation score badge to ${roundedScore}% [skip ci]"`, { stdio: 'inherit' });
-                    execSync('git push origin HEAD:main', { stdio: 'inherit' });
-                    console.log(`🚀 Successfully committed and pushed README.md mutation score badge (${roundedScore}%)`);
-                  } catch (gitErr) {
-                    console.error('⚠️ Could not push README update:', gitErr.message);
-                  }
-                } else {
-                  console.log(`ℹ️ README.md already contains mutation score badge for ${roundedScore}%`);
-                }
-              }
             }
 
             if (!allPassed) {

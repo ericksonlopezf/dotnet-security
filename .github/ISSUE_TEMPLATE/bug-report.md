@@ -9,11 +9,10 @@ assignees: ""
 ### Affected Package & Version
 
 - **Package**: `EricksonLopez.Security.<PackageName>` (e.g., `EricksonLopez.Security`, `EricksonLopez.Security.Saml2`, etc.)
-- **Version**: (e.g., `1.0.0`)
+- **Version**: (e.g., `2.0.0`)
 - **Target Framework**:
-  - [ ] .NET 8.0
-  - [ ] .NET 9.0
-  - [ ] .NET 10.0
+  - [ ] .NET 10.0 LTS (`net10.0`)
+  - [ ] Roslyn Analyzer (`netstandard2.0`)
 - **Runtime Environment**:
   - OS: (Windows, Linux, macOS)
   - Native AOT: [ ] Yes / [ ] No

@@ -246,6 +246,56 @@ public sealed class SecurityHeadersMiddlewareTests
         context.Response.Headers.ContainsKey("X-Permitted-Cross-Domain-Policies").Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("DENY\r\nSet-Cookie: evil=1")]
+    [InlineData("DENY\nX-Injected: 1")]
+    [InlineData("DENY\rX-Injected: 1")]
+    [InlineData("DENY\0evil")]
+    public void SecurityHeadersOptions_AndMiddleware_RejectCrLfAndNullByteInjection_SEC101(string maliciousValue)
+    {
+        var options = new SecurityHeadersOptions();
+        Assert.Throws<ArgumentException>(() => options.ContentSecurityPolicy = maliciousValue);
+        Assert.Throws<ArgumentException>(() => options.StrictTransportSecurity = maliciousValue);
+        Assert.Throws<ArgumentException>(() => options.XContentTypeOptions = maliciousValue);
+        Assert.Throws<ArgumentException>(() => options.XFrameOptions = maliciousValue);
+        Assert.Throws<ArgumentException>(() => options.ReferrerPolicy = maliciousValue);
+        Assert.Throws<ArgumentException>(() => options.PermissionsPolicy = maliciousValue);
+        Assert.Throws<ArgumentException>(() => options.XPermittedCrossDomainPolicies = maliciousValue);
+
+        var badCustomValueOpts = new SecurityHeadersOptions();
+        badCustomValueOpts.CustomHeaders["X-Custom-Security"] = maliciousValue;
+        Assert.Throws<ArgumentException>(() => new SecurityHeadersMiddleware(_ => Task.CompletedTask, Options.Create(badCustomValueOpts)));
+
+        var badCustomNameOpts = new SecurityHeadersOptions();
+        badCustomNameOpts.CustomHeaders["X-Bad\r\nName"] = "valid";
+        Assert.Throws<ArgumentException>(() => new SecurityHeadersMiddleware(_ => Task.CompletedTask, Options.Create(badCustomNameOpts)));
+    }
+
+    [Fact]
+    public async Task SecurityHeadersMiddleware_DownstreamThrowsException_ErrorResponseStillReceivesHeaders_SEC101()
+    {
+        var opts = new SecurityHeadersOptions();
+        opts.CustomHeaders["X-Cross-Origin-Opener-Policy"] = "same-origin";
+
+        var context = new DefaultHttpContext();
+        var feature = new CustomResponseFeature();
+        context.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpResponseFeature>(feature);
+        context.Request.Scheme = "https";
+
+        var middleware = new SecurityHeadersMiddleware(_ => throw new InvalidOperationException("Boom"), Options.Create(opts));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => middleware.InvokeAsync(context));
+
+        // Simulate upstream exception handler clearing headers and writing a 500 error response
+        context.Response.Headers.Clear();
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        await feature.StartResponseAsync();
+
+        context.Response.Headers.ContainsKey("Content-Security-Policy").Should().BeTrue();
+        context.Response.Headers.ContainsKey("Strict-Transport-Security").Should().BeTrue();
+        context.Response.Headers["X-Cross-Origin-Opener-Policy"].ToString().Should().Be("same-origin");
+    }
+
     private sealed class CustomResponseFeature : Microsoft.AspNetCore.Http.Features.IHttpResponseFeature
     {
         public int StatusCode { get; set; } = 200;

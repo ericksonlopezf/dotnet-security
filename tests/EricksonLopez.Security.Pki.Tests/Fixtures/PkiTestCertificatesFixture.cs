@@ -6,9 +6,6 @@ using System;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
-/// <summary>
-/// Provides shared X.509 certificates and keys for PKI tests to eliminate repetitive RSA generation.
-/// </summary>
 public sealed class PkiTestCertificatesFixture : IDisposable
 {
     public X509Certificate2 RootCert { get; }

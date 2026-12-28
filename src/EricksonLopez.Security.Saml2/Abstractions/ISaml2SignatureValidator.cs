@@ -18,7 +18,10 @@ public interface ISaml2SignatureValidator
     /// </summary>
     /// <param name="element">The XML element containing or targeted by the XMLDSig signature.</param>
     /// <param name="certificate">The trusted certificate.</param>
-    /// <returns>A result indicating whether the signature is cryptographically valid.</returns>
+    /// <returns>A <see cref="Result"/> indicating whether the signature is cryptographically valid.</returns>
+    /// <exception cref="System.ArgumentNullException">
+    /// <paramref name="element"/> or <paramref name="certificate"/> is <see langword="null"/>.
+    /// </exception>
     Result VerifySignature(XmlElement element, X509Certificate2 certificate);
 
     /// <summary>
@@ -26,6 +29,9 @@ public interface ISaml2SignatureValidator
     /// </summary>
     /// <param name="element">The target XML element.</param>
     /// <param name="certificate">The signing certificate with private key.</param>
-    /// <returns>A result indicating whether the signing operation succeeded.</returns>
+    /// <returns>A <see cref="Result"/> indicating whether the signing operation succeeded.</returns>
+    /// <exception cref="System.ArgumentNullException">
+    /// <paramref name="element"/> or <paramref name="certificate"/> is <see langword="null"/>.
+    /// </exception>
     Result SignElement(XmlElement element, X509Certificate2 certificate);
 }

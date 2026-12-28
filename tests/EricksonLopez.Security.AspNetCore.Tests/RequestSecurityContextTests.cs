@@ -132,4 +132,26 @@ public sealed class RequestSecurityContextTests
         securityContext.Principal.Should().NotBeNull();
         securityContext.HasScope("test").Should().BeFalse();
     }
+
+    [Fact]
+    public void RequestSecurityContext_ContradictoryDuplicateActorClaimsOrPreAuthScope_FailsClosed_SEC104()
+    {
+        var context = new DefaultHttpContext();
+        context.User = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.NameIdentifier, "admin-1"),
+            new Claim(ClaimTypes.NameIdentifier, "attacker-2"),
+            new Claim("pre_auth_scope", "pre_auth:mfa"),
+            new Claim("scope", "orders:write pre_auth:mfa")
+        ], "Bearer"));
+
+        var securityContext = new RequestSecurityContext(new HttpContextAccessor { HttpContext = context });
+
+        securityContext.IsAuthenticated.Should().BeTrue();
+        securityContext.ActorId.Should().BeNull("contradictory NameIdentifier claims must fail closed");
+        securityContext.HasScope("orders:write").Should().BeFalse("pre-auth confined token must not satisfy operational scopes");
+        securityContext.HasScope("pre_auth:mfa").Should().BeTrue();
+        securityContext.HasAnyScope("orders:write", "pre_auth:mfa").Should().BeTrue();
+        securityContext.HasAllScopes("orders:write", "pre_auth:mfa").Should().BeFalse();
+    }
 }

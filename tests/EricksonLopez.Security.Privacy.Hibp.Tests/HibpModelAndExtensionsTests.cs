@@ -24,6 +24,20 @@ public sealed class HibpModelAndExtensionsTests
         options.AddPadding.Should().BeTrue();
         options.Timeout.Should().Be(TimeSpan.FromSeconds(5));
         options.MaxAllowedBreachCount.Should().Be(0);
+        options.FailurePolicy.Should().Be(HibpFailurePolicy.FailClosed);
+    }
+
+    [Fact]
+    public void HibpOptions_RejectsInsecureHttpAndInvalidBounds()
+    {
+        var options = new HibpOptions();
+        Assert.Throws<ArgumentException>(() => options.BaseUrl = "http://api.pwnedpasswords.com/");
+        Assert.Throws<ArgumentException>(() => options.BaseUrl = "   ");
+        Assert.Throws<ArgumentException>(() => options.BaseUrl = "/relative/path");
+        Assert.Throws<ArgumentOutOfRangeException>(() => options.Timeout = TimeSpan.Zero);
+        Assert.Throws<ArgumentOutOfRangeException>(() => options.Timeout = TimeSpan.FromSeconds(61));
+        Assert.Throws<ArgumentOutOfRangeException>(() => options.MaxAllowedBreachCount = -1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => options.FailurePolicy = (HibpFailurePolicy)99);
     }
 
     [Fact]

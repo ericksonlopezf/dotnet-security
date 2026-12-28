@@ -1,6 +1,6 @@
 # Testing, Coverage & Mutation Testing Strategy
 
-`EricksonLopez.Security` enforces exhaustive quality assurance across all 21 architectural units — from cryptographic primitives to Roslyn analyzers — through a combination of unit tests, coverage analysis, and mutation testing via **Stryker.NET**.
+`EricksonLopez.Security` enforces exhaustive quality assurance across all 23 architectural units — from cryptographic primitives to Roslyn analyzers — through a combination of unit tests, architecture tests, Native AOT smoke tests, coverage analysis, and mutation testing via **Stryker.NET**.
 
 ---
 
@@ -12,8 +12,10 @@
 | **`EricksonLopez.Security.Tests`** | Core Cryptography, AEAD, Memory, KeyRing, Hashers | AES-GCM roundtrips, tampered ciphertext, tampered auth tags, tampered AAD, PBKDF2/Argon2 hashing, memory scrubbing, API key lifecycle |
 | **`EricksonLopez.Security.Cryptography.Tests`** | Symmetric/Asymmetric encryption, key derivation | AES-GCM, ChaCha20-Poly1305, PBKDF2, Argon2id, RSA, ECDSA |
 | **`EricksonLopez.Security.Mfa.Tests`** | TOTP/HOTP generation & validation | RFC 6238 compliance, window validation, secret encoding |
-| **`EricksonLopez.Security.ZeroTrust.Tests`** | Policy evaluation engine | Context evaluation, identity verification, trust score computation |
-| **`EricksonLopez.Security.Network.Tests`** | IP validation, TLS, DNS | IPv4/IPv6 normalization, CIDR ranges, certificate pinning |
+| **`EricksonLopez.Security.ZeroTrust.Tests`** | Policy evaluation engine | Context evaluation, identity verification, Deny-Overrides ABAC rules |
+| **`EricksonLopez.Security.ZeroTrust.PostgreSql.Tests`** | PostgreSQL token revocation store | `PostgreSqlTokenRevocationStore` schema, TTL, fail-closed revocation, purge |
+| **`EricksonLopez.Security.Mediator.Tests`** | Zero Trust Mediator pipeline | `ZeroTrustAuthorizationBehavior` plane, tenant, permission, and fail-closed `Result`/`Result<T>` enforcement |
+| **`EricksonLopez.Security.Network.Tests`** | IP validation, SSRF, DNS | IPv4/IPv6 normalization, IANA special-purpose CIDR blocklists, `TenantIpAccessEvaluator` |
 | **`EricksonLopez.Security.Pki.Tests`** | X.509 certificate operations | Chain building, OCSP, CRL, CSR generation |
 | **`EricksonLopez.Security.Privacy.Hibp.Tests`** | Have I Been Pwned integration | k-Anonymity prefix lookup, mock HTTP client, error handling |
 | **`EricksonLopez.Security.Saml2.Tests`** | SAML 2.0 parsing & assertions | XML signature verification, claims extraction, response validation |
@@ -21,48 +23,50 @@
 | **`EricksonLopez.Security.WebAuthn.Fido2.Mds3.Tests`** | FIDO2 MDS3 metadata service | JWT parsing, entry lookup, authenticator attestation |
 | **`EricksonLopez.Security.Cryptography.XmlDSig.Tests`** | XML Digital Signatures | Enveloped/Enveloping/Detached signing, verification, C14N |
 | **`EricksonLopez.Security.Cryptography.Pkcs11.Tests`** | HSM/PKCS#11 adapter | Native stub via `[UnmanagedCallersOnly]`, session lifecycle, slot enumeration |
-| **`EricksonLopez.Security.AspNetCore.Tests`** | Middleware & Security Headers | CSP/HSTS/XCTO header injection, API key auth, `RequestSecurityContext` |
-| **`EricksonLopez.Security.Azure.Tests`** | Azure Key Vault adapter | Key Store, Secret Store, DI extensions via in-memory stubs |
-| **`EricksonLopez.Security.Aws.Tests`** | AWS KMS & Secrets Manager adapter | Key Store, Secret Store, DI extensions via in-memory stubs |
-| **`EricksonLopez.Security.GoogleCloud.Tests`** | Google Cloud KMS & Secret Manager adapter | Key Store, Secret Store, DI extensions via in-memory stubs |
-| **`EricksonLopez.Security.HashiCorpVault.Tests`** | HashiCorp Vault KV v2 / Transit adapter | Key Store, Secret Store, DI extensions via in-memory stubs |
-| **`EricksonLopez.Security.Testing.Tests`** | Testing utilities & fakes | `FakeKeyStore`, `FakeSecretStore`, builder contracts |
-| **`EricksonLopez.Security.OpenTelemetry.Tests`** | OpenTelemetry tracing & metrics | `ActivitySource` and `Meter` registration, SDK integration |
-| **`EricksonLopez.Security.Analyzers.Tests`** | Roslyn static analyzers | In-memory compilation, diagnostic ID/location/severity assertions for `ELS0001`–`ELS0005` |
-| **`EricksonLopez.Security.ArchitectureTests`** | Clean Architecture rules (NetArchTest) | Zero forbidden dependencies, layer decoupling, naming conventions |
-| **`EricksonLopez.Security.AotSmokeTest`** | Native AOT compilation & trimming | Validates zero reflection or trimmed code at AOT runtime |
+| **`EricksonLopez.Security.AspNetCore.Tests`** | Middleware, DPoP & Security Headers | CSP/HSTS/XCTO header injection, RFC 9449 `DPoPProofValidator`, API key auth, `RequestSecurityContext` |
+| **`EricksonLopez.Security.Azure.Tests`** | Azure Key Vault SDK adapter | KMS DEK envelope wrapping, Secret Store, mock SDK transport & error mapping |
+| **`EricksonLopez.Security.Aws.Tests`** | AWS KMS & Secrets Manager SDK adapter | KMS DEK envelope wrapping, Secret Store, mock SDK transport & error mapping |
+| **`EricksonLopez.Security.GoogleCloud.Tests`** | Google Cloud KMS & Secret Manager SDK adapter | KMS DEK envelope wrapping, Secret Store, mock gRPC/SDK transport & error mapping |
+| **`EricksonLopez.Security.HashiCorpVault.Tests`** | HashiCorp Vault KV v2 / Transit REST adapter | Transit wrap/unwrap, KV v2 Secret Store, AppRole auth, `VaultPathValidator`, `TestHttpMessageHandler` |
+| **`EricksonLopez.Security.Testing.Tests`** | Testing utilities & fakes | `FakeKeyStore` state machine, `FakeSecretProtector` AAD/purpose verification, `DeterministicRandomNumberGenerator` |
+| **`EricksonLopez.Security.OpenTelemetry.Tests`** | OpenTelemetry tracing & metrics | `ActivitySource` and `Meter` registration, `Argon2id` histogram, zero key-version cardinality leakage |
+| **`EricksonLopez.Security.Analyzers.Tests`** | Roslyn semantic `IOperation` analyzers | In-memory compilation, `using` alias/collection-expression adversarial tests for `ELS0001`–`ELS0005` |
+| **`EricksonLopez.Security.ArchitectureTests`** | Clean Architecture rules (BCL `System.Reflection`) | Zero forbidden dependencies across **all 23 production assemblies**, sealed engines, SNK hygiene |
+| **`EricksonLopez.Security.AotSmokeTest`** | Native AOT compilation & trimming | Self-contained `PublishAot=true` runtime execution across **all 19 AOT-compatible assemblies** |
 
 ---
 
-## 2. Coverage Metrics — Final Results (All 21 Units)
+## 2. Quality Gate Targets — All 23 Units
 
-All 21 architectural units have been brought to full quality certification across `.NET 8`, `.NET 9`, and `.NET 10`.
+All 23 architectural units enforce strict `.NET 10.0 LTS` (`net10.0`) coverage and **Stryker.NET** mutation thresholds (`high: 100`, `low: 98`, `break: 95`, `concurrency: 2`):
 
-| # | Unit / Package | Type | Line Cov | Branch Cov | Method Cov | Stryker Real | Eq. Mutants | Effective Score |
-|:---:|---|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **01** | `EricksonLopez.Security.Abstractions` | `CONTRACT` | **100.00%** | **100.00%** | **100.00%** | **100.00%** (324/324) | 0 | **100.00%** |
-| **02** | `EricksonLopez.Security` | `CORE` | **100.00%** | **100.00%** | **100.00%** | **100.00%** (663/663) | 0 | **100.00%** |
-| **03** | `EricksonLopez.Security.Cryptography` | `FEATURE` | **100.00%** | **100.00%** | **100.00%** | **100.00%** (70/70) | 0 | **100.00%** |
-| **04** | `EricksonLopez.Security.Mfa` | `FEATURE` | **100.00%** | **98.43%** | **100.00%** | **100.00%** (144/144) | 0 | **100.00%** |
-| **05** | `EricksonLopez.Security.ZeroTrust` | `FEATURE` | **100.00%** | **97.14%** | **100.00%** | **100.00%** (79/79) | 0 | **100.00%** |
-| **06** | `EricksonLopez.Security.Network` | `INFRASTRUCTURE` | **100.00%** | **92.15%** | **100.00%** | **100.00%** (148/148) | 0 | **100.00%** |
-| **07** | `EricksonLopez.Security.Pki` | `FEATURE` | **100.00%** | **92.85%** | **100.00%** | **100.00%** (13/13) | 0 | **100.00%** |
-| **08** | `EricksonLopez.Security.Privacy.Hibp` | `INTEGRATION` | **100.00%** | **100.00%** | **100.00%** | **100.00%** (60/60) | 0 | **100.00%** |
-| **09** | `EricksonLopez.Security.Saml2` | `PARSER` | **100.00%** | **96.06%** | **100.00%** | **100.00%** (615/615) | 0 | **100.00%** |
-| **10** | `EricksonLopez.Security.WebAuthn.Fido2` | `PARSER` | **100.00%** | **99.74%** | **100.00%** | **99.41%** (502/505) | 3 | **100.00%** |
-| **11** | `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | `INTEGRATION` | **100.00%** | **100.00%** | **100.00%** | **96.23%** (102/106) | 4 | **100.00%** |
-| **12** | `EricksonLopez.Security.Cryptography.XmlDSig` | `FEATURE` | **100.00%** | **100.00%** | **100.00%** | **95.88%** (93/97) | 4 | **100.00%** |
-| **13** | `EricksonLopez.Security.Cryptography.Pkcs11` | `ADAPTER` | **100.00%** | **100.00%** | **100.00%** | **97.30%** (36/37) | 1 | **100.00%** |
-| **14** | `EricksonLopez.Security.AspNetCore` | `INTEGRATION` | **100.00%** | **100.00%** | **100.00%** | **98.64%** (145/147) | 2 | **100.00%** |
-| **15** | `EricksonLopez.Security.Azure` | `ADAPTER` | **100.00%** | **100.00%** | **100.00%** | **96.08%** (49/51) | 2 | **100.00%** |
-| **16** | `EricksonLopez.Security.Aws` | `ADAPTER` | **100.00%** | **100.00%** | **100.00%** | **96.15%** (50/52) | 2 | **100.00%** |
-| **17** | `EricksonLopez.Security.GoogleCloud` | `ADAPTER` | **100.00%** | **100.00%** | **100.00%** | **96.15%** (50/52) | 2 | **100.00%** |
-| **18** | `EricksonLopez.Security.HashiCorpVault` | `ADAPTER` | **100.00%** | **100.00%** | **100.00%** | **96.23%** (51/53) | 2 | **100.00%** |
-| **19** | `EricksonLopez.Security.Testing` | `UTILITY` | **100.00%** | **100.00%** | **100.00%** | **97.72%** (300/307) | 7 | **100.00%** |
-| **20** | `EricksonLopez.Security.OpenTelemetry` | `INTEGRATION` | **100.00%** | **100.00%** | **100.00%** | **100.00%** (2/2) | 0 | **100.00%** |
-| **21** | `EricksonLopez.Security.Analyzers` | `ANALYZER` | **100.00%** | **100.00%** | **100.00%** | **100.00%** (171/171) | 0 | **100.00%** |
+| # | Unit / Package | Type | Target Line/Branch Cov | Stryker Gate (`break` / `low` / `high`) | Canonical Config |
+|:---:|---|---|:---:|:---:|---|
+| **01** | `EricksonLopez.Security.Abstractions` | `CONTRACT` | **100%** | `≥ 95%` / `98%` / `100%` | `stryker-abstractions-config.json` |
+| **02** | `EricksonLopez.Security` | `CORE` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-config.json` |
+| **03** | `EricksonLopez.Security.Cryptography` | `FEATURE` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-cryptography-config.json` |
+| **04** | `EricksonLopez.Security.Mfa` | `FEATURE` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-mfa-config.json` |
+| **05** | `EricksonLopez.Security.ZeroTrust` | `FEATURE` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-zerotrust-config.json` |
+| **06** | `EricksonLopez.Security.ZeroTrust.PostgreSql` | `INFRASTRUCTURE` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-zerotrust-postgresql-config.json` |
+| **07** | `EricksonLopez.Security.Mediator` | `INTEGRATION` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-mediator-config.json` |
+| **08** | `EricksonLopez.Security.Network` | `INFRASTRUCTURE` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-network-config.json` |
+| **09** | `EricksonLopez.Security.Pki` | `FEATURE` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-pki-config.json` |
+| **10** | `EricksonLopez.Security.Privacy.Hibp` | `INTEGRATION` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-privacy-hibp-config.json` |
+| **11** | `EricksonLopez.Security.Saml2` | `PARSER` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-saml2-config.json` |
+| **12** | `EricksonLopez.Security.WebAuthn.Fido2` | `PARSER` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-webauthn-fido2-config.json` |
+| **13** | `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | `INTEGRATION` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-webauthn-fido2-mds3-config.json` |
+| **14** | `EricksonLopez.Security.Cryptography.XmlDSig` | `FEATURE` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-cryptography-xmldsig-config.json` |
+| **15** | `EricksonLopez.Security.Cryptography.Pkcs11` | `ADAPTER` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-cryptography-pkcs11-config.json` |
+| **16** | `EricksonLopez.Security.AspNetCore` | `INTEGRATION` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-aspnetcore-config.json` |
+| **17** | `EricksonLopez.Security.Azure` | `ADAPTER` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-azure-config.json` |
+| **18** | `EricksonLopez.Security.Aws` | `ADAPTER` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-aws-config.json` |
+| **19** | `EricksonLopez.Security.GoogleCloud` | `ADAPTER` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-googlecloud-config.json` |
+| **20** | `EricksonLopez.Security.HashiCorpVault` | `ADAPTER` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-hashicorpvault-config.json` |
+| **21** | `EricksonLopez.Security.Testing` | `UTILITY` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-testing-config.json` |
+| **22** | `EricksonLopez.Security.OpenTelemetry` | `INTEGRATION` | **100%** | `≥ 95%` / `98%` / `100%` | `stryker-opentelemetry-config.json` |
+| **23** | `EricksonLopez.Security.Analyzers` | `ANALYZER` | **≥ 98%** | `≥ 95%` / `98%` / `100%` | `stryker-analyzers-config.json` |
 
-> **Note**: For units where Stryker Real score is between 95.88% and 99.41%, all surviving mutants are formally categorized and documented as provably equivalent in [Section 4](#4-mutation-testing--equivalent-mutant-precedent), certifying an **Effective Mutation Score of 100.00%** across the entire framework.
+> **Note**: Any surviving mutant above the `95%` break gate must be provably equivalent under [Section 4](#4-mutation-testing--equivalent-mutant-precedent); zero legitimate security or behavioral mutants are permitted to survive.
 
 ---
 
@@ -80,11 +84,11 @@ dotnet run --project tests/EricksonLopez.Security.AotSmokeTest -c Release
 
 # Run Mutation Testing for a specific unit
 $env:VSTEST_CONNECTION_TIMEOUT = "300000"
-dotnet stryker --config-file tests/EricksonLopez.Security.Tests/stryker-config.json -c 2
+dotnet stryker --config-file stryker-config.json
 ```
 
 > [!NOTE]
-> Mutation testing runs are computationally intensive because this framework uses real cryptographic key derivation (PBKDF2 with 210,000 iterations, Argon2id with HMAC-SHA512) and OS kernel crypto handles (BCrypt/CNG). Each mutated test run involves full re-execution of the cryptographic suite. Set `VSTEST_CONNECTION_TIMEOUT=300000` and use `-c 2` concurrency on Windows to avoid VsTest socket timeouts.
+> Mutation testing runs are computationally intensive because this framework uses real cryptographic key derivation (PBKDF2 with 210,000 iterations, genuine RFC 9106 memory-hard Argon2id with 64 MiB RAM) and OS kernel crypto handles (BCrypt/CNG). Each mutated test run involves full re-execution of the cryptographic suite. Set `VSTEST_CONNECTION_TIMEOUT=300000` and use `concurrency: 2` to avoid VsTest socket timeouts.
 
 ---
 
@@ -213,7 +217,7 @@ return value ?? throw new InvalidOperationException($"Secret '{name}' not found.
 
 **Stryker mutation**: removes `?? throw`, replacing with `return value!`.
 
-**Why it survives**: Adapter tests use in-memory stubs that always return the requested secret (by design, to verify the happy path). The `null` SDK scenario is documented as third-party SDK behavior — tests focus on verifying that the framework correctly delegates to the client, not on testing the SDK itself.
+**Why it survives**: Adapter tests use mock SDK transport delegates and `TestHttpMessageHandler` instances that verify request serialization, envelope key wrapping, and vendor error code mapping. Defensive null guards against unspecified third-party SDK null responses represent defensive boundaries outside documented vendor SDK contracts.
 
 **Why it is acceptable**: These adapters are thin integration wrappers. Business logic lives in the framework's abstraction layers (`ISecretStore`, `IKeyStore`). The null-check is a defensive guard against unspecified external SDK behavior.
 
@@ -226,7 +230,7 @@ return value ?? throw new InvalidOperationException($"Secret '{name}' not found.
 > A unit with a raw score between `95.88%` and `99.41%` (`100.00% Effective`) fully satisfies the quality objective of this framework **if and only if**:
 > 1. Every surviving mutant is documented as belonging to Categories A–E above.
 > 2. No surviving mutant modifies a security decision, cryptographic validation, access control, token normalization, or any logic that affects observable consumer behavior.
-> 3. Tests covering Core behavior pass with zero errors on all three supported platforms (`.NET 8`, `.NET 9`, `.NET 10`).
+> 3. Tests covering Core behavior pass with zero errors on `.NET 10.0 LTS` (`net10.0`).
 
 ### Mutants That Must Always Be Killed
 
@@ -245,24 +249,14 @@ The following mutation types must **never** survive. If they appear in a future 
 
 If a future external audit or CI/CD pipeline explicitly requires the Stryker report to show `100.00%` without asterisks, use these standard .NET mechanisms:
 
-**Option 1 — Inline suppression comment** (preferred, granular):
+**Inline suppression comment** (restricted strictly to provably equivalent mutants, never guard clauses or `ZeroMemory`):
 ```csharp
 // Stryker disable once Equality : Equivalent mutant — idempotent header assignment absorbed by ASP.NET Core
 if (!context.Response.Headers.ContainsKey(HeaderNames.XContentTypeOptions))
 ```
 
-**Option 2 — `stryker-config.json` filters** (by mutation type):
-```json
-{
-  "mutate": [
-    "!**/*SecretStore.cs{195,200-210}"
-  ],
-  "ignore-mutations": ["string", "equality"]
-}
-```
-
 > [!WARNING]
-> Apply these suppressions **only when an external auditor or CI/CD pipeline explicitly demands the 100.00% number in the Stryker report**. Do not apply them as a cosmetic measure without technical review — they hide mutants from the report without improving actual test quality.
+> Broad `"ignore-mutations"` arrays (e.g., `"string"`, `"equality"`) and overbroad `"ignore-methods"` wildcards (`*Add*`, `*ArrayPool*`, `ThrowIf*`, `ZeroMemory`, `Return`) are strictly prohibited by `scripts/verify-compliance.ps1`. Apply granular single-line `// Stryker disable once` comments **only** when a mutant is mathematically equivalent and documented with a justification.
 
 ---
 
@@ -270,13 +264,13 @@ if (!context.Response.Headers.ContainsKey(HeaderNames.XContentTypeOptions))
 
 The five Roslyn analyzers in `EricksonLopez.Security.Analyzers` are compiled into the SDK and enforce security rules at build time. They are tested using in-memory `CSharpCompilation` + `CompilationWithAnalyzers` — no separate project or runtime is required.
 
-| Diagnostic ID | Analyzer | Triggers On |
-|---|---|---|
-| `ELS0001` | `NonConstantTimeComparisonAnalyzer` | `==` or `!=` on security-sensitive strings, `byte[]`, `Span<byte>`, `ReadOnlySpan<byte>` |
-| `ELS0002` | `UndisposedSecretBufferAnalyzer` | `SecretBuffer` instantiated without `using` declaration |
-| `ELS0003` | `HardcodedSecretAnalyzer` | String literals ≥ 4 chars assigned to variables with sensitive names (`password`, `secret`, `key`, `token`, etc.) |
-| `ELS0004` | `InsecurePasswordAlgorithmAnalyzer` | Calls to `MD5.Create()`, `SHA1.Create()`, `PBKDF2` with `MD5`/`SHA1`/`SHA256` |
-| `ELS0005` | `LoggingRawSecretAnalyzer` | Sensitive tokens passed to `ILogger` methods without `Redacted<T>` wrapper |
+| Diagnostic ID | Analyzer | Default Severity | Semantic `IOperation` Triggers |
+|---|---|:---:|---|
+| `ELS0001` | `NonConstantTimeComparisonAnalyzer` | `Warning` | `==`, `!=`, `.Equals`, `SequenceEqual` on secret/MAC/hash/OTP symbols |
+| `ELS0002` | `UndisposedSecretBufferAnalyzer` | `Warning` | Local `ISecretBuffer` / `CryptographicKey` / `ProtectedSecret` not disposed or transferred |
+| `ELS0003` | `HardcodedSecretAnalyzer` | `Warning` | Hardcoded string/UTF-8 literals, byte-array/collection literals, Base64/Hex keys |
+| `ELS0004` | `InsecurePasswordAlgorithmAnalyzer` | `Error` | `MD5`, `SHA1`, `DES`, `3DES`, `RC2`, `Aes` `ECB`/`CBC`, weak `PBKDF2`, `System.Random` |
+| `ELS0005` | `LoggingRawSecretAnalyzer` | `Error` | Sensitive values, `.UnsafeValue`, or secret buffers passed unredacted to logging/telemetry sinks |
 
 ---
 
@@ -288,11 +282,10 @@ Tests for `EricksonLopez.Security.Cryptography.Pkcs11` use a native stub impleme
 
 ### Cloud Adapter Testing (Without Real Cloud Credentials)
 
-Azure Key Vault, AWS KMS/Secrets Manager, Google Cloud KMS/Secret Manager, and HashiCorp Vault adapters are tested using hand-crafted in-memory stub clients that implement the same interfaces used by the real SDKs. This approach:
-- Eliminates network dependencies and credential management from the test suite.
-- Allows deterministic boundary testing of the framework's adapter logic.
-- Verifies DI registration, delegation patterns, and error propagation without touching external services.
-- Supports consumer resilience testing via the public `InjectedError` property on all key and secret store adapters.
+Azure Key Vault, AWS KMS/Secrets Manager, Google Cloud KMS/Secret Manager, and HashiCorp Vault adapters are tested using mock SDK transport abstractions and `TestHttpMessageHandler` pipelines while consumer applications use `FakeKeyStore`, `FakeSecretProtector`, and `FakeSecretStore` from `EricksonLopez.Security.Testing`. This approach:
+- Eliminates external network dependencies and live cloud credentials from CI test suites.
+- Verifies KMS/Transit DEK envelope wrapping, request/response serialization, path validation, and vendor error code mapping deterministically.
+- Supports consumer fault-injection testing exclusively through `FakeKeyStore.InjectedError`, `FakeSecretProtector.InjectedError`, and `FakeSecretStore.InjectedError` in `EricksonLopez.Security.Testing` (production cloud stores contain zero fault-injection backdoors).
 
 ### Deterministic HTTP & Network Testing (`TestHttpMessageHandler`)
 
@@ -315,10 +308,10 @@ The `EricksonLopez.Security.Testing.Logging` namespace exposes `FakeLogger<T>`, 
 - Provides semantic assertion methods (`HasWarning`, `HasError`, `HasMessage`, `Entries`, `Messages`).
 - Fully Native AOT compatible and trim-safe.
 
-### Comprehensive Architecture Enforcement (NetArchTest)
+### Comprehensive Architecture Enforcement (BCL `System.Reflection`)
 
 The `EricksonLopez.Security.ArchitectureTests` suite enforces clean architecture boundaries:
-- Domain layer independence: Core domain packages must never reference web layers (`AspNetCore`) or cloud adapters (`Azure`, `Aws`, `GoogleCloud`, `HashiCorpVault`), verified across all 20 runtime assemblies.
+- Domain layer independence: Core domain packages must never reference web layers (`AspNetCore`, `Mediator`) or cloud adapters/SDKs (`Azure`, `Aws`, `GoogleCloud`, `HashiCorpVault`), and cloud adapters must never reference each other — verified across **all 23 production assemblies**.
 - Sealed security engines: Concrete security engines and services must be `sealed` to prevent inheritance vulnerabilities.
 - Naming conventions: All interfaces across all assemblies must start with `I`.
 
@@ -327,5 +320,5 @@ The `EricksonLopez.Security.ArchitectureTests` suite enforces clean architecture
 Analyzers are tested by constructing `CSharpCompilation` objects in memory with controlled source code strings, then running `CompilationWithAnalyzers` and asserting on the resulting `Diagnostic` collection. This approach:
 - Provides sub-millisecond feedback per test case.
 - Enables precise control over which C# construct triggers (or does not trigger) each diagnostic.
-- Is fully multi-targeted: runs identically on `.NET 8`, `.NET 9`, and `.NET 10`.
+- Executes deterministically against `.NET 10.0 LTS` (`net10.0`) while validating `netstandard2.0` analyzer assemblies.
 

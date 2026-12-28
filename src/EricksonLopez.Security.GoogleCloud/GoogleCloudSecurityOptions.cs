@@ -8,51 +8,60 @@ namespace EricksonLopez.Security.GoogleCloud;
 public sealed class GoogleCloudSecurityOptions
 {
     /// <summary>
-    /// Gets or sets the Google Cloud project identifier (e.g. "opushydra-prod" or "jeiyelfe26-prod").
+    /// Gets or sets the Google Cloud project identifier.
     /// </summary>
+    /// <value>A Google Cloud project identifier (for example, <c>"acme-security-prod"</c>), or <see langword="null"/>. The default value is <see langword="null"/>.</value>
     public string? ProjectId { get; set; }
 
     /// <summary>
-    /// Gets or sets the Google Cloud KMS location identifier (default: "global", or specific region such as "us-east1").
+    /// Gets or sets the Google Cloud KMS location identifier.
     /// </summary>
+    /// <value>A KMS location identifier such as <c>"global"</c> or <c>"us-east1"</c>. The default value is <c>"global"</c>.</value>
     public string LocationId { get; set; } = "global";
 
     /// <summary>
-    /// Gets or sets the default Google Cloud KMS KeyRing ID (e.g. "signing-keys" or "app-keys").
+    /// Gets or sets the default Google Cloud KMS key ring identifier.
     /// </summary>
+    /// <value>The key ring identifier (for example, <c>"signing-keys"</c>), or <see langword="null"/>. The default value is <see langword="null"/>.</value>
     public string? KeyRingId { get; set; }
 
     /// <summary>
-    /// Gets or sets the Google Cloud KMS CryptoKey ID for envelope encryption of keys stored in Secret Manager.
+    /// Gets or sets the Google Cloud KMS crypto key identifier used for envelope encryption of keys stored in Secret Manager.
     /// </summary>
+    /// <value>The KMS crypto key identifier, or <see langword="null"/>. The default value is <see langword="null"/>.</value>
     public string? KmsCryptoKeyId { get; set; }
+
+    /// <summary>
+    /// Gets or sets an alias for <see cref="KmsCryptoKeyId"/>.
+    /// </summary>
+    /// <value>The value of <see cref="KmsCryptoKeyId"/>. The default value is <see langword="null"/>.</value>
+    public string? CryptoKeyId
+    {
+        get => KmsCryptoKeyId;
+        set => KmsCryptoKeyId = value;
+    }
 
     /// <summary>
     /// Gets or sets an optional prefix for secret names in Google Cloud Secret Manager for namespace isolation.
     /// </summary>
+    /// <value>A prefix prepended to normalized secret names. The default value is <see cref="string.Empty"/>.</value>
     public string SecretPrefix { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Gets or sets a value indicating whether to allow running the in-memory development stub.
-    /// </summary>
-    /// <remarks>
-    /// The default value is <see langword="false"/> to prevent accidental stub usage in production environments.
-    /// </remarks>
-    public bool EnableDevelopmentInMemoryStub { get; set; }
 
     /// <summary>
     /// Gets or sets an explicit pre-configured <see cref="Google.Cloud.SecretManager.V1.SecretManagerServiceClient"/> instance.
     /// </summary>
-    /// <remarks>
-    /// When set, this instance takes precedence over creating a new client.
-    /// </remarks>
+    /// <value>
+    /// A caller-managed Secret Manager client that takes precedence over creating a new client, or <see langword="null"/>.
+    /// The default value is <see langword="null"/>.
+    /// </value>
     public Google.Cloud.SecretManager.V1.SecretManagerServiceClient? SecretManagerClient { get; set; }
 
     /// <summary>
     /// Gets or sets an explicit pre-configured <see cref="Google.Cloud.Kms.V1.KeyManagementServiceClient"/> instance.
     /// </summary>
-    /// <remarks>
-    /// When set, this instance takes precedence over creating a new client.
-    /// </remarks>
+    /// <value>
+    /// A caller-managed KMS client that takes precedence over creating a new client, or <see langword="null"/>.
+    /// The default value is <see langword="null"/>.
+    /// </value>
     public Google.Cloud.Kms.V1.KeyManagementServiceClient? KmsClient { get; set; }
 }

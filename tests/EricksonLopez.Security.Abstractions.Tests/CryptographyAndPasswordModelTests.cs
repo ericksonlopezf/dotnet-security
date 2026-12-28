@@ -10,9 +10,6 @@ using Xunit;
 
 public sealed class CryptographyAndPasswordModelTests
 {
-    // ==========================================
-    // AeadAlgorithm Enum Tests
-    // ==========================================
 
     [Fact]
     public void AeadAlgorithm_EnumValues_MatchExpectedIntegers()
@@ -21,10 +18,6 @@ public sealed class CryptographyAndPasswordModelTests
         Assert.Equal(2, (int)AeadAlgorithm.ChaCha20Poly1305);
         Assert.Equal(99, (int)(AeadAlgorithm)99);
     }
-
-    // ==========================================
-    // EncryptedData Struct Tests
-    // ==========================================
 
     [Fact]
     public void EncryptedData_Properties_ReturnExactLengths()
@@ -42,10 +35,6 @@ public sealed class CryptographyAndPasswordModelTests
         Assert.True(encrypted.Tag.Span.SequenceEqual(tag.Span));
         Assert.True(encrypted.Nonce.Span.SequenceEqual(nonce.Span));
     }
-
-    // ==========================================
-    // SecurityEnvelope Record Tests
-    // ==========================================
 
     [Fact]
     public void SecurityEnvelope_PropertiesAndHasAssociatedData_WorkCorrectly()
@@ -94,10 +83,6 @@ public sealed class CryptographyAndPasswordModelTests
         Assert.False(envelopeWithAad == cloned);
         Assert.Equal($"SecurityEnvelope {{ KeyId = {keyId}, KeyVersion = {keyVersion}, Algorithm = Aes256Gcm, PayloadLength = 5 bytes, HasAad = True }}", envelopeWithAad.ToString());
     }
-
-    // ==========================================
-    // AuthenticatedContext Struct Tests
-    // ==========================================
 
     [Fact]
     public void AuthenticatedContext_Empty_PropertiesAndDefaults()
@@ -176,10 +161,6 @@ public sealed class CryptographyAndPasswordModelTests
         Assert.True(ctx1 != ctxDiff);
     }
 
-    // ==========================================
-    // PasswordHash Struct Tests
-    // ==========================================
-
     [Fact]
     public void PasswordHash_ConstructorsAndConversions_WorkCorrectly()
     {
@@ -193,6 +174,30 @@ public sealed class CryptographyAndPasswordModelTests
         Assert.Equal(rawHash, (string)hash1);
         Assert.Equal("[REDACTED PASSWORD HASH]", hash1.ToString());
         Assert.Equal(string.Empty, def.Value);
+        Assert.True(def.Equals(default));
+        Assert.False(def.Equals(hash1));
+        Assert.False(hash1.Equals(def));
+        Assert.True(hash1.Equals(hash2));
+        Assert.Equal(hash1.GetHashCode(), hash2.GetHashCode());
+        Assert.Equal(0, def.GetHashCode());
+
+        var serializedHash = System.Text.Json.JsonSerializer.Serialize(hash1);
+        Assert.Equal("\"[REDACTED PASSWORD HASH]\"", serializedHash);
+        Assert.Throws<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<PasswordHash>(serializedHash));
+        Assert.Throws<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<PasswordHash>("\"   \""));
+        var deserializedHash = System.Text.Json.JsonSerializer.Deserialize<PasswordHash>($"\"{rawHash}\"");
+        Assert.Equal(rawHash, deserializedHash.Value);
+
+        var tok = new OpaqueToken("tok_secret_value_12345");
+        var serializedTok = System.Text.Json.JsonSerializer.Serialize(tok);
+        Assert.Equal("\"[REDACTED TOKEN]\"", serializedTok);
+        Assert.Throws<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<OpaqueToken>(serializedTok));
+        Assert.Throws<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<OpaqueToken>("\"\""));
+        var deserializedTok = System.Text.Json.JsonSerializer.Deserialize<OpaqueToken>("\"tok_secret_value_12345\"");
+        Assert.True(tok.Equals(deserializedTok));
+        Assert.True(default(OpaqueToken).Equals(default));
+        Assert.False(tok.Equals(default));
+        Assert.False(default(OpaqueToken).Equals(tok));
 
         var exEmpty = Assert.Throws<ArgumentException>(() => new PasswordHash(""));
         Assert.Contains("Password hash string cannot be null, empty, or whitespace.", exEmpty.Message);
@@ -201,10 +206,6 @@ public sealed class CryptographyAndPasswordModelTests
         Assert.Throws<ArgumentException>(() => new PasswordHash("   "));
         Assert.Throws<ArgumentException>(() => new PasswordHash(null!));
     }
-
-    // ==========================================
-    // Password Hash Algorithms & Verification Enums
-    // ==========================================
 
     [Fact]
     public void PasswordHashAlgorithm_EnumValues_MatchExpectedIntegers()

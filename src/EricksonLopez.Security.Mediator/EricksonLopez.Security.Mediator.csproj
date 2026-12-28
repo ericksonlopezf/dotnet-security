@@ -1,0 +1,25 @@
+<!-- Copyright © Erickson Lopez. MIT License. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>EricksonLopez.Security.Mediator</AssemblyName>
+    <RootNamespace>EricksonLopez.Security.Mediator</RootNamespace>
+    <PackageId>EricksonLopez.Security.Mediator</PackageId>
+    <Description>Zero-Trust multi-plane CQRS authorization pipeline behaviors, NIST SP 800-63B AAL enforcement, and cross-tenant spoofing guards for EricksonLopez.Mediator.</Description>
+    <PackageTags>$(CommonPackageTags);mediator;cqrs;authorization;zero-trust;rbac;abac;multitenancy;aal;native-aot</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EricksonLopez.Security.Abstractions\EricksonLopez.Security.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="EricksonLopez.Mediator" />
+    <PackageReference Include="EricksonLopez.Result" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+
+</Project>

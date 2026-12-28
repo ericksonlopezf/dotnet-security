@@ -20,8 +20,7 @@
     },
     "ignore-methods": [
       "*SetTag*",
-      "*SetStatus*",
-      "*Record*"
+      "*SetStatus*"
     ],
     "ignore-mutations": [],
     "reporters": [

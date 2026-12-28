@@ -18,10 +18,10 @@ public enum PasswordHashAlgorithm : byte
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <strong>Cryptographic Substrate</strong>: Hashes carrying this prefix are derived via genuine
-    /// memory-hard <strong>Argon2id (RFC 9106)</strong> using <c>Konscious.Security.Cryptography.Argon2id</c>.
+    /// Cryptographic Substrate: Hashes carrying this prefix are derived via memory-hard
+    /// Argon2id (RFC 9106) using <c>Konscious.Security.Cryptography.Argon2id</c>.
     /// The default parameters enforce 64 MiB memory cost, 3 time-cost iterations, and 4 parallelism lanes,
-    /// providing robust resistance against GPU and ASIC offline brute-force attacks (see ADR-031).
+    /// providing resistance against GPU and ASIC offline brute-force attacks (see ADR-031).
     /// </para>
     /// </remarks>
     Argon2id = 2,

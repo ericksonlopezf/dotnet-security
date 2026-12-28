@@ -1,67 +1,82 @@
 {
   "$schema": "https://raw.githubusercontent.com/dotnet/BenchmarkDotNet/master/docs/guide/reports.md",
   "SchemaVersion": "1.0",
-  "GeneratedAt": "2026-09-08T00:00:00Z",
-  "Description": "Canonical zero-allocation and latency performance baseline for dotnet-security",
-  "ZeroAllocPattern": "^(Bind|Map|Tap|ValidateAll|Success|Failure|ZeroAlloc|Span|Stackalloc|TryFormat|.*_TState.*)",
+  "GeneratedAt": "2026-12-09T00:00:00Z",
+  "Description": "Canonical empirical performance baseline for dotnet-security on .NET 10.0 (x64)",
+  "ZeroAllocPattern": "^(Bind|Map|Tap|ValidateAll|Success|Failure|ZeroAlloc|.*_Span$|Stackalloc|TryFormat|.*_TState.*)",
   "Benchmarks": {
     "AesGcm_Encrypt_Span": {
-      "MeanNs": 25.0,
+      "MeanNs": 1139.57,
       "AllocatedBytes": 0,
       "ZeroAlloc": true
     },
     "AesGcm_Decrypt_Span": {
-      "MeanNs": 25.0,
+      "MeanNs": 1009.78,
+      "AllocatedBytes": 0,
+      "ZeroAlloc": true
+    },
+    "ChaCha20_Encrypt_Span": {
+      "MeanNs": 1250.00,
+      "AllocatedBytes": 0,
+      "ZeroAlloc": true
+    },
+    "ChaCha20_Decrypt_Span": {
+      "MeanNs": 1100.00,
       "AllocatedBytes": 0,
       "ZeroAlloc": true
     },
     "AesGcm_Concurrent_Throughput": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 64236.21,
+      "AllocatedBytes": 10397,
       "ZeroAlloc": false
     },
     "Pbkdf2_HashPassword": {
-      "MeanNs": 3300000.0,
-      "AllocatedBytes": 521,
+      "MeanNs": 6880000.0,
+      "AllocatedBytes": 539,
       "ZeroAlloc": false
     },
     "Pbkdf2_HashPassword_Production": {
-      "MeanNs": 72000000.0,
-      "AllocatedBytes": 521,
+      "MeanNs": 146500000.0,
+      "AllocatedBytes": 6048,
       "ZeroAlloc": false
     },
     "LegacyPbkdf2_HashPassword": {
-      "MeanNs": 3300000.0,
-      "AllocatedBytes": 521,
+      "MeanNs": 49100000.0,
+      "AllocatedBytes": 953,
       "ZeroAlloc": false
     },
     "Composite_VerifyPassword": {
-      "MeanNs": 3300000.0,
-      "AllocatedBytes": 521,
+      "MeanNs": 49500000.0,
+      "AllocatedBytes": 953,
       "ZeroAlloc": false
     },
     "Envelope_Serialize_Span": {
-      "MeanNs": 25.0,
+      "MeanNs": 57.98,
       "AllocatedBytes": 0,
       "ZeroAlloc": true
     },
-    "ConstantTime_Compare": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+    "Envelope_Deserialize": {
+      "MeanNs": 195.00,
+      "AllocatedBytes": 360,
       "ZeroAlloc": false
     },
+    "ConstantTime_Compare": {
+      "MeanNs": 215.13,
+      "AllocatedBytes": 0,
+      "ZeroAlloc": true
+    },
     "Token_Generate": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 276.79,
+      "AllocatedBytes": 388,
       "ZeroAlloc": false
     },
     "Token_Hash": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 386.29,
+      "AllocatedBytes": 184,
       "ZeroAlloc": false
     },
     "SecretBuffer_RentAndScrub": {
-      "MeanNs": 150.0,
+      "MeanNs": 82.64,
       "AllocatedBytes": 32,
       "ZeroAlloc": false
     }

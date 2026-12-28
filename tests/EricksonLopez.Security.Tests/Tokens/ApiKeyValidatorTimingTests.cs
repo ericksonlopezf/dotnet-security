@@ -11,27 +11,14 @@ using EricksonLopez.Security.Abstractions.Tokens;
 using EricksonLopez.Security.Tokens;
 using Xunit;
 
-/// <summary>
-/// Regression tests for SC-001: ApiKeyValidator dummy hash timing oracle fix.
-/// </summary>
 public sealed class ApiKeyValidatorTimingTests
 {
-    // ── SC-001 REGRESSION TESTS ─────────────────────────────────────────────────
 
-    /// <summary>
-    /// Regression test for SC-001: The dummy hash used when a key ID is not found must be
-    /// exactly 64 hex characters — the same length as a real HMAC-SHA256/SHA-256 hash.
-    ///
-    /// Before fix: "$dummy_hash_to_prevent_timing_oracle$" — 33 chars.
-    /// FixedTimeEquals returns early on length mismatch → timing difference leaks key ID existence.
-    ///
-    /// After fix: 64 lowercase hex zeros → same length as real hash → no early return.
-    /// </summary>
     [Fact]
     public void DummyTimingHash_RealHash_MustBe64Chars()
     {
         // Verify that a real hash is 64 chars — the same length the dummy must be
-        var hasher = new HmacSha256TokenHasher();
+        var hasher = new HmacSha256TokenHasher(new byte[32]);
         var realHash = hasher.HashToken("sk_test_anytoken");
         realHash.Length.Should().Be(64, because: "SHA-256 produces 32 bytes = 64 hex chars");
     }
@@ -73,7 +60,7 @@ public sealed class ApiKeyValidatorTimingTests
     {
         // Ensures revoked key path is distinct from not-found path (different error codes)
         var store = new InMemoryApiKeyStore();
-        var hasher = new HmacSha256TokenHasher();
+        var hasher = new HmacSha256TokenHasher(new byte[32]);
         var validator = new ApiKeyValidator(store, hasher);
 
         const string secretPart = "verylongsecretpart";

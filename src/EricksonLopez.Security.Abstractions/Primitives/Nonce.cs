@@ -8,12 +8,16 @@ using System;
 /// Represents a strongly-typed immutable container for a cryptographic Initialization Vector (IV) or nonce (number used once).
 /// Enforces positive byte length (variable non-empty length supported; standard AES-GCM length is 12 bytes / 96 bits as defined by <see cref="AesGcmStandardLength"/>) and safe copying.
 /// </summary>
+/// <remarks>
+/// <c>default(Nonce)</c> represents an empty nonce with <see cref="Length"/> equal to <c>0</c>, and empty <see cref="Span"/> and <see cref="Memory"/>.
+/// Always construct non-empty nonces via <see cref="Nonce(byte[])"/> or <see cref="Nonce(ReadOnlySpan{byte})"/>.
+/// </remarks>
 public readonly struct Nonce : IEquatable<Nonce>
 {
     private readonly byte[] _bytes;
 
     /// <summary>
-    /// Standard AES-GCM recommended nonce length (96 bits = 12 bytes).
+    /// Specifies the standard AES-GCM recommended nonce length (96 bits = 12 bytes).
     /// </summary>
     public const int AesGcmStandardLength = 12;
 
@@ -36,8 +40,8 @@ public readonly struct Nonce : IEquatable<Nonce>
     /// Initializes a new instance of the <see cref="Nonce"/> struct with the specified byte array.
     /// </summary>
     /// <param name="bytes">The nonce byte array (cannot be empty).</param>
-    /// <exception cref="ArgumentNullException"><paramref name="bytes"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="bytes"/> is empty</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="bytes"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="bytes"/> is empty.</exception>
     public Nonce(byte[] bytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
@@ -53,7 +57,7 @@ public readonly struct Nonce : IEquatable<Nonce>
     /// Initializes a new instance of the <see cref="Nonce"/> struct by copying from a readonly span.
     /// </summary>
     /// <param name="span">The nonce byte span.</param>
-    /// <exception cref="ArgumentException"><paramref name="span"/> is empty</exception>
+    /// <exception cref="ArgumentException"><paramref name="span"/> is empty.</exception>
     public Nonce(ReadOnlySpan<byte> span)
     {
         if (span.IsEmpty)
@@ -68,6 +72,7 @@ public readonly struct Nonce : IEquatable<Nonce>
     /// Safely copies the nonce bytes to a destination span.
     /// </summary>
     /// <param name="destination">The destination byte span where the nonce bytes will be copied.</param>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is shorter than <see cref="Length"/>.</exception>
     public void CopyTo(Span<byte> destination) => Span.CopyTo(destination);
 
     /// <inheritdoc />

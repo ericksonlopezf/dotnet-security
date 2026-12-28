@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using EricksonLopez.Result;
 using EricksonLopez.Security.Abstractions.Errors;
 using EricksonLopez.Security.Privacy.Hibp.Abstractions;
+using EricksonLopez.Security.Privacy.Hibp.Clients;
 using EricksonLopez.Security.Privacy.Hibp.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,7 +30,7 @@ public sealed class PasswordPwnedValidator : IPasswordPwnedValidator
     /// <param name="client">The Have I Been Pwned API client for performing range queries.</param>
     /// <param name="options">The configured HIBP integration options accessor.</param>
     /// <param name="logger">Optional logger instance for diagnostic events.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="client"/> or <paramref name="options"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="client"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
     public PasswordPwnedValidator(
         IHaveIBeenPwnedClient client,
         IOptions<HibpOptions> options,
@@ -48,11 +49,25 @@ public sealed class PasswordPwnedValidator : IPasswordPwnedValidator
             return Result.Success();
         }
 
+        if (password.Length > HaveIBeenPwnedClient.MaxPasswordLength)
+        {
+            return Result.Failure(
+                SecurityError.PayloadTooLarge($"Password length exceeds the maximum allowed limit of {HaveIBeenPwnedClient.MaxPasswordLength} characters."));
+        }
+
         var checkResult = await _client.CheckPasswordAsync(password, cancellationToken).ConfigureAwait(false);
         if (checkResult.IsFailure)
         {
+            if (_options.FailurePolicy == HibpFailurePolicy.FailOpen)
+            {
+                _logger.LogWarning(
+                    "HIBP password check failed ({ErrorCode}: {Error}), but FailurePolicy is FailOpen; allowing password validation to proceed.",
+                    checkResult.Error.Code,
+                    checkResult.Error.Description);
+                return Result.Success();
+            }
+
             _logger.LogWarning("HIBP password validation failed to query external service: {Error}", checkResult.Error.Description);
-            // In case of external service outage, return failure or propagate based on security posture
             return Result.Failure(checkResult.Error);
         }
 

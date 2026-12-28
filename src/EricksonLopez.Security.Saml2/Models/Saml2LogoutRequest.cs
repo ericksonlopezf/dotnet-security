@@ -47,8 +47,8 @@ public sealed record Saml2LogoutRequest
     /// <param name="nameId">The NameID of the principal whose session is being terminated.</param>
     /// <param name="rawXml">The raw XML string representation of the logout request.</param>
     /// <param name="sessionIndex">The optional session index from the original assertion.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="nameId"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="id"/>, <paramref name="issuer"/>, <paramref name="destination"/>, or <paramref name="rawXml"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="nameId"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/>, <paramref name="issuer"/>, <paramref name="destination"/>, or <paramref name="rawXml"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public Saml2LogoutRequest(
         string id,
         string issuer,

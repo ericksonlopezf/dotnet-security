@@ -48,8 +48,8 @@ Please check all packages affected by this Pull Request:
 ## Quality Gates & Verification Checklist
 
 - [ ] **Build**: `dotnet build EricksonLopez.Security.slnx -c Release` completes with 0 errors and 0 warnings (`TreatWarningsAsErrors` enabled).
-- [ ] **Automated Tests**: `dotnet test EricksonLopez.Security.slnx -c Release` passes across .NET 8.0, 9.0, and 10.0.
-- [ ] **Architecture Rules**: NetArchTest suite passes (`EricksonLopez.Security.ArchitectureTests`).
+- [ ] **Automated Tests**: `dotnet test EricksonLopez.Security.slnx -c Release` passes on .NET 10.0 LTS (`net10.0`).
+- [ ] **Architecture Rules**: BCL `System.Reflection` architecture suite passes (`EricksonLopez.Security.ArchitectureTests`).
 - [ ] **Native AOT & Trimming**: No trimming warnings; AOT smoke test publishes cleanly.
 - [ ] **Memory & Zero-Allocation**:
   - [ ] Sensitive buffers scrub memory on disposal via `CryptographicOperations.ZeroMemory`.

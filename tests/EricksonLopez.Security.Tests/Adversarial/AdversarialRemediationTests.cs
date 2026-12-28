@@ -23,9 +23,6 @@ using EricksonLopez.Security.Randomness;
 using EricksonLopez.Security.Tokens;
 using Xunit;
 
-/// <summary>
-/// Regression tests verifying the forensic audit remediations (H-001 through L-006, FIX-01 through FIX-07).
-/// </summary>
 public sealed class AdversarialRemediationTests
 {
     [Fact]
@@ -152,12 +149,6 @@ public sealed class AdversarialRemediationTests
         }
     }
 
-    // ── FIX-01 / FIX-06 Regression Tests ────────────────────────────────────────
-
-    /// <summary>
-    /// FIX-01: Verifies that Secret&lt;T&gt; _disposed is now volatile (ARM64 visibility fix)
-    /// and that the finalizer path (DisposeCore fromFinalizer=true) does not throw.
-    /// </summary>
     [Fact]
     public void FIX01_Secret_VolatileDisposed_IsVisibleImmediatelyAfterDispose()
     {
@@ -182,10 +173,6 @@ public sealed class AdversarialRemediationTests
         sensitiveBytes.Should().AllBeEquivalentTo((byte)0, because: "ZeroMemory must have been called on dispose");
     }
 
-    /// <summary>
-    /// FIX-01/06: Verifies thread-safety of Secret&lt;T&gt; Dispose under concurrent access.
-    /// The inner IDisposable must be disposed exactly once even under concurrent Dispose calls.
-    /// </summary>
     [Fact]
     public void FIX01_Secret_ConcurrentDispose_NeverDoubleDisposesInnerIDisposable()
     {
@@ -203,12 +190,6 @@ public sealed class AdversarialRemediationTests
         disposeCount.Should().Be(1, because: "concurrent Dispose must be idempotent; inner IDisposable must be disposed exactly once");
     }
 
-    // ── FIX-02 Regression Tests ──────────────────────────────────────────────────
-
-    /// <summary>
-    /// FIX-02: Verifies that HmacSha256TokenHasher _disposed is now volatile:
-    /// ObjectDisposedException is consistently thrown after disposal even under concurrent reads.
-    /// </summary>
     [Fact]
     public void FIX02_HmacSha256TokenHasher_ConcurrentDispose_ThrowsObjectDisposedException()
     {
@@ -252,12 +233,6 @@ public sealed class AdversarialRemediationTests
         (successCount + disposedExceptionCount).Should().Be(80, because: "all 8×10 operations must have either succeeded or thrown ObjectDisposedException — no other outcomes allowed");
     }
 
-    // ── FIX-03 Regression Tests ──────────────────────────────────────────────────
-
-    /// <summary>
-    /// FIX-03: Verifies that TimingSafeString.GetHashCode has [EditorBrowsable(Never)]
-    /// to discourage its use as a Dictionary key (which would bypass constant-time equality).
-    /// </summary>
     [Fact]
     public void FIX03_TimingSafeString_GetHashCode_HasEditorBrowsableNeverAttribute()
     {
@@ -270,12 +245,6 @@ public sealed class AdversarialRemediationTests
             because: "SC-002: using TimingSafeString as a Dictionary key exposes non-constant-time hash code lookups");
     }
 
-    // ── FIX-04 Regression Tests ──────────────────────────────────────────────────
-
-    /// <summary>
-    /// FIX-04: Verifies that ApiKeyGenerator requires an explicit ITokenHasher and has NO parameterless
-    /// or optional-parameter constructor, completely preventing ephemeral pepper desynchronization (SEC-PEPPER-001).
-    /// </summary>
     [Fact]
     public void FIX04_ApiKeyGenerator_RequiresExplicitTokenHasher_NoParameterlessOrOptionalConstructor()
     {
@@ -290,13 +259,6 @@ public sealed class AdversarialRemediationTests
         act.Should().Throw<ArgumentNullException>();
     }
 
-    // ── FIX-05 Regression Tests ──────────────────────────────────────────────────
-
-    /// <summary>
-    /// FIX-05: Verifies that ConstantTimeComparer.Equals(string?, string?) correctly handles
-    /// null inputs without leaking a null-detection timing oracle.
-    /// The dummy compare branch must execute even when one string is null.
-    /// </summary>
     [Fact]
     public void FIX05_ConstantTimeComparer_NullString_ReturnsExpectedResults()
     {
@@ -318,8 +280,6 @@ public sealed class AdversarialRemediationTests
         ConstantTimeComparer.Equals(null, "").Should().BeFalse("null != empty");
         ConstantTimeComparer.Equals("", null).Should().BeFalse("empty != null");
     }
-
-    // ── Shared test helpers ──────────────────────────────────────────────────────
 
     private sealed class TrackingDisposableCounter(Action onDispose) : IDisposable
     {

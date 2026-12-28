@@ -5,58 +5,56 @@ namespace EricksonLopez.Security.Saml2.Abstractions;
 using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.Result;
+using EricksonLopez.Security.Abstractions.Errors;
 using EricksonLopez.Security.Saml2.Models;
 
 /// <summary>
-/// Defines a service that orchestrates SAML 2.0 Web Browser Single Sign-On and Single Logout operations.
+/// Defines the contract for orchestrating SAML 2.0 Web Browser Single Sign-On and Single Logout operations.
 /// </summary>
 public interface ISaml2Service
 {
-    // ── SP-Initiated SSO ───────────────────────────────────────────────────────
 
     /// <summary>
-    /// Generates a signed or unsigned <c>Saml2AuthnRequest</c> XML message to initiate SP-initiated SSO.
+    /// Generates a signed or unsigned <see cref="Saml2AuthnRequest"/> XML message to initiate SP-initiated SSO.
     /// </summary>
     /// <param name="relayState">The optional opaque RelayState string.</param>
     /// <returns>A new <see cref="Saml2AuthnRequest"/> model.</returns>
     Saml2AuthnRequest CreateAuthnRequest(string? relayState = null);
 
     /// <summary>
-    /// Validates an incoming SAML 2.0 Response XML string against XSW attacks, signature verification,
-    /// timestamp validity, and assertion decryption.
+    /// Processes an SP-initiated SAML 2.0 Response with strongly typed expected request ID correlation.
     /// </summary>
     /// <param name="samlResponseXml">The raw XML or Base64-encoded SAML Response string.</param>
-    /// <param name="expectedInResponseTo">The expected request ID for SP-initiated flows (must not be null for SP-initiated SSO).</param>
-    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <param name="expectedInResponseTo">The strongly typed expected request ID.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
     /// <returns>
-    /// A task representing the asynchronous operation. The task result contains a result containing the authenticated principal and assertion on success.
+    /// A <see cref="Task{TResult}"/> representing the asynchronous operation. The task result contains a
+    /// <see cref="Result{TValue}"/> with the authenticated <see cref="Saml2AuthenticationResult"/> on success,
+    /// or a security <see cref="Error"/> on failure.
     /// </returns>
-    Task<Result<Saml2AuthenticationResult>> ProcessResponseAsync(
+    Task<Result<Saml2AuthenticationResult>> ProcessSpInitiatedResponseAsync(
         string samlResponseXml,
-        string? expectedInResponseTo = null,
+        Saml2RequestId expectedInResponseTo,
         CancellationToken cancellationToken = default);
-
-    // ── IdP-Initiated SSO ──────────────────────────────────────────────────────
 
     /// <summary>
     /// Processes an IdP-initiated SAML 2.0 Response (unsolicited response without <c>InResponseTo</c>).
     /// </summary>
     /// <remarks>
-    /// Security note: IdP-initiated SSO is inherently less secure than SP-initiated SSO because
-    /// there is no request correlation. Enforces assertion ID replay protection to
-    /// prevent assertion reuse attacks. <see cref="Saml2Options.AllowIdpInitiatedSso"/> must be
-    /// set to <see langword="true"/> to enable this flow.
+    /// IdP-initiated SSO is inherently less secure than SP-initiated SSO because there is no request correlation.
+    /// Implementations must enforce assertion ID replay protection to prevent assertion reuse attacks.
+    /// <see cref="Saml2Options.AllowIdpInitiatedSso"/> must be set to <see langword="true"/> to enable this flow.
     /// </remarks>
     /// <param name="samlResponseXml">The raw XML or Base64-encoded SAML Response string from the IdP.</param>
-    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
     /// <returns>
-    /// A task representing the asynchronous operation. The task result contains a result containing the authenticated principal and assertion on success.
+    /// A <see cref="Task{TResult}"/> representing the asynchronous operation. The task result contains a
+    /// <see cref="Result{TValue}"/> with the authenticated <see cref="Saml2AuthenticationResult"/> on success,
+    /// or a security <see cref="Error"/> on failure.
     /// </returns>
     Task<Result<Saml2AuthenticationResult>> ProcessIdpInitiatedResponseAsync(
         string samlResponseXml,
         CancellationToken cancellationToken = default);
-
-    // ── Single Logout (SLO) ────────────────────────────────────────────────────
 
     /// <summary>
     /// Creates a <c>&lt;samlp:LogoutRequest&gt;</c> XML message to initiate SP-initiated Single Logout.
@@ -71,14 +69,35 @@ public interface ISaml2Service
         string? relayState = null);
 
     /// <summary>
+    /// Validates an incoming IdP-initiated <c>&lt;samlp:LogoutRequest&gt;</c> message.
+    /// Verifies XMLDSig signature, XSW invariants, issuer, destination, timestamps, and replay protection.
+    /// </summary>
+    /// <param name="samlLogoutRequestXml">The raw XML or Base64-encoded LogoutRequest string from the IdP.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
+    /// <returns>
+    /// A <see cref="Task{TResult}"/> representing the asynchronous operation. The task result contains a
+    /// <see cref="Result{TValue}"/> with the validated <see cref="Saml2LogoutRequest"/> on success,
+    /// or a security <see cref="Error"/> on failure.
+    /// </returns>
+    Task<Result<Saml2LogoutRequest>> ProcessLogoutRequestAsync(
+        string samlLogoutRequestXml,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<Saml2LogoutRequest>.Failure(
+            SecurityError.SecurityPolicyViolation(
+                "SAML.SLO",
+                "IdP-initiated Single Logout request processing is not supported by this implementation.")));
+
+    /// <summary>
     /// Validates an incoming <c>&lt;samlp:LogoutResponse&gt;</c> from the Identity Provider.
-    /// Verifies signature, status code, and <c>InResponseTo</c> correlation.
+    /// Verifies signature, status code, destination, and <c>InResponseTo</c> correlation.
     /// </summary>
     /// <param name="samlLogoutResponseXml">The raw XML or Base64-encoded LogoutResponse string.</param>
     /// <param name="expectedInResponseTo">The ID of the <see cref="Saml2LogoutRequest"/> this is a response to.</param>
-    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
     /// <returns>
-    /// A task representing the asynchronous operation. The task result contains a result containing the parsed <see cref="Saml2LogoutResponse"/> on success.
+    /// A <see cref="Task{TResult}"/> representing the asynchronous operation. The task result contains a
+    /// <see cref="Result{TValue}"/> with the parsed <see cref="Saml2LogoutResponse"/> on success,
+    /// or a security <see cref="Error"/> on failure.
     /// </returns>
     Task<Result<Saml2LogoutResponse>> ProcessLogoutResponseAsync(
         string samlLogoutResponseXml,
@@ -98,8 +117,6 @@ public interface ISaml2Service
         string destination,
         bool success = true);
 
-    // ── SP Metadata ────────────────────────────────────────────────────────────
-
     /// <summary>
     /// Generates an SP Metadata XML document that describes the Service Provider endpoints,
     /// capabilities, and certificates to federate with Identity Providers.
@@ -110,4 +127,3 @@ public interface ISaml2Service
     /// </returns>
     string GenerateSpMetadata();
 }
-

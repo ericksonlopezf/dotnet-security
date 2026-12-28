@@ -37,4 +37,18 @@ public interface IRequestSecurityContext
     /// <param name="scope">The scope to check.</param>
     /// <returns><see langword="true"/> if granted; otherwise, <see langword="false"/>.</returns>
     bool HasScope(string scope);
+
+    /// <summary>
+    /// Determines whether the authenticated principal or API key possesses any of the specified scopes.
+    /// </summary>
+    /// <param name="scopes">The scopes to check.</param>
+    /// <returns><see langword="true"/> if any scope is granted; otherwise, <see langword="false"/>.</returns>
+    bool HasAnyScope(params string[] scopes);
+
+    /// <summary>
+    /// Determines whether the authenticated principal or API key possesses all of the specified scopes.
+    /// </summary>
+    /// <param name="scopes">The scopes to check.</param>
+    /// <returns><see langword="true"/> if all scopes are granted; otherwise, <see langword="false"/>.</returns>
+    bool HasAllScopes(params string[] scopes);
 }

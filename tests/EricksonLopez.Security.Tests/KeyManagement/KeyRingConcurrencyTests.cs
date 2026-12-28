@@ -25,85 +25,105 @@ public sealed class KeyRingConcurrencyTests
     public async Task KeyRing_ConcurrentGetActiveKey_UnderActiveKeyRotation_RemainsThreadSafe()
     {
         var store = new InMemoryKeyStore();
-        var lifecycle = new KeyLifecycleManager(store);
-        var keyRing = new KeyRing(store);
+        using var lifecycle = new KeyLifecycleManager(store);
+        using var keyRing = new KeyRing(store);
 
         // Seed an initial active encryption key
         var initialKeyResult = await lifecycle.GenerateAndActivateKeyAsync(KeyPurpose.Encryption);
         initialKeyResult.IsSuccess.Should().BeTrue();
+        initialKeyResult.Value.Dispose();
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var cancellationToken = cts.Token;
 
         var observedKeys = new ConcurrentBag<KeyIdentifier>();
         var errors = new ConcurrentBag<string>();
         var readCounter = 0;
+        var completedReaders = 0;
+        const int readerCount = 15;
+        const int readsPerReader = 20;
 
-        // 15 concurrent readers fetching active keys
-        var readerTasks = Enumerable.Range(0, 15).Select(async _ =>
+        // Materialize all 15 reader tasks eagerly so they begin executing before writerTask coordinates on readCounter
+        Task[] readerTasks = Enumerable.Range(0, readerCount).Select(_ => Task.Run(async () =>
         {
-            for (var i = 0; i < 20; i++)
+            try
             {
-                if (cancellationToken.IsCancellationRequested)
+                for (var i = 0; i < readsPerReader; i++)
                 {
-                    break;
-                }
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
 
-                var keyRes = await keyRing.GetActiveKeyAsync(KeyPurpose.Encryption, cancellationToken);
-                if (keyRes.IsSuccess)
-                {
-                    observedKeys.Add(keyRes.Value.Metadata.KeyId);
-                    (keyRes.Value.Metadata.Status == KeyStatus.Active || keyRes.Value.Metadata.Status == KeyStatus.Retired).Should().BeTrue();
+                    var keyRes = await keyRing.GetActiveKeyAsync(KeyPurpose.Encryption, cancellationToken);
+                    if (keyRes.IsSuccess)
+                    {
+                        using var leasedKey = keyRes.Value;
+                        observedKeys.Add(leasedKey.Metadata.KeyId);
+                        (leasedKey.Metadata.Status == KeyStatus.Active || leasedKey.Metadata.Status == KeyStatus.Retired).Should().BeTrue();
+                    }
+                    else
+                    {
+                        errors.Add($"Failed to get active key: {keyRes.Error.Description}");
+                    }
 
+                    Interlocked.Increment(ref readCounter);
+                    await Task.Yield();
                 }
-                else
-                {
-                    errors.Add($"Failed to get active key: {keyRes.Error.Description}");
-                }
-
-                Interlocked.Increment(ref readCounter);
-                await Task.Yield();
             }
-        });
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+            }
+            finally
+            {
+                Interlocked.Increment(ref completedReaders);
+            }
+        })).ToArray();
 
-        // 1 writer task rotating keys periodically, synchronized with reader progress
+        // 1 writer task rotating keys periodically, yielding fairly and never deadlocking if readers finish early
         var writerTask = Task.Run(async () =>
         {
-            for (var r = 0; r < 5; r++)
+            try
             {
-                if (cancellationToken.IsCancellationRequested)
+                for (var r = 0; r < 5; r++)
                 {
-                    break;
-                }
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
 
-                var targetReads = (r + 1) * 30;
-                var spin = new SpinWait();
-                while (Volatile.Read(ref readCounter) < targetReads && !cancellationToken.IsCancellationRequested)
-                {
-                    spin.SpinOnce();
-                    if (spin.NextSpinWillYield)
+                    var targetReads = (r + 1) * 30;
+                    while (Volatile.Read(ref readCounter) < targetReads &&
+                           Volatile.Read(ref completedReaders) < readerCount &&
+                           !cancellationToken.IsCancellationRequested)
                     {
                         await Task.Yield();
                     }
-                }
 
-                var rotateResult = await lifecycle.RotateKeyAsync(
-                    KeyPurpose.Encryption,
-                    validityPeriod: TimeSpan.FromMinutes(5),
-                    cancellationToken: cancellationToken);
+                    var rotateResult = await lifecycle.RotateKeyAsync(
+                        KeyPurpose.Encryption,
+                        validityPeriod: TimeSpan.FromMinutes(5),
+                        cancellationToken: cancellationToken);
 
-                if (rotateResult.IsFailure)
-                {
-                    errors.Add($"Rotation failed: {rotateResult.Error.Description}");
+                    if (rotateResult.IsSuccess)
+                    {
+                        rotateResult.Value.Dispose();
+                    }
+                    else
+                    {
+                        errors.Add($"Rotation failed: {rotateResult.Error.Description}");
+                    }
                 }
             }
-        }, cancellationToken);
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+            }
+        });
 
-        await Task.WhenAll(readerTasks.Concat([writerTask]));
+        await Task.WhenAll(readerTasks.Append(writerTask));
 
         errors.Should().BeEmpty();
         observedKeys.Should().NotBeEmpty();
-        // Readers should have seen at least one valid active key identifier
         observedKeys.Distinct().Count().Should().BeGreaterThanOrEqualTo(1);
     }
 
@@ -357,12 +377,6 @@ public sealed class KeyRingConcurrencyTests
         activeKey.Value.Metadata.KeyId.Should().Be(keyResult.Value.Metadata.KeyId);
     }
 
-    /// <summary>
-    /// KR-05 Regression Test: Under concurrent cache misses, the key store should be called
-    /// exactly once per KeyPurpose (not N times — the thundering herd anti-pattern).
-    /// The SemaphoreSlim(1,1) per-purpose guard introduced in KR-05 ensures only one thread
-    /// fetches from the store; all other threads wait and re-use the cached result.
-    /// </summary>
     [Fact]
     public async Task KeyRing_NoThunderingHerd_UnderConcurrentCacheMiss()
     {
@@ -380,15 +394,15 @@ public sealed class KeyRingConcurrencyTests
 
         const int concurrentThreads = 32;
         var tasks = new Task<Result<CryptographicKey>>[concurrentThreads];
-        var barrier = new Barrier(concurrentThreads); // synchronize all threads to fire simultaneously
+        using var barrier = new Barrier(concurrentThreads); // synchronize dedicated threads without starving the ThreadPool
 
         for (int i = 0; i < concurrentThreads; i++)
         {
-            tasks[i] = Task.Run(async () =>
+            tasks[i] = Task.Factory.StartNew(async () =>
             {
                 barrier.SignalAndWait(); // Ensure all threads start simultaneously (cold cache)
                 return await freshKeyRing.GetActiveKeyAsync(KeyPurpose.Encryption);
-            });
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
         }
 
         var results = await Task.WhenAll(tasks);
@@ -414,9 +428,6 @@ public sealed class KeyRingConcurrencyTests
     }
 }
 
-/// <summary>
-/// A test-only key store wrapper that counts store access calls for KR-05 thundering herd verification.
-/// </summary>
 internal sealed class CountingKeyStore : IKeyStore
 {
     private readonly InMemoryKeyStore _inner = new();

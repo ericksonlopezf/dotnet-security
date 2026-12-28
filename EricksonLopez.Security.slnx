@@ -9,6 +9,7 @@
     <Project Path="src/EricksonLopez.Security.Cryptography.Pkcs11/EricksonLopez.Security.Cryptography.Pkcs11.csproj" />
     <Project Path="src/EricksonLopez.Security.Cryptography.XmlDSig/EricksonLopez.Security.Cryptography.XmlDSig.csproj" />
     <Project Path="src/EricksonLopez.Security.ZeroTrust/EricksonLopez.Security.ZeroTrust.csproj" />
+    <Project Path="src/EricksonLopez.Security.ZeroTrust.PostgreSql/EricksonLopez.Security.ZeroTrust.PostgreSql.csproj" />
     <Project Path="src/EricksonLopez.Security.Mfa/EricksonLopez.Security.Mfa.csproj" />
     <Project Path="src/EricksonLopez.Security.Pki/EricksonLopez.Security.Pki.csproj" />
     <Project Path="src/EricksonLopez.Security.WebAuthn.Fido2/EricksonLopez.Security.WebAuthn.Fido2.csproj" />
@@ -22,6 +23,7 @@
     <Project Path="src/EricksonLopez.Security.Aws/EricksonLopez.Security.Aws.csproj" />
     <Project Path="src/EricksonLopez.Security.HashiCorpVault/EricksonLopez.Security.HashiCorpVault.csproj" />
     <Project Path="src/EricksonLopez.Security.GoogleCloud/EricksonLopez.Security.GoogleCloud.csproj" />
+    <Project Path="src/EricksonLopez.Security.Mediator/EricksonLopez.Security.Mediator.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/EricksonLopez.Security.Abstractions.Tests/EricksonLopez.Security.Abstractions.Tests.csproj" />
@@ -31,6 +33,7 @@
     <Project Path="tests/EricksonLopez.Security.Cryptography.Tests/EricksonLopez.Security.Cryptography.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Security.Cryptography.XmlDSig.Tests/EricksonLopez.Security.Cryptography.XmlDSig.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Security.ZeroTrust.Tests/EricksonLopez.Security.ZeroTrust.Tests.csproj" />
+    <Project Path="tests/EricksonLopez.Security.ZeroTrust.PostgreSql.Tests/EricksonLopez.Security.ZeroTrust.PostgreSql.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Security.Mfa.Tests/EricksonLopez.Security.Mfa.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Security.Pki.Tests/EricksonLopez.Security.Pki.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Security.WebAuthn.Fido2.Mds3.Tests/EricksonLopez.Security.WebAuthn.Fido2.Mds3.Tests.csproj" />
@@ -47,14 +50,12 @@
     <Project Path="tests/EricksonLopez.Security.Aws.Tests/EricksonLopez.Security.Aws.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Security.HashiCorpVault.Tests/EricksonLopez.Security.HashiCorpVault.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Security.GoogleCloud.Tests/EricksonLopez.Security.GoogleCloud.Tests.csproj" />
+    <Project Path="tests/EricksonLopez.Security.Mediator.Tests/EricksonLopez.Security.Mediator.Tests.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/EricksonLopez.Security.Benchmarks/EricksonLopez.Security.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/samples/">
-    <Project Path="samples/EricksonLopez.Security.Sample/EricksonLopez.Security.Sample.csproj" />
-    <Project Path="samples/EricksonLopez.Security.ApiKeys.Sample/EricksonLopez.Security.ApiKeys.Sample.csproj" />
-    <Project Path="samples/EricksonLopez.Security.Totp.Sample/EricksonLopez.Security.Totp.Sample.csproj" />
-    <Project Path="samples/EricksonLopez.Security.Secrets.Sample/EricksonLopez.Security.Secrets.Sample.csproj" />
+    <Project Path="samples/EricksonLopez.Security.Showcase/EricksonLopez.Security.Showcase.csproj" />
   </Folder>
 </Solution>

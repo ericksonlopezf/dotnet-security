@@ -33,7 +33,28 @@ public sealed class AbacPolicyEngine : IAbacPolicyEngine
 
         foreach (var policy in policies)
         {
-            if (!policy.AppliesTo(context))
+            if (policy is null)
+            {
+                return AbacDecision.Deny(
+                    policyId: null,
+                    ruleId: null,
+                    reason: "Indeterminate evaluation error: null policy encountered.");
+            }
+
+            bool applies;
+            try
+            {
+                applies = policy.AppliesTo(context);
+            }
+            catch (Exception ex)
+            {
+                return AbacDecision.Deny(
+                    policy.PolicyId,
+                    ruleId: null,
+                    reason: $"Indeterminate evaluation error in policy '{policy.PolicyId}' target: {ex.Message}");
+            }
+
+            if (!applies)
             {
                 continue;
             }
@@ -102,6 +123,12 @@ public sealed class AbacPolicyEngine : IAbacPolicyEngine
 
     internal static AbacDecision EvaluatePolicy(AbacContext context, AbacPolicy policy)
     {
+        ArgumentNullException.ThrowIfNull(context);
+        if (policy is null)
+        {
+            return AbacDecision.Indeterminate("Null policy encountered.");
+        }
+
         return policy.CombiningAlgorithm switch
         {
             AbacCombiningAlgorithm.DenyOverrides => EvaluateDenyOverrides(context, policy),
@@ -119,6 +146,11 @@ public sealed class AbacPolicyEngine : IAbacPolicyEngine
 
         foreach (var rule in policy.Rules)
         {
+            if (rule is null)
+            {
+                return AbacDecision.Indeterminate("Null rule encountered.");
+            }
+
             try
             {
                 if (rule.Condition(context))
@@ -155,9 +187,16 @@ public sealed class AbacPolicyEngine : IAbacPolicyEngine
         var hasDeny = false;
         string? denyRuleId = null;
         string? denyReason = null;
+        var hasIndeterminate = false;
+        string? indeterminateReason = null;
 
         foreach (var rule in policy.Rules)
         {
+            if (rule is null)
+            {
+                return AbacDecision.Indeterminate("Null rule encountered.");
+            }
+
             try
             {
                 if (rule.Condition(context))
@@ -177,8 +216,17 @@ public sealed class AbacPolicyEngine : IAbacPolicyEngine
             }
             catch (Exception ex)
             {
-                return AbacDecision.Indeterminate($"Error evaluating rule '{rule.RuleId}': {ex.Message}");
+                if (!hasIndeterminate)
+                {
+                    hasIndeterminate = true;
+                    indeterminateReason = $"Error evaluating rule '{rule.RuleId}': {ex.Message}";
+                }
             }
+        }
+
+        if (hasIndeterminate)
+        {
+            return AbacDecision.Indeterminate(indeterminateReason ?? $"Error evaluating rule in policy '{policy.PolicyId}'.");
         }
 
         if (hasDeny)
@@ -193,6 +241,11 @@ public sealed class AbacPolicyEngine : IAbacPolicyEngine
     {
         foreach (var rule in policy.Rules)
         {
+            if (rule is null)
+            {
+                return AbacDecision.Indeterminate("Null rule encountered.");
+            }
+
             try
             {
                 if (rule.Condition(context))

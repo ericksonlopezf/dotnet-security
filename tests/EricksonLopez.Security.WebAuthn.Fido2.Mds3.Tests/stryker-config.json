@@ -22,9 +22,9 @@
     "ignore-methods": [
       "*SetTag*",
       "*SetStatus*",
-      "*Record*",
       "*Counter*.Add*",
-      "*Log*"
+      "*Log*",
+      "ConfigureAwait"
     ]
   }
 }

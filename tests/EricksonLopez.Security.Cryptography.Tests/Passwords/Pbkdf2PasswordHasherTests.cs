@@ -3,10 +3,10 @@
 namespace EricksonLopez.Security.Cryptography.Tests.Passwords;
 
 using System;
+using AwesomeAssertions;
 using EricksonLopez.Security.Abstractions.Passwords;
 using EricksonLopez.Security.Cryptography.Passwords;
 using EricksonLopez.Security.Cryptography.Randomness;
-using AwesomeAssertions;
 using Xunit;
 
 public sealed class Pbkdf2PasswordHasherTests

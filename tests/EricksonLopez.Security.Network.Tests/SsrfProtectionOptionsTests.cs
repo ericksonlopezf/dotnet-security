@@ -42,7 +42,14 @@ public sealed class SsrfProtectionOptionsTests
         };
 
         options.RequireHttps.Should().BeFalse();
+        options.AllowInsecureHttp.Should().BeTrue();
         options.MaxRedirects.Should().Be(10);
         options.BlockCloudMetadata.Should().BeFalse();
+        options.AllowedPorts.Should().BeEmpty();
+
+        options.AllowInsecureHttp = false;
+        options.RequireHttps.Should().BeTrue();
+        options.AllowedPorts.Add(443);
+        options.AllowedPorts.Should().ContainSingle(p => p == 443);
     }
 }

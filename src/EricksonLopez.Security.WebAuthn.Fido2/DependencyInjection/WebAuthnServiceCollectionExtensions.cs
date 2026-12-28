@@ -19,10 +19,17 @@ public static class WebAuthnServiceCollectionExtensions
     /// <summary>
     /// Registers WebAuthn Level 2/3 and FIDO2 Relying Party services.
     /// </summary>
+    /// <remarks>
+    /// Configures <see cref="WebAuthnOptions"/>, registers <see cref="ICoseKeyParser"/>, <see cref="IAuthenticatorDataParser"/>,
+    /// and <see cref="IAttestationTrustStore"/> via <c>TryAddSingleton</c>, registers all built-in <see cref="IAttestationVerifier"/>
+    /// implementations (<c>none</c>, <c>packed</c>, <c>android-safetynet</c>, <c>tpm</c>, and <c>fido-u2f</c>) as
+    /// <see cref="ServiceLifetime.Singleton"/> via <c>TryAddEnumerable</c>, and registers <see cref="IWebAuthnCeremonyService"/>
+    /// via <c>TryAddScoped</c>. Repeated calls are safe and preserve existing registrations.
+    /// </remarks>
     /// <param name="services">The service collection.</param>
-    /// <param name="configureOptions">An action to configure <see cref="WebAuthnOptions"/>.</param>
-    /// <returns>The <see cref="IServiceCollection"/> instance for chaining.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <param name="configureOptions">An optional action delegate used to configure <see cref="WebAuthnOptions"/>.</param>
+    /// <returns>The same <paramref name="services"/> instance for method chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddWebAuthnFido2(
         this IServiceCollection services,
         Action<WebAuthnOptions>? configureOptions = null)
@@ -40,6 +47,7 @@ public static class WebAuthnServiceCollectionExtensions
 
         services.TryAddSingleton<ICoseKeyParser, CoseKeyParser>();
         services.TryAddSingleton<IAuthenticatorDataParser, AuthenticatorDataParser>();
+        services.TryAddSingleton<IAttestationTrustStore, DefaultAttestationTrustStore>();
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAttestationVerifier, NoneAttestationVerifier>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAttestationVerifier, PackedAttestationVerifier>());

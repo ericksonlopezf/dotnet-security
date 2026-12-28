@@ -33,7 +33,27 @@ public enum CoseAlgorithmIdentifier
     PS256 = -37,
 
     /// <summary>
+    /// Specifies RSASSA-PSS with SHA-384 (COSE ID -38).
+    /// </summary>
+    PS384 = -38,
+
+    /// <summary>
+    /// Specifies RSASSA-PSS with SHA-512 (COSE ID -39).
+    /// </summary>
+    PS512 = -39,
+
+    /// <summary>
     /// Specifies RSASSA-PKCS1-v1_5 with SHA-256 (COSE ID -257).
     /// </summary>
-    RS256 = -257
+    RS256 = -257,
+
+    /// <summary>
+    /// Specifies RSASSA-PKCS1-v1_5 with SHA-384 (COSE ID -258).
+    /// </summary>
+    RS384 = -258,
+
+    /// <summary>
+    /// Specifies RSASSA-PKCS1-v1_5 with SHA-512 (COSE ID -259).
+    /// </summary>
+    RS512 = -259
 }

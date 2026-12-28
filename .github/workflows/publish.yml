@@ -1,10 +1,5 @@
 # Copyright © Erickson Lopez. MIT License.
-name: Publish NuGet Packages
-
-# ─── Triggers ─────────────────────────────────────────────────────────────────
-# 1. Automatic: Triggered by pushing a 'v*.*.*' tag or Release Please merge.
-# 2. Manual: Via workflow_dispatch with optional explicit version string.
-# ─────────────────────────────────────────────────────────────────────────────
+name: Publish NuGet
 
 on:
   push:
@@ -13,13 +8,20 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to publish (e.g. 1.0.0 — without 'v' prefix)"
+        description: "SemVer version to publish (e.g. 2.0.0 — optional 'v' prefix)"
         required: false
         type: string
+
+permissions:
+  contents: read
 
 env:
   DOTNET_NOLOGO: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+concurrency:
+  group: publish-nuget-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   # ─── Job 1: Verify Stryker Mutation Quality Gate on main ────────────────────
@@ -37,7 +39,7 @@ jobs:
       mutation_score: ${{ steps.check.outputs.mutation_score }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -55,16 +57,17 @@ jobs:
     needs: mutation-gate-check
     if: needs.mutation-gate-check.outputs.needs_stryker == 'true'
     permissions:
-      contents: write
+      contents: read
       statuses: write
       actions: read
     uses: ./.github/workflows/mutation-testing.yml
     with:
       mutation-level: "Standard"
+    secrets: inherit
 
-  # ─── Job 3: Pack, Sign, Attest & Publish to NuGet ──────────────────────────
-  publish:
-    name: Pack, Sign & Publish to NuGet
+  # ─── Job 3: Isolated Build, Test & Signed Pack ─────────────────────────────
+  build-and-pack:
+    name: Build, Test & Pack Signed Artifacts
     needs: [mutation-gate-check, stryker-gate]
     if: |
       always() &&
@@ -75,59 +78,74 @@ jobs:
       )
     runs-on: ubuntu-latest
     permissions:
-      id-token: write        # Required for Sigstore OIDC attestation & NuGet login
-      contents: write        # Required for GitHub Release creation
-      attestations: write    # Required for actions/attest-build-provenance
-      statuses: read
-      actions: read
+      contents: read
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.VERSION }}
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      # ─── Resolve version ────────────────────────────────────────────────────
       - name: Resolve version
         id: version
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
+          SEMVER_REGEX='^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
           if [ -n "$INPUT_VERSION" ]; then
-            echo "VERSION=$INPUT_VERSION" >> $GITHUB_OUTPUT
-            echo "Resolved version from workflow_dispatch input: $INPUT_VERSION"
+            RAW_VERSION="$INPUT_VERSION"
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-            echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
-            echo "Resolved version from git tag: $VERSION"
+            RAW_VERSION="$GITHUB_REF_NAME"
           else
-            VERSION=$(grep -oP '(?<=<VersionPrefix>)[^<]+' Directory.Build.props || echo "1.0.0")
-            echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
-            echo "Resolved version from Directory.Build.props: $VERSION"
+            RAW_VERSION=$(grep -oP '(?<=<VersionPrefix>)[^<]+' Directory.Build.props || echo "2.0.0")
           fi
 
-      - name: Setup .NET SDK
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: 10.0.x
+          if [[ ! "$RAW_VERSION" =~ $SEMVER_REGEX ]]; then
+            echo "::error::Invalid SemVer version '$RAW_VERSION'. Expected strict SemVer format X.Y.Z or X.Y.Z-prerelease."
+            exit 1
+          fi
 
-      # ─── Strong Name Key Restoration ───────────────────────────────────────
-      - name: Restore Strong Name key
+          VERSION="${RAW_VERSION#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Resolved validated SemVer version: $VERSION"
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Run Governance Compliance Gate
+        shell: pwsh
+        run: ./scripts/verify-compliance.ps1
+
+      - name: Restore or verify Strong Name key (Standard 2A / SEC-027)
         env:
           SNK_KEY: ${{ secrets.SNK_KEY }}
         run: |
           if [ -n "$SNK_KEY" ]; then
-            echo "$SNK_KEY" | tr -d '\n\r ' | base64 --decode > EricksonLopez.snk
+            printf '%s' "$SNK_KEY" | tr -d '\n\r ' | base64 --decode > EricksonLopez.snk
+            KEY_LEN=$(wc -c < EricksonLopez.snk | tr -d ' ')
+            if [ "$KEY_LEN" -lt 596 ]; then
+              echo "::error::Restored SNK_KEY is invalid (length $KEY_LEN bytes, expected >= 596 bytes)."
+              exit 1
+            fi
+          elif [ ! -f "EricksonLopez.snk" ]; then
+            echo "::error::Missing EricksonLopez.snk in repository root and SNK_KEY secret not provided."
+            exit 1
           fi
+          echo "PublicSign=false" >> "$GITHUB_ENV"
 
-      - name: Restore Solution
-        run: dotnet restore EricksonLopez.Security.slnx
+      - name: Restore Solution (locked mode)
+        run: dotnet restore EricksonLopez.Security.slnx --locked-mode
 
       - name: Build Solution (Release)
-        run: dotnet build EricksonLopez.Security.slnx -c Release --no-restore
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: dotnet build EricksonLopez.Security.slnx -c Release --no-restore -p:VersionPrefix="$VERSION"
 
-      # ─── Full test suite before publish ─────────────────────────────────────
       - name: Run test suite with coverage
         run: |
           dotnet test EricksonLopez.Security.slnx \
@@ -139,7 +157,7 @@ jobs:
             -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
 
       - name: Upload coverage to Codecov (publish gate)
-        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: "**/coverage.opencover.xml"
@@ -147,44 +165,102 @@ jobs:
           flags: publish-gate
           name: codecov-publish
 
-      # ─── Pack All 21 Packages Deterministically ────────────────────────────
-      - name: Pack All Packages
+      - name: Pack All 23 Packages
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
-          VERSION="${{ steps.version.outputs.VERSION }}"
-          PACK_ARGS="--no-build --configuration Release --output ./artifacts -p:VersionPrefix=$VERSION -p:TreatWarningsAsErrors=true"
-          
-          dotnet pack src/EricksonLopez.Security.Abstractions/EricksonLopez.Security.Abstractions.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security/EricksonLopez.Security.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.Analyzers/EricksonLopez.Security.Analyzers.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.AspNetCore/EricksonLopez.Security.AspNetCore.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.Aws/EricksonLopez.Security.Aws.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.Azure/EricksonLopez.Security.Azure.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.Cryptography/EricksonLopez.Security.Cryptography.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.Cryptography.Pkcs11/EricksonLopez.Security.Cryptography.Pkcs11.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.Cryptography.XmlDSig/EricksonLopez.Security.Cryptography.XmlDSig.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.GoogleCloud/EricksonLopez.Security.GoogleCloud.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.HashiCorpVault/EricksonLopez.Security.HashiCorpVault.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.Mfa/EricksonLopez.Security.Mfa.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.Network/EricksonLopez.Security.Network.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.OpenTelemetry/EricksonLopez.Security.OpenTelemetry.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.Pki/EricksonLopez.Security.Pki.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.Privacy.Hibp/EricksonLopez.Security.Privacy.Hibp.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.Saml2/EricksonLopez.Security.Saml2.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.Testing/EricksonLopez.Security.Testing.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.WebAuthn.Fido2/EricksonLopez.Security.WebAuthn.Fido2.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.WebAuthn.Fido2.Mds3/EricksonLopez.Security.WebAuthn.Fido2.Mds3.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Security.ZeroTrust/EricksonLopez.Security.ZeroTrust.csproj $PACK_ARGS
+          PACK_ARGS=(
+            --no-build
+            --configuration Release
+            --output ./nupkgs
+            "-p:VersionPrefix=$RELEASE_VERSION"
+            -p:ContinuousIntegrationBuild=true
+            -p:TreatWarningsAsErrors=true
+          )
 
-          echo "Packed packages:"
-          ls -la ./artifacts/
+          PROJECTS=(
+            "src/EricksonLopez.Security.Abstractions/EricksonLopez.Security.Abstractions.csproj"
+            "src/EricksonLopez.Security/EricksonLopez.Security.csproj"
+            "src/EricksonLopez.Security.Analyzers/EricksonLopez.Security.Analyzers.csproj"
+            "src/EricksonLopez.Security.AspNetCore/EricksonLopez.Security.AspNetCore.csproj"
+            "src/EricksonLopez.Security.Aws/EricksonLopez.Security.Aws.csproj"
+            "src/EricksonLopez.Security.Azure/EricksonLopez.Security.Azure.csproj"
+            "src/EricksonLopez.Security.Cryptography/EricksonLopez.Security.Cryptography.csproj"
+            "src/EricksonLopez.Security.Cryptography.Pkcs11/EricksonLopez.Security.Cryptography.Pkcs11.csproj"
+            "src/EricksonLopez.Security.Cryptography.XmlDSig/EricksonLopez.Security.Cryptography.XmlDSig.csproj"
+            "src/EricksonLopez.Security.GoogleCloud/EricksonLopez.Security.GoogleCloud.csproj"
+            "src/EricksonLopez.Security.HashiCorpVault/EricksonLopez.Security.HashiCorpVault.csproj"
+            "src/EricksonLopez.Security.Mediator/EricksonLopez.Security.Mediator.csproj"
+            "src/EricksonLopez.Security.Mfa/EricksonLopez.Security.Mfa.csproj"
+            "src/EricksonLopez.Security.Network/EricksonLopez.Security.Network.csproj"
+            "src/EricksonLopez.Security.OpenTelemetry/EricksonLopez.Security.OpenTelemetry.csproj"
+            "src/EricksonLopez.Security.Pki/EricksonLopez.Security.Pki.csproj"
+            "src/EricksonLopez.Security.Privacy.Hibp/EricksonLopez.Security.Privacy.Hibp.csproj"
+            "src/EricksonLopez.Security.Saml2/EricksonLopez.Security.Saml2.csproj"
+            "src/EricksonLopez.Security.Testing/EricksonLopez.Security.Testing.csproj"
+            "src/EricksonLopez.Security.WebAuthn.Fido2/EricksonLopez.Security.WebAuthn.Fido2.csproj"
+            "src/EricksonLopez.Security.WebAuthn.Fido2.Mds3/EricksonLopez.Security.WebAuthn.Fido2.Mds3.csproj"
+            "src/EricksonLopez.Security.ZeroTrust/EricksonLopez.Security.ZeroTrust.csproj"
+            "src/EricksonLopez.Security.ZeroTrust.PostgreSql/EricksonLopez.Security.ZeroTrust.PostgreSql.csproj"
+          )
 
-      # ─── Sigstore Provenance Attestation ────────────────────────────────────
-      - name: Attest Build Provenance (Sigstore)
-        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+          for PROJ in "${PROJECTS[@]}"; do
+            dotnet pack "$PROJ" "${PACK_ARGS[@]}"
+          done
+
+          echo "Packed 23 packages:"
+          ls -la ./nupkgs/
+
+      - name: Shred temporary Strong Name key override from runner disk
+        if: always()
+        env:
+          SNK_KEY: ${{ secrets.SNK_KEY }}
+        run: |
+          if [ -n "$SNK_KEY" ]; then
+            shred -u -z EricksonLopez.snk 2>/dev/null || rm -f EricksonLopez.snk
+            git checkout -- EricksonLopez.snk
+          fi
+
+      - name: Upload packed NuGet artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          subject-path: "./artifacts/*.nupkg"
+          name: nuget-packages-${{ github.run_id }}
+          path: |
+            ./nupkgs/*.nupkg
+            ./nupkgs/*.snupkg
+          if-no-files-found: error
+          retention-days: 7
 
-      # ─── NuGet.org publish via OIDC ─────────────────────────────────────────
+  # ─── Job 4: Protected Environment SLSA Provenance & NuGet OIDC Publish ─────
+  publish:
+    name: Attest & Publish to NuGet.org
+    needs: [build-and-pack]
+    runs-on: ubuntu-latest
+    environment: nuget-release
+    permissions:
+      id-token: write
+      contents: write
+      attestations: write
+
+    steps:
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Download packed NuGet artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget-packages-${{ github.run_id }}
+          path: ./nupkgs
+
+      - name: Generate Sigstore SLSA v1.0 Provenance Attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ./nupkgs/*.nupkg
+            ./nupkgs/*.snupkg
+
       - name: NuGet login (OIDC)
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         id: login
@@ -192,49 +268,55 @@ jobs:
           user: ericksonlopezf
 
       - name: Publish Packages to NuGet.org
-        run: >
-          dotnet nuget push ./artifacts/*.nupkg
-          --api-key ${{ steps.login.outputs.NUGET_API_KEY }}
-          --source https://api.nuget.org/v3/index.json
-          --skip-duplicate
+        env:
+          NUGET_OIDC_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "./nupkgs/*.nupkg" \
+            --api-key "$NUGET_OIDC_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
 
-      # ─── GitHub Release ──────────────────────────────────────────────────────
       - name: Create GitHub Release (tag-triggered only)
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.version != '')
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
-          tag_name: v${{ steps.version.outputs.VERSION }}
-          name: Release ${{ steps.version.outputs.VERSION }}
+          tag_name: v${{ needs.build-and-pack.outputs.version }}
+          name: Release ${{ needs.build-and-pack.outputs.version }}
           generate_release_notes: false
           body: |
-            ## Ecosystem Packages in this release
+            ## Ecosystem Packages in this release (23 Packages)
 
             | Package | Version |
             |---------|---------|
-            | `EricksonLopez.Security.Abstractions` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.Analyzers` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.AspNetCore` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.Aws` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.Azure` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.Cryptography` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.Cryptography.Pkcs11` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.Cryptography.XmlDSig` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.GoogleCloud` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.HashiCorpVault` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.Mfa` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.Network` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.OpenTelemetry` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.Pki` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.Privacy.Hibp` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.Saml2` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.Testing` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.WebAuthn.Fido2` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Security.ZeroTrust` | `${{ steps.version.outputs.VERSION }}` |
+            | `EricksonLopez.Security.Abstractions` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Analyzers` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.AspNetCore` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Aws` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Azure` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Cryptography` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Cryptography.Pkcs11` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Cryptography.XmlDSig` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.GoogleCloud` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.HashiCorpVault` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Mediator` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Mfa` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Network` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.OpenTelemetry` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Pki` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Privacy.Hibp` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Saml2` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.Testing` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.WebAuthn.Fido2` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.ZeroTrust` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Security.ZeroTrust.PostgreSql` | `${{ needs.build-and-pack.outputs.version }}` |
 
             ---
 
             For detailed changes, see [CHANGELOG.md](https://github.com/ericksonlopezf/dotnet-security/blob/${{ github.ref_name }}/CHANGELOG.md).
-          files: ./artifacts/*.nupkg
+          files: |
+            ./nupkgs/*.nupkg
+            ./nupkgs/*.snupkg
           draft: false
+          prerelease: ${{ contains(needs.build-and-pack.outputs.version, '-') }}

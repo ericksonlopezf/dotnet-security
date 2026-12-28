@@ -3,15 +3,14 @@
 namespace EricksonLopez.Security.Azure.Tests;
 
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using global::Azure.Core;
-using global::Azure.Security.KeyVault.Secrets;
 using AwesomeAssertions;
 using EricksonLopez.Security.Abstractions.KeyManagement;
 using EricksonLopez.Security.Abstractions.Primitives;
 using EricksonLopez.Security.Azure;
+using global::Azure.Core;
+using global::Azure.Security.KeyVault.Secrets;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -27,11 +26,28 @@ public sealed class AzureKeyVaultKeyStoreMetadataParserTests
     }
 
     [Fact]
-    public async Task KeyStore_VaultUriConstructor_UsesConfiguredCredential()
+    public async Task KeyStore_VaultUriConstructor_WithKekName_UsesConfiguredCredential()
     {
         var options = new AzureKeyVaultOptions
         {
             VaultUri = new Uri("https://custom-vault.vault.azure.net/"),
+            KeyEncryptionKeyName = "master-kek",
+            Credential = new ThrowingTokenCredential()
+        };
+
+        using var store = new AzureKeyVaultKeyStore(Options.Create(options));
+        var act = async () => await store.GetKeyAsync(KeyIdentifier.Prefixed("k1"), KeyVersion.Initial);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("ThrowingTokenCredential invoked");
+    }
+
+    [Fact]
+    public async Task KeyStore_KeyEncryptionKeyIdConstructor_UsesConfiguredCredential()
+    {
+        var options = new AzureKeyVaultOptions
+        {
+            VaultUri = new Uri("https://custom-vault.vault.azure.net/"),
+            KeyEncryptionKeyId = new Uri("https://custom-vault.vault.azure.net/keys/master-kek"),
             Credential = new ThrowingTokenCredential()
         };
 
@@ -57,7 +73,7 @@ public sealed class AzureKeyVaultKeyStoreMetadataParserTests
     }
 
     [Fact]
-    public void ParseMetadataFromProperties_AllTagsPresent_MapsPropertiesAccurately()
+    public void TryParseMetadataFromProperties_AllTagsPresent_MapsPropertiesAccurately()
     {
         var props = SecretModelFactory.SecretProperties(name: "test-secret");
         var fixedCreated = new DateTimeOffset(2020, 5, 10, 12, 0, 0, TimeSpan.Zero);
@@ -73,9 +89,16 @@ public sealed class AzureKeyVaultKeyStoreMetadataParserTests
         props.Tags["ExpiresAtUtc"] = fixedExpires.ToString("O");
         props.Tags["RevokedAtUtc"] = fixedRevoked.ToString("O");
 
-        var meta = AzureKeyVaultKeyStore.ParseMetadataFromProperties(props, null, null);
+        var ok = AzureKeyVaultKeyStore.TryParseMetadataFromProperties(
+            props,
+            new KeyIdentifier("custom-key"),
+            new KeyVersion(42),
+            out var meta,
+            out var error);
 
-        meta.KeyId.Value.Should().StartWith("custom-key-");
+        ok.Should().BeTrue();
+        error.Should().BeEmpty();
+        meta.KeyId.Value.Should().Be("custom-key");
         meta.Version.Value.Should().Be(42);
         meta.Purpose.Should().Be(KeyPurpose.Signing);
         meta.Status.Should().Be(KeyStatus.Destroyed);
@@ -86,95 +109,70 @@ public sealed class AzureKeyVaultKeyStoreMetadataParserTests
     }
 
     [Fact]
-    public void ParseMetadataFromProperties_VersionBranches()
+    public void TryParseMetadataFromProperties_MissingOrCorruptedTags_FailClosed()
     {
-        var props = SecretModelFactory.SecretProperties(name: "v1");
-        var fallbackVersion = new KeyVersion(99);
-        var meta = AzureKeyVaultKeyStore.ParseMetadataFromProperties(props, null, fallbackVersion);
-        meta.Version.Should().Be(fallbackVersion);
+        var created = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-        // Invalid version string uses fallback
-        var propsInvalid = SecretModelFactory.SecretProperties(name: "v2");
-        propsInvalid.Tags["Version"] = "not-an-int";
-        var metaInvalid = AzureKeyVaultKeyStore.ParseMetadataFromProperties(propsInvalid, null, fallbackVersion);
-        metaInvalid.Version.Should().Be(fallbackVersion);
+        SecretProperties CreateValidProps()
+        {
+            var p = SecretModelFactory.SecretProperties(name: "valid", createdOn: created);
+            p.Tags["KeyId"] = "valid-key";
+            p.Tags["Version"] = "1";
+            p.Tags["Purpose"] = "Encryption";
+            p.Tags["Status"] = "Active";
+            p.Tags["AlgorithmId"] = "AES-256-GCM";
+            return p;
+        }
 
-        // Without fallbackVersion -> KeyVersion.Initial
-        var metaInitial = AzureKeyVaultKeyStore.ParseMetadataFromProperties(props, null, null);
-        metaInitial.Version.Should().Be(KeyVersion.Initial);
-    }
+        // 1. Missing KeyId
+        var missingKeyId = CreateValidProps();
+        missingKeyId.Tags.Remove("KeyId");
+        AzureKeyVaultKeyStore.TryParseMetadataFromProperties(missingKeyId, null, null, out _, out _).Should().BeFalse();
 
-    [Fact]
-    public void ParseMetadataFromProperties_KeyIdBranches()
-    {
-        // Missing KeyId with fallback
-        var props1 = SecretModelFactory.SecretProperties(name: "s1");
-        var fallbackId = KeyIdentifier.Prefixed("fallback-id");
-        var meta1 = AzureKeyVaultKeyStore.ParseMetadataFromProperties(props1, fallbackId, null);
-        meta1.KeyId.Should().Be(fallbackId);
+        // 2. Mismatched KeyId
+        var mismatchKeyId = CreateValidProps();
+        AzureKeyVaultKeyStore.TryParseMetadataFromProperties(mismatchKeyId, new KeyIdentifier("other-key"), null, out _, out _).Should().BeFalse();
 
-        // Missing KeyId without fallback
-        var meta2 = AzureKeyVaultKeyStore.ParseMetadataFromProperties(props1, null, null);
-        meta2.KeyId.Value.Should().StartWith("unknown-");
+        // 3. Invalid Version
+        var badVersion = CreateValidProps();
+        badVersion.Tags["Version"] = "not-int";
+        AzureKeyVaultKeyStore.TryParseMetadataFromProperties(badVersion, null, null, out _, out _).Should().BeFalse();
 
-        // Whitespace KeyId uses fallback
-        var propsWhitespace = SecretModelFactory.SecretProperties(name: "sw");
-        propsWhitespace.Tags["KeyId"] = "   ";
-        var fallbackWs = KeyIdentifier.Prefixed("fallback-from-ws");
-        var meta3 = AzureKeyVaultKeyStore.ParseMetadataFromProperties(propsWhitespace, fallbackWs, null);
-        meta3.KeyId.Should().Be(fallbackWs);
-    }
+        // 4. Mismatched Version
+        var mismatchVersion = CreateValidProps();
+        AzureKeyVaultKeyStore.TryParseMetadataFromProperties(mismatchVersion, null, new KeyVersion(2), out _, out _).Should().BeFalse();
 
-    [Fact]
-    public void ParseMetadataFromProperties_StatusAndEnabledBranches()
-    {
-        // No status tag, Enabled = true -> Active
-        var propsTrue = SecretModelFactory.SecretProperties(name: "st1");
-        propsTrue.Enabled = true;
-        var metaActive = AzureKeyVaultKeyStore.ParseMetadataFromProperties(propsTrue, null, null);
-        metaActive.Status.Should().Be(KeyStatus.Active);
+        // 5. Missing or numeric undefined Purpose
+        var badPurpose = CreateValidProps();
+        badPurpose.Tags["Purpose"] = "999";
+        AzureKeyVaultKeyStore.TryParseMetadataFromProperties(badPurpose, null, null, out _, out _).Should().BeFalse();
 
-        // No status tag, Enabled = false -> Retired
-        var propsFalse = SecretModelFactory.SecretProperties(name: "st2");
-        propsFalse.Enabled = false;
-        var metaRetired = AzureKeyVaultKeyStore.ParseMetadataFromProperties(propsFalse, null, null);
-        metaRetired.Status.Should().Be(KeyStatus.Retired);
+        // 6. Missing or numeric undefined Status
+        var badStatus = CreateValidProps();
+        badStatus.Tags.Remove("Status");
+        AzureKeyVaultKeyStore.TryParseMetadataFromProperties(badStatus, null, null, out _, out _).Should().BeFalse();
 
-        // No status tag, Enabled = null -> Retired
-        var propsNull = SecretModelFactory.SecretProperties(name: "st3");
-        propsNull.Enabled = null;
-        var metaNull = AzureKeyVaultKeyStore.ParseMetadataFromProperties(propsNull, null, null);
-        metaNull.Status.Should().Be(KeyStatus.Retired);
-    }
+        // 7. Missing AlgorithmId
+        var badAlg = CreateValidProps();
+        badAlg.Tags["AlgorithmId"] = "   ";
+        AzureKeyVaultKeyStore.TryParseMetadataFromProperties(badAlg, null, null, out _, out _).Should().BeFalse();
 
-    [Fact]
-    public void ParseMetadataFromProperties_AlgorithmBranches()
-    {
-        // Missing algorithm tag defaults to AES-256-GCM
-        var propsDefault = SecretModelFactory.SecretProperties(name: "alg1");
-        var metaDefault = AzureKeyVaultKeyStore.ParseMetadataFromProperties(propsDefault, null, null);
-        metaDefault.AlgorithmId.Should().Be("AES-256-GCM");
+        // 8. Missing CreatedAtUtc and CreatedOn
+        var noCreated = SecretModelFactory.SecretProperties(name: "no-created");
+        noCreated.Tags["KeyId"] = "valid-key";
+        noCreated.Tags["Version"] = "1";
+        noCreated.Tags["Purpose"] = "Encryption";
+        noCreated.Tags["Status"] = "Active";
+        noCreated.Tags["AlgorithmId"] = "AES-256-GCM";
+        AzureKeyVaultKeyStore.TryParseMetadataFromProperties(noCreated, null, null, out _, out _).Should().BeFalse();
 
-        // Whitespace algorithm tag defaults to AES-256-GCM
-        var propsWs = SecretModelFactory.SecretProperties(name: "alg2");
-        propsWs.Tags["AlgorithmId"] = "  \t ";
-        var metaWs = AzureKeyVaultKeyStore.ParseMetadataFromProperties(propsWs, null, null);
-        metaWs.AlgorithmId.Should().Be("AES-256-GCM");
+        // 9. Malformed ExpiresAtUtc / RevokedAtUtc
+        var badExpires = CreateValidProps();
+        badExpires.Tags["ExpiresAtUtc"] = "not-a-date";
+        AzureKeyVaultKeyStore.TryParseMetadataFromProperties(badExpires, null, null, out _, out _).Should().BeFalse();
 
-        // Custom algorithm tag respected
-        var propsCustom = SecretModelFactory.SecretProperties(name: "alg3");
-        propsCustom.Tags["AlgorithmId"] = "CHACHA20-POLY1305";
-        var metaCustom = AzureKeyVaultKeyStore.ParseMetadataFromProperties(propsCustom, null, null);
-        metaCustom.AlgorithmId.Should().Be("CHACHA20-POLY1305");
-    }
-
-    [Fact]
-    public void ParseMetadataFromProperties_CreatedOnFallback()
-    {
-        var created = DateTimeOffset.UtcNow.AddDays(-10);
-        var props = SecretModelFactory.SecretProperties(name: "c1", createdOn: created);
-
-        var meta = AzureKeyVaultKeyStore.ParseMetadataFromProperties(props, null, null);
-        meta.CreatedAtUtc.Should().Be(created);
+        var badRevoked = CreateValidProps();
+        badRevoked.Tags["RevokedAtUtc"] = "not-a-date";
+        AzureKeyVaultKeyStore.TryParseMetadataFromProperties(badRevoked, null, null, out _, out _).Should().BeFalse();
     }
 }

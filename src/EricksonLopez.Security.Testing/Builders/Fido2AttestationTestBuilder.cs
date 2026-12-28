@@ -13,6 +13,9 @@ using EricksonLopez.Security.WebAuthn.Fido2.Models;
 /// <summary>
 /// Provides a fluent test builder for constructing synthetic FIDO2/WebAuthn attestation payloads, keys, and statements.
 /// </summary>
+/// <remarks>
+/// <c>WARNING — TEST DOUBLE ONLY (INV-24):</c> Generates ephemeral synthetic attestation fixtures exclusively for automated tests.
+/// </remarks>
 public sealed class Fido2AttestationTestBuilder
 {
     private CoseEllipticCurve _curve = CoseEllipticCurve.P256;
@@ -46,7 +49,7 @@ public sealed class Fido2AttestationTestBuilder
     /// <summary>Sets the credential identifier.</summary>
     /// <param name="credentialId">The credential identifier bytes.</param>
     /// <returns>The builder instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="credentialId"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="credentialId"/> is <see langword="null"/>.</exception>
     public Fido2AttestationTestBuilder WithCredentialId(byte[] credentialId)
     {
         _credentialId = credentialId ?? throw new ArgumentNullException(nameof(credentialId));
@@ -96,7 +99,7 @@ public sealed class Fido2AttestationTestBuilder
     /// <summary>Sets the client data hash.</summary>
     /// <param name="clientDataHash">The client data hash bytes.</param>
     /// <returns>The builder instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="clientDataHash"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="clientDataHash"/> is <see langword="null"/>.</exception>
     public Fido2AttestationTestBuilder WithClientDataHash(byte[] clientDataHash)
     {
         _clientDataHash = clientDataHash ?? throw new ArgumentNullException(nameof(clientDataHash));
@@ -329,7 +332,7 @@ public sealed class Fido2AttestationTestBuilder
     /// <param name="fmt">The attestation statement format (defaults to "none").</param>
     /// <param name="customAttStmtWriter">The optional custom writer for the attStmt map.</param>
     /// <returns>The CBOR encoded attestation object bytes.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="authData"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="authData"/> is <see langword="null"/>.</exception>
     public static byte[] BuildCborAttestationObject(byte[] authData, string fmt = "none", Action<CborWriter>? customAttStmtWriter = null)
     {
         ArgumentNullException.ThrowIfNull(authData);

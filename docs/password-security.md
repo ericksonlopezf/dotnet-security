@@ -8,11 +8,12 @@
 
 | Algorithm | Default Parameters | Format Prefix | Native AOT | Substrate Details |
 |---|---|---|---|---|
-| **PBKDF2-HMAC-SHA512** (Default) | 210,000 iterations, 128-bit salt, 256-bit key | `$pbkdf2-sha512$` | 100% Native In-Box | Native .NET BCL `Rfc2898DeriveBytes.Pbkdf2` |
-| **Argon2id** | 64MB memory (`m=65536`), 3 iterations (`t=3`), 4 parallelism (`p=4`) | `$argon2id$` | 100% In-Box / Managed | Modular crypt format. In v1.x, uses PBKDF2-HMAC-SHA512 substrate (`t × 70,000` = 210k iterations); `m` and `p` reserve the format slot for v2.x native RFC 9106 per [ADR-024](./adr/adr-024-argon2id-hasher-implementation-strategy.md) |
+| **PBKDF2-HMAC-SHA512** (Default Primary) | 210,000 iterations, 128-bit salt, 256-bit key | `$pbkdf2-sha512$` | 100% Native In-Box | Native .NET BCL `Rfc2898DeriveBytes.Pbkdf2` (`IsMemoryHard => false`) |
+| **Argon2id** (`ADR-031`) | 64 MiB memory (`m=65536`), 3 iterations (`t=3`), 4 parallelism (`p=4`) | `$argon2id$` | ✅ Verified (`AotSmokeTest`) | Genuine memory-hard RFC 9106 Argon2id via `Konscious.Security.Cryptography.Argon2` (`IsMemoryHard => true`, [ADR-031](./adr/adr-031-konscious-argon2id-rfc9106-adoption.md)) |
+| **Legacy PBKDF2** (`ADR-030`) | Migration verification only (always signals rehash) | `$legacy-pbkdf2$` | 100% Native In-Box | Segregated legacy format verifier ([ADR-030](./adr/adr-030-explicit-legacy-pbkdf2-password-hasher-format-segregation.md)) |
 
 > [!NOTE]
-> **Argon2id Cryptographic Substrate (ADR-024)**: Because .NET's BCL does not include an in-box RFC 9106 Argon2id implementation without native C dependencies (`libargon2`), `Argon2idPasswordHasher` formats hashes with `$argon2id$v=19$m=65536,t=3,p=4$...` while executing PBKDF2-HMAC-SHA512 under the hood. This maintains full Native AOT compatibility and zero external binary dependencies while preparing the database for transparent upgrade in v2.x.
+> **Genuine Memory-Hard Argon2id (`ADR-031`)**: Superseding historical [ADR-024](./adr/adr-024-argon2id-hasher-implementation-strategy.md), `Argon2idPasswordHasher` implements true RFC 9106 memory-hard key derivation (`64 MiB` memory matrix, `3` passes, `4` lanes by default) via `Konscious.Security.Cryptography.Argon2` and exposes `IsMemoryHard => true`. `AddEricksonLopezSecurity()` registers `Pbkdf2PasswordHasher` (`210,000` SHA-512 iterations) as the zero-external-allocation primary default and `Argon2idPasswordHasher` + `LegacyPbkdf2PasswordHasher` as additional verifiers; see §3 below to promote `Argon2idPasswordHasher` to primary.
 
 ---
 
@@ -87,7 +88,7 @@ services.AddSingleton<IPasswordHasher>(sp =>
 
 ### Legacy PBKDF2 Migration (`LegacyPbkdf2PasswordHasher`)
 
-Per [**ADR-030**](./adr/adr-030-explicit-legacy-pbkdf2-password-hasher-format-segregation.md), `LegacyPbkdf2PasswordHasher` provides backward compatibility for legacy `$argon2id$` and `$legacy-pbkdf2$` hashes, resolving SEC-005. It verifies older hashes and signals `SuccessRehashNeeded` so the application can upgrade user hashes to the current primary algorithm on next login.
+Per [**ADR-030**](./adr/adr-030-explicit-legacy-pbkdf2-password-hasher-format-segregation.md), `LegacyPbkdf2PasswordHasher` provides backward compatibility strictly for segregated `$legacy-pbkdf2$` (and legacy `$pbkdf2$`) hashes, while genuine `$argon2id$` hashes are verified directly by `Argon2idPasswordHasher` ([ADR-031](./adr/adr-031-konscious-argon2id-rfc9106-adoption.md)). `LegacyPbkdf2PasswordHasher` always signals `SuccessRehashNeeded` so the application upgrades legacy hashes to the current primary algorithm on next login.
 
 ### ASP.NET Core Identity Drop-In Bridge
 

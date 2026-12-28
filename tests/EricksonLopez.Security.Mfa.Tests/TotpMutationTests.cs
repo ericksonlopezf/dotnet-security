@@ -10,7 +10,7 @@ using Xunit;
 
 public sealed class TotpMutationTests
 {
-    private const string Secret = "JBSWY3DPEHPK3PXP";
+    private const string Secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
     [Fact]
     public void VerifyCode_ReplayWithinSameTimeStepAtDifferentSeconds_IsBlocked()
@@ -176,7 +176,7 @@ public sealed class TotpMutationTests
         // Advance by only 100ms (< 1s throttle)
         fakeTime.Advance(TimeSpan.FromMilliseconds(100));
 
-        const string distinctSecret = "HXDMVJECJJWSRB3H";
+        const string distinctSecret = "HXDMVJECJJWSRB3HHXDMVJECJJWSRB3H";
         var code2 = service.ComputeCode(distinctSecret, fakeTime.GetUtcNow(), options);
         // Adding 10th code reaches exactly MaxConsumedCodesCapacity (10).
         // Since Count < Max (10 < 10) is FALSE, throttle is bypassed and pruning runs!
@@ -223,7 +223,7 @@ public sealed class TotpMutationTests
         fakeTime.Advance(TimeSpan.FromMilliseconds(200));
 
         // Use a distinct secret so it is not rejected as a replay of code1
-        const string secret2 = "HXDMVJECJJWSRB3H";
+        const string secret2 = "HXDMVJECJJWSRB3HHXDMVJECJJWSRB3H";
         var tNow = fakeTime.GetUtcNow();
         var code3 = service.ComputeCode(secret2, tNow, options);
         service.VerifyCode(secret2, code3, tNow, options).Should().BeTrue();
@@ -233,7 +233,7 @@ public sealed class TotpMutationTests
 
         // Advance past 1 second (1500 ms) and verify: pruning runs and clears
         fakeTime.Advance(TimeSpan.FromMilliseconds(1500));
-        const string secret3 = "GEZDGNBVGY3TQOJQ";
+        const string secret3 = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
         var tAfter = fakeTime.GetUtcNow();
         var code4 = service.ComputeCode(secret3, tAfter, options);
         service.VerifyCode(secret3, code4, tAfter, options).Should().BeTrue();
@@ -378,20 +378,22 @@ public sealed class TotpMutationTests
     }
 
     [Fact]
-    public void VerifyCode_EmptyDecodedSecret_ReturnsFalse()
+    public void VerifyCode_InvalidPaddingOrShortDecodedSecret_ReturnsFalse()
     {
-        // Kills Mutant: TotpService.cs line 174 (secretBytes.Length == 0 -> return false)
         var service = new TotpService();
         service.VerifyCode("====", "123456").Should().BeFalse();
+        service.VerifyCode("JBSWY3DPEHPK3PXP", "123456").Should().BeFalse();
     }
 
     [Fact]
-    public void ComputeCode_EmptyDecodedSecret_ThrowsArgumentException()
+    public void ComputeCode_EmptyOrShortDecodedSecret_ThrowsArgumentException()
     {
-        // Kills Mutant: TotpService.cs line 117 (throw new ArgumentException("Secret key cannot be empty or zero bytes."))
         var service = new TotpService();
-        var ex = Assert.Throws<ArgumentException>(() => service.ComputeCode("====", DateTimeOffset.UtcNow));
+        var ex = Assert.Throws<ArgumentException>(() => service.ComputeCode(string.Empty, DateTimeOffset.UtcNow));
         ex.Message.Should().Contain("Secret key cannot be empty or zero bytes.");
+
+        var shortEx = Assert.Throws<ArgumentException>(() => service.ComputeCode("JBSWY3DPEHPK3PXP", DateTimeOffset.UtcNow));
+        shortEx.Message.Should().Contain("Secret key must be at least 16 bytes (128 bits).");
     }
 
     [Fact]
@@ -430,7 +432,7 @@ public sealed class TotpMutationTests
         // With (< 1s), (1s < 1s) is false -> throttle does NOT trigger -> pruning runs!
         // With (<= 1s), (1s <= 1s) is true -> throttle WOULD trigger -> pruning would be skipped!
         fakeTime.Advance(TimeSpan.FromSeconds(1));
-        const string secret2 = "HXDMVJECJJWSRB3H";
+        const string secret2 = "HXDMVJECJJWSRB3HHXDMVJECJJWSRB3H";
         var tNow = fakeTime.GetUtcNow();
         var code2 = service.ComputeCode(secret2, tNow, options);
         service.VerifyCode(secret2, code2, tNow, options).Should().BeTrue();
@@ -471,7 +473,7 @@ public sealed class TotpMutationTests
         // When count == MaxCapacity (50,000):
         // Original: (50000 < 50000) is FALSE -> throttle bypassed -> prune executes!
         // Mutant: (50000 <= 50000) is TRUE -> throttle triggers -> prune skipped -> fails-closed!
-        const string secret2 = "HXDMVJECJJWSRB3H";
+        const string secret2 = "HXDMVJECJJWSRB3HHXDMVJECJJWSRB3H";
         var tNow = fakeTime.GetUtcNow();
         var code2 = service.ComputeCode(secret2, tNow, options);
         service.VerifyCode(secret2, code2, tNow, options).Should().BeTrue("at capacity limit, throttle must be bypassed to prune expired entries");

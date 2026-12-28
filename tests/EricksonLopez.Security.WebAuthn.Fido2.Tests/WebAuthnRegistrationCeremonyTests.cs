@@ -246,7 +246,8 @@ public sealed class WebAuthnRegistrationCeremonyTests
         var clientDataJson = Encoding.UTF8.GetBytes(
             $"{{\"type\":\"webauthn.create\",\"challenge\":\"{challengeB64}\",\"origin\":\"https://localhost:5001\"}}");
 
-        var authDataBuffer = new byte[37 + 16 + 2 + 1 + 10];
+        var coseBytes = WebAuthnTestContext.EncodeValidEs256CoseKey();
+        var authDataBuffer = new byte[37 + 16 + 2 + 1 + coseBytes.Length];
         var rpIdHash = SHA256.HashData(Encoding.UTF8.GetBytes("localhost"));
         Buffer.BlockCopy(rpIdHash, 0, authDataBuffer, 0, 32);
         authDataBuffer[32] = (byte)AuthenticatorDataFlags.AttestedCredentialData; // UP is NOT set
@@ -255,15 +256,7 @@ public sealed class WebAuthnRegistrationCeremonyTests
         Buffer.BlockCopy(aaguid.ToByteArray(bigEndian: true), 0, authDataBuffer, 37, 16);
         BinaryPrimitives.WriteUInt16BigEndian(authDataBuffer.AsSpan(53, 2), 1);
         authDataBuffer[55] = 0x01;
-
-        var writer = new CborWriter(CborConformanceMode.Lax);
-        writer.WriteStartMap(2);
-        writer.WriteInt32(1);
-        writer.WriteInt32((int)CoseKeyType.Ec2);
-        writer.WriteInt32(3);
-        writer.WriteInt32((int)CoseAlgorithmIdentifier.ES256);
-        writer.WriteEndMap();
-        Buffer.BlockCopy(writer.Encode(), 0, authDataBuffer, 56, writer.Encode().Length);
+        Buffer.BlockCopy(coseBytes, 0, authDataBuffer, 56, coseBytes.Length);
 
         var attWriter = new CborWriter(CborConformanceMode.Lax);
         attWriter.WriteStartMap(3);
@@ -292,14 +285,7 @@ public sealed class WebAuthnRegistrationCeremonyTests
             $"{{\"type\":\"webauthn.create\",\"challenge\":\"{challengeB64}\",\"origin\":\"https://localhost:5001\"}}");
 
         var credId = new byte[] { 1, 2, 3, 4 };
-        var writer = new CborWriter(CborConformanceMode.Lax);
-        writer.WriteStartMap(2);
-        writer.WriteInt32(1);
-        writer.WriteInt32((int)CoseKeyType.Ec2);
-        writer.WriteInt32(3);
-        writer.WriteInt32((int)CoseAlgorithmIdentifier.ES256);
-        writer.WriteEndMap();
-        var coseBytes = writer.Encode();
+        var coseBytes = WebAuthnTestContext.EncodeValidEs256CoseKey();
 
         var authDataBuffer = new byte[37 + 16 + 2 + credId.Length + coseBytes.Length];
         var wrongRpIdHash = SHA256.HashData(Encoding.UTF8.GetBytes("wrong.rp.com"));
@@ -377,7 +363,7 @@ public sealed class WebAuthnRegistrationCeremonyTests
     }
 
     [Fact]
-    public async Task VerifyRegistrationAsync_AttStmtWithResponseByteString_Succeeds()
+    public async Task VerifyRegistrationAsync_NoneFormatWithNonEmptyAttStmt_FailsClosed()
     {
         var challenge = new byte[32];
         var challengeB64 = Convert.ToBase64String(challenge).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -402,7 +388,7 @@ public sealed class WebAuthnRegistrationCeremonyTests
         var rawResponse = new AuthenticatorAttestationRawResponse("1", [1], clientDataJson, attWriter.Encode());
         var result = await _service.VerifyRegistrationAsync(rawResponse, challenge, [1]);
 
-        result.IsSuccess.Should().BeTrue();
+        result.IsFailure.Should().BeTrue();
     }
 
     [Fact]
@@ -432,6 +418,7 @@ public sealed class WebAuthnRegistrationCeremonyTests
     [Fact]
     public async Task VerifyRegistrationAsync_WhenCrossOriginIsTrue_ReturnsExpectedResult()
     {
+        _options.AllowCrossOrigin = true;
         var challenge = new byte[32];
         var challengeB64 = Convert.ToBase64String(challenge).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var clientDataJson = Encoding.UTF8.GetBytes(

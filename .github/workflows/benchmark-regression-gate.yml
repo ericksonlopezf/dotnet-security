@@ -3,7 +3,7 @@ name: Benchmark Regression Gate
 
 # --- Purpose -----------------------------------------------------------------
 # Runs BenchmarkDotNet against the PR branch and validates against strict gates:
-#   1. Heap Invariant: Zero-allocation on hot path combinators (0 B allocated).
+#   1. Heap Invariant: Zero-allocation on hot-path Span combinators (0 B allocated).
 #   2. Latency Threshold: Mean latency regression must not exceed 5% vs baseline.
 # -----------------------------------------------------------------------------
 
@@ -21,6 +21,13 @@ on:
         default: "5"
         type: string
 
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-regression-gate-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   DOTNET_NOLOGO: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
@@ -30,6 +37,8 @@ jobs:
   benchmark-gate:
     name: Benchmark Regression Check
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 45
 
     steps:
@@ -41,20 +50,14 @@ jobs:
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: |
-            8.0.x
-            9.0.x
             10.0.x
 
-      - name: Restore Strong Name key
-        env:
-          SNK_KEY: ${{ secrets.SNK_KEY }}
-        run: |
-          if [ -n "$SNK_KEY" ]; then
-            echo "$SNK_KEY" | tr -d '\n\r ' | base64 --decode > EricksonLopez.snk
-          fi
+      - name: Run Benchmark Gate Unit Tests
+        shell: pwsh
+        run: ./scripts/verify-benchmark-gate.test.ps1
 
-      - name: Restore dependencies
-        run: dotnet restore EricksonLopez.Security.slnx
+      - name: Restore dependencies (locked mode)
+        run: dotnet restore EricksonLopez.Security.slnx --locked-mode
 
       - name: Build (Release)
         run: dotnet build EricksonLopez.Security.slnx --no-restore --configuration Release
@@ -75,6 +78,9 @@ jobs:
       - name: Evaluate Benchmark Regression Gate
         shell: pwsh
         run: |
+          if ($env:REGRESSION_THRESHOLD -notmatch '^[0-9]+(\.[0-9]+)?$') {
+            throw "Invalid regression threshold '$($env:REGRESSION_THRESHOLD)'. Expected positive numeric percentage."
+          }
           ./scripts/verify-benchmark-gate.ps1 `
             -ReportDir ./benchmarks/pr-results `
             -BaselinePath ./benchmarks/results/baseline.json `

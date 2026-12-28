@@ -156,21 +156,48 @@ public sealed class AbacPolicyEngineTests
 
         var context = new AbacContext();
 
-        // Direct policy evaluations returning Indeterminate, preventing subsequentPermitRule from granting access
+        // Direct policy evaluations returning Indeterminate, preventing subsequentPermitRule from granting access in DenyOverrides & FirstApplicable
         var decDeny = AbacPolicyEngine.Instance.Evaluate(context, [policyDeny]);
         decDeny.Status.Should().Be(AbacDecisionStatus.Deny);
         decDeny.IsPermitted.Should().BeFalse();
         decDeny.Reason.Should().Contain("DB Down");
 
-        var decPermit = AbacPolicyEngine.Instance.Evaluate(context, [policyPermit]);
-        decPermit.Status.Should().Be(AbacDecisionStatus.Deny);
-        decPermit.IsPermitted.Should().BeFalse();
-        decPermit.Reason.Should().Contain("DB Down");
-
         var decFirst = AbacPolicyEngine.Instance.Evaluate(context, [policyFirst]);
         decFirst.Status.Should().Be(AbacDecisionStatus.Deny);
         decFirst.IsPermitted.Should().BeFalse();
         decFirst.Reason.Should().Contain("DB Down");
+
+        // Per XACML 3.0 §C.3, PermitOverrides allows a subsequent Permit rule to override an earlier indeterminate rule
+        var decPermit = AbacPolicyEngine.Instance.Evaluate(context, [policyPermit]);
+        decPermit.Status.Should().Be(AbacDecisionStatus.Permit);
+        decPermit.IsPermitted.Should().BeTrue();
+
+        var policyPermitNoOverride = new AbacPolicy("P2-NoOverride", [throwingRule], AbacCombiningAlgorithm.PermitOverrides);
+        var decPermitNoOverride = AbacPolicyEngine.Instance.Evaluate(context, [policyPermitNoOverride]);
+        decPermitNoOverride.Status.Should().Be(AbacDecisionStatus.Deny);
+        decPermitNoOverride.IsPermitted.Should().BeFalse();
+        decPermitNoOverride.Reason.Should().Contain("DB Down");
+
+        // Earlier matching Permit rule followed by a throwing Deny rule MUST still fail closed to Deny in DenyOverrides!
+        var throwingDenyRule = new AbacRule("FaultyDenyRule", AbacEffect.Deny, _ => throw new KeyNotFoundException("Missing required attribute"));
+        var permitThenThrowPolicy = new AbacPolicy("P-PermitThenThrow", [subsequentPermitRule, throwingDenyRule], AbacCombiningAlgorithm.DenyOverrides);
+        var decPermitThenThrow = AbacPolicyEngine.Instance.Evaluate(context, [permitThenThrowPolicy]);
+        decPermitThenThrow.Status.Should().Be(AbacDecisionStatus.Deny);
+        decPermitThenThrow.IsPermitted.Should().BeFalse();
+        decPermitThenThrow.Reason.Should().Contain("Missing required attribute");
+
+        // Null policy element or throwing Target predicate fails closed to Deny (never NullReferenceException!)
+        var nullPolicyDec = AbacPolicyEngine.Instance.Evaluate(context, [new AbacPolicy("P-Valid", [subsequentPermitRule]), null!]);
+        nullPolicyDec.Status.Should().Be(AbacDecisionStatus.Deny);
+        nullPolicyDec.IsPermitted.Should().BeFalse();
+
+        var throwingTargetPolicy = new AbacPolicy("P-TargetThrow", [subsequentPermitRule], target: _ => throw new InvalidOperationException("Target exploded"));
+        var targetThrowDec = AbacPolicyEngine.Instance.Evaluate(context, [new AbacPolicy("P-Valid", [subsequentPermitRule]), throwingTargetPolicy]);
+        targetThrowDec.Status.Should().Be(AbacDecisionStatus.Deny);
+        targetThrowDec.PolicyId.Should().Be("P-TargetThrow");
+        targetThrowDec.Reason.Should().Contain("Target exploded");
+
+        AbacPolicyEngine.EvaluatePolicy(context, null!).Status.Should().Be(AbacDecisionStatus.Indeterminate);
     }
 
     [Fact]

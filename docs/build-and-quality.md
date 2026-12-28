@@ -6,13 +6,13 @@
 
 ## 1. Build Lifecycle Overview
 
-The build, verification, and packaging lifecycle for `EricksonLopez.Security` enforces strict compilation and multi-tier quality gates across all 21 packable library projects (49 total projects in the solution):
+The build, verification, and packaging lifecycle for `EricksonLopez.Security` enforces strict compilation and multi-tier quality gates across all 23 packable library projects:
 
 ```mermaid
 graph TD
     Restore["1. Restore Dependencies\n(Central Package Management - CPM)"] --> Build["2. Solution Build\n(TreatWarningsAsErrors=true, EnableTrimAnalyzer=true)"]
-    Build --> Test["3. Automated Test Execution\n(Multi-TFM: net8.0, net9.0, net10.0 + Coverlet)"]
-    Test --> ArchTest["4. Clean Architecture Governance\n(NetArchTest Layer Boundary Enforcement)"]
+    Build --> Test["3. Automated Test Execution\n(.NET 10.0 LTS: net10.0 + Coverlet)"]
+    Test --> ArchTest["4. Clean Architecture Governance\n(BCL System.Reflection Layer Boundary Enforcement)"]
     ArchTest --> AotSmoke["5. Native AOT Smoke Test\n(Self-Contained Linux-x64 AOT Compilation)"]
     AotSmoke --> Stryker["6. Mutation Testing Gate\n(Stryker.NET Break Threshold: 95%, 100% Effective Score)"]
     Stryker --> Benchmarks["7. Zero-Allocation Benchmarks\n(BenchmarkDotNet Regression Gate)"]
@@ -28,21 +28,21 @@ graph TD
 Centralized build settings are defined in [`Directory.Build.props`](../Directory.Build.props):
 
 ### Core Compilation Settings
-- **Target Frameworks**: Multi-targeting `net8.0;net9.0;net10.0` (inherited across 20 runtime packages; `EricksonLopez.Security.Analyzers` targets `netstandard2.0`).
-- **Language Version**: `<LangVersion>latest</LangVersion>` (C# 13 features enabled).
+- **Target Frameworks**: Pure `.NET 10.0 LTS` (`net10.0` inherited across all 22 runtime packages; `EricksonLopez.Security.Analyzers` targets `netstandard2.0`).
+- **Language Version**: `<LangVersion>14.0</LangVersion>`.
 - **Nullability**: `<Nullable>enable</Nullable>` enforced across all projects.
-- **Implicit Usings**: `<ImplicitUsings>enable</ImplicitUsings>` enabled globally.
+- **Implicit Usings**: `<ImplicitUsings>disable</ImplicitUsings>` enforced globally.
 - **Warning Level & Strictness**:
   - `<WarningLevel>5</WarningLevel>`
   - `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` (all warnings treated as fatal errors)
-  - `<AnalysisLevel>latest-recommended</AnalysisLevel>`
+  - `<AnalysisLevel>10.0-recommended</AnalysisLevel>`
 - **Suppressed Compiler Diagnostics (`<NoWarn>`)**:
   - `CA1848`: Logging message template performance recommendation.
   - `CA1873`: String interpolation in logging calls (handled with explicit `IsEnabled` guards).
   - Note: `NU1901`-`NU1904` are actively enforced (not suppressed) to prevent vulnerable dependencies in supply-chain audits.
 
 ### Native AOT & Trimming Settings
-- `<IsAotCompatible>true</IsAotCompatible>`: Declares that the library assemblies are trim-compatible and safe for Native AOT (set on 17 of 21 packages; 3 runtime packages explicitly set `<IsAotCompatible>false</IsAotCompatible>` due to XML/dynamic dependencies: `Saml2`, `Cryptography.XmlDSig`, and `OpenTelemetry`. `EricksonLopez.Security.Analyzers` targets `netstandard2.0` and runs inside the compiler process — it is a build-time tool, not a runtime package, and is not subject to the AOT runtime check).
+- `<IsAotCompatible>true</IsAotCompatible>`: Declares that the library assemblies are trim-compatible and safe for Native AOT (set on 19 of 23 packages, including `Cryptography.XmlDSig` per `ADR-054` and `ZeroTrust.PostgreSql` per `ADR-052`; 3 runtime packages explicitly set `<IsAotCompatible>false</IsAotCompatible>` due to XML canonicalization, gRPC/Protobuf, or OTel SDK dynamic dependencies: `Saml2`, `GoogleCloud`, and `OpenTelemetry`. `EricksonLopez.Security.Analyzers` targets `netstandard2.0` and runs inside the compiler process — it is a build-time tool, not a runtime package).
 - `<EnableTrimAnalyzer>true</EnableTrimAnalyzer>`: Activates Roslyn trimming analyzers during build, catching unsupported reflection or dynamic code generation at compile time.
 
 ---
@@ -51,7 +51,8 @@ Centralized build settings are defined in [`Directory.Build.props`](../Directory
 
 All assemblies shipped by `EricksonLopez.Security` are cryptographically signed with a project key:
 
-- **Key File**: `EricksonLopez.snk` (RSA strong name key located in the repository root).
+- **Public Signing in CI / PRs**: `EricksonLopez.public.snk` (160-byte `PUBLICKEYBLOB` committed in the repository root with `<PublicSign>true</PublicSign>` when the private key is absent).
+- **Private Signing in Release Pipeline Only**: The private signing key is restored into `EricksonLopez.public.snk` exclusively inside the protected `publish` job of `publish.yml` from `SNK_KEY` (with `PublicSign=false`) and shredded immediately (`shred -u -z` + `git checkout`) after packaging.
 - **Public Key**:
   ```text
   0024000004800000940000000602000000240000525341310004000001000100655c867cb6d2e3a8d53e10d858994a49ea6b428de6e1e2eec19c71f0409345a7bf1649e9208282982347d90153f237f1aef003468e4a913598faa0b96815de53ede401790587fef88c7869884cdbf4372e74a44facf7dd6995e9b832285f8c548f531e1886d6712632139b617cd4f13988021b7cc32b5c3af18f52e19ae2a6cc
@@ -62,7 +63,7 @@ All assemblies shipped by `EricksonLopez.Security` are cryptographically signed 
   - `<EmbedUntrackedSources>true</EmbedUntrackedSources>`
   - `<IncludeSymbols>true</IncludeSymbols>`
   - `<SymbolPackageFormat>snupkg</SymbolPackageFormat>`
-- **Supply Chain Provenance**: Evaluated and attested via Sigstore (`actions/attest-build-provenance@v2.2.3`) during packaging.
+- **Supply Chain Provenance**: Evaluated and attested via Sigstore (`actions/attest-build-provenance@v2.4.0`) during packaging.
 - **Governing Architecture Decision**: Defined and governed under [**ADR-022: Automated DevSecOps, Supply Chain Provenance Attestation, and Multi-Tier Quality Gates**](./adr/adr-022-automated-devsecops-supply-chain-attestation.md).
 
 ---
@@ -77,7 +78,8 @@ Dependencies and versions are managed strictly centrally in [`Directory.Packages
 
 | Category | Dependency | Pinned Version | Consumed By / Purpose |
 |---|---|---|---|
-| **Ecosystem** | `EricksonLopez.Result` | `2.0.0` | `Abstractions`, `Core`, `Testing`, etc. (Monadic functional error handling) |
+| **Ecosystem** | `EricksonLopez.Result` | `4.0.0` | `Abstractions`, `Core`, `Testing`, etc. (Monadic functional error handling) |
+| | `EricksonLopez.Mediator` | `3.0.0` | `Mediator` (Zero Trust mediator pipeline) |
 | **Microsoft Extensions** | `Microsoft.Extensions.DependencyInjection.Abstractions` | `10.0.11` | DI contract abstractions |
 | | `Microsoft.Extensions.DependencyInjection` | `10.0.11` | Concrete DI container runtime |
 | | `Microsoft.Extensions.Logging.Abstractions` | `10.0.11` | Zero-allocation structured logging contracts |
@@ -86,7 +88,7 @@ Dependencies and versions are managed strictly centrally in [`Directory.Packages
 | | `Microsoft.Extensions.TimeProvider.Testing` | `10.1.0` | Deterministic time simulation in tests |
 | | `Microsoft.SourceLink.GitHub` | `10.0.400` | SourceLink debugging metadata |
 | | `System.Formats.Cbor` | `10.0.11` | WebAuthn/FIDO2 CBOR attestation parsing |
-| | `System.Security.Cryptography.Xml` | `10.0.10` | SAML 2.0 and W3C XMLDSig canonicalization |
+| | `System.Security.Cryptography.Xml` | `10.0.13` | SAML 2.0 XML signature verification (`XmlDSig` uses a pure Native AOT engine per ADR-054) |
 | **Observability** | `OpenTelemetry.Api` | `1.18.0` | OTel ActivitySource & Meter bridge |
 | | `OpenTelemetry` | `1.18.0` | Telemetry SDK |
 | **Roslyn Tooling** | `Microsoft.CodeAnalysis.CSharp` | `4.13.0` | Roslyn analyzer syntax tree inspection |
@@ -105,7 +107,6 @@ Dependencies and versions are managed strictly centrally in [`Directory.Packages
 | | `AwesomeAssertions` | `9.6.0` | Fluent assertions library |
 | | `NSubstitute` | `5.3.0` | Test double mocking engine |
 | | `FsCheck.Xunit` | `3.4.0` | Property-based and fuzzing test harness |
-| | `NetArchTest.Rules` | `1.3.2` | Clean architecture and boundary enforcement rules |
 | | `coverlet.collector` | `10.0.1` | Cross-platform coverage data collector |
 | | `coverlet.msbuild` | `10.0.1` | MSBuild coverage integration |
 | | `BenchmarkDotNet` | `0.15.8` | Microbenchmark harness and zero-allocation validator |
@@ -121,7 +122,7 @@ Automated zero-tolerance repository compliance & governance verifier executing 8
 3. **One Type Per File Governance**: Enforces that every source file under `src/` contains at most one top-level type (`class`, `interface`, `struct`, `record`, `enum`, `delegate`).
 4. **Zero [Obsolete] Usage**: Scans all solution `.cs` files to prohibit deprecated or obsolete API calls.
 5. **Contact & Security Email Normalization**: Verifies that `SECURITY.md`, `CODE_OF_CONDUCT.md`, `SUPPORT.md`, and `CONTRIBUTING.md` use the normalized contact email (`ericksonlopezf@gmail.com`).
-6. **Directory.Build.props Standards**: Validates that `ImplicitUsings=enable`, `PackageProjectUrl`, and `icon.png` are properly declared.
+6. **Directory.Build.props Standards**: Validates that `ImplicitUsings=disable`, `PackageProjectUrl`, and `icon.png` are properly declared.
 7. **Zero Prohibited NoWarn Suppressions**: Scans all projects and props files to prevent unauthorized compiler warning bypasses.
 8. **Markdown Internal Link Integrity**: Validates that every relative internal Markdown link in `README.md`, `docs/`, `samples/`, and `.github/` resolves to an existing file.
 
@@ -134,7 +135,7 @@ dotnet test EricksonLopez.Security.slnx -c Release --no-build \
   --collect:"XPlat Code Coverage" \
   -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover,cobertura
 ```
-- Line coverage target: $\ge$ 95.00% across the solution (100.00% across all 21 units certified in [`testing.md`](./testing.md)).
+- Line coverage target: $\ge$ 95.00% across the solution across all 23 architectural units documented in [`testing.md`](./testing.md).
 - Uploaded to Codecov using `codecov/codecov-action@v5.3.1`.
 
 ### 3. Mutation Testing Gate (Stryker.NET)
@@ -144,7 +145,7 @@ Configured via [`stryker-config.json`](../stryker-config.json) and individual un
   - `Low`: 98%
   - `Warn`: 95%
   - `Break`: 95% (any score below 95% fails the CI build with non-zero exit code).
-- **Certified Score**: All 21 architectural units achieve **100.00% Effective Mutation Score** (raw Stryker score 95.88%–100.00% with all surviving mutants classified under Categories A–E in [`docs/testing.md §4`](./testing.md#4-mutation-testing--equivalent-mutant-precedent)).
+- **Enforced Gate**: All 23 architectural units enforce `high: 100`, `low: 98`, `break: 95`, `concurrency: 2` across canonical root `stryker*-config.json` files (see [`docs/testing.md §4`](./testing.md#4-mutation-testing--equivalent-mutant-precedent)).
 
 ### 4. Static Code Analysis (SonarCloud & Roslyn Analyzers)
 - **SonarCloud**: Integrated into `.github/workflows/dotnet-build-test.yml` using `dotnet-sonarscanner` and OpenCover reports:
@@ -155,14 +156,15 @@ Configured via [`stryker-config.json`](../stryker-config.json) and individual un
   - `ELS0001`: Flags non-constant-time equality comparisons (`==`) on security-sensitive buffers.
   - `ELS0002`: Flags `SecretBuffer` instances not wrapped in `using` declarations.
   - `ELS0003`: Flags hardcoded string literals assigned to secret variables.
-  - `ELS0004`: Flags insecure hash algorithms (MD5/SHA1/SHA256) in password contexts.
+  - `ELS0004`: Flags weak ciphers, hashes, or PRNGs (`MD5`, `SHA1`, `DES`, `3DES`, `RC2`, `ECB`/`CBC`, weak `PBKDF2`, `System.Random`).
   - `ELS0005`: Flags sensitive parameters logged without `Redacted<T>` wrappers.
 
-### 5. Architecture Governance (NetArchTest)
+### 5. Architecture Governance (BCL `System.Reflection`)
 Located in `tests/EricksonLopez.Security.ArchitectureTests`:
-- Validates that `EricksonLopez.Security.Abstractions` has zero dependencies on concrete packages.
-- Asserts that domain contracts never depend on cloud KMS or external web frameworks.
-- Enforces interface naming conventions (`I*`), sealed concrete implementations, and immutability rules.
+- Enforces boundaries across **all 23 production assemblies**.
+- Validates that `EricksonLopez.Security.Abstractions` depends strictly on BCL + `EricksonLopez.Result`.
+- Asserts that core and domain assemblies never depend on `AspNetCore`, `Mediator`, or cloud KMS adapters/SDKs, and that cloud adapters never depend on each other.
+- Enforces interface naming conventions (`I*`), sealed concrete `*Engine`/`*Service` implementations, and strong-name key hygiene.
 
 ### 6. Native AOT Smoke Test Gate
 Located in `tests/EricksonLopez.Security.AotSmokeTest`:
@@ -171,7 +173,7 @@ dotnet publish tests/EricksonLopez.Security.AotSmokeTest/EricksonLopez.Security.
   --configuration Release --runtime linux-x64 --self-contained \
   -p:TreatWarningsAsErrors=true -p:WarningLevel=5 --output ./aot-output
 ```
-- Exercises DI registration, AEAD encryption/decryption, binary envelope serialization, and token hashing under full ahead-of-time compilation on Linux x64 with `DOTNET_EnableAotCompilationWarningsAsErrors=true`.
+- Directly references and executes runtime smoke assertions across **all 19 `IsAotCompatible=true` assemblies** (including `Konscious` RFC 9106 `Argon2idPasswordHasher`, `Cryptography`, `Cryptography.Pkcs11`, `Cryptography.XmlDSig`, `Mfa`, `ZeroTrust`, `ZeroTrust.PostgreSql`, `Mediator`, `Network`, `Pki`, `Privacy.Hibp`, `WebAuthn.Fido2`, `Mds3`, `AspNetCore`, `Azure`, `Aws`, `HashiCorpVault`, and `Testing`).
 - Runs the resulting native binary to assert zero runtime trimming regressions or missing metadata exceptions.
 
 ### 7. Performance & Zero-Allocation Regression Gate
@@ -188,16 +190,16 @@ The repository defines **10 specialized GitHub Actions workflows** under `.githu
 
 | Workflow File | Name | Trigger | Key Function / Scope | Secrets Required |
 |---|---|---|---|---|
-| [`ci.yml`](../.github/workflows/ci.yml) | `CI` | `push`, `pull_request` (`main`, `develop`) | Master CI pipeline: runs compliance audit, then invokes `dotnet-build-test.yml` and `aot-smoke-test.yml` in parallel | `SNK_KEY`, `CODECOV_TOKEN`, `SONAR_TOKEN` |
-| [`dotnet-build-test.yml`](../.github/workflows/dotnet-build-test.yml) | `Reusable — .NET Build & Test` | `workflow_call` | Reusable workflow: Multi-SDK setup (8, 9, 10), SNK restoration, SonarScanner, `dotnet build -c Release`, test suite with Coverlet coverage, Codecov upload | `SNK_KEY`, `CODECOV_TOKEN`, `SONAR_TOKEN` |
-| [`aot-smoke-test.yml`](../.github/workflows/aot-smoke-test.yml) | `NativeAOT Smoke Test` | `workflow_call`, `push`, `pull_request`, `workflow_dispatch` | Installs clang/lld, publishes `AotSmokeTest` as self-contained Linux-x64 native binary, and executes it | `SNK_KEY` |
-| [`publish.yml`](../.github/workflows/publish.yml) | `Publish NuGet Packages` | `push` (tags `v*.*.*`), `workflow_dispatch` | Packs all 21 packages, runs Sigstore provenance attestation, pushes to NuGet.org via OIDC trusted publishing, and creates GitHub Release | `SNK_KEY`, `CODECOV_TOKEN`, `GITHUB_TOKEN` |
-| [`release-please.yml`](../.github/workflows/release-please.yml) | `Release Please` | `push` (`main`) | Automates semantic versioning, changelog generation, and triggers `publish.yml` via workflow dispatch upon release merge | `GITHUB_TOKEN` |
+| [`ci.yml`](../.github/workflows/ci.yml) | `CI` | `push`, `pull_request` (`main`, `develop`) | Master CI pipeline (`permissions: contents: read`): runs compliance audit, `--locked-mode` restore, `dotnet-build-test.yml`, and `aot-smoke-test.yml` | `CODECOV_TOKEN`, `SONAR_TOKEN` (same-repo only) |
+| [`dotnet-build-test.yml`](../.github/workflows/dotnet-build-test.yml) | `Reusable — .NET Build & Test` | `workflow_call` | .NET 10.0 LTS SDK setup (`10.0.x`), `--locked-mode` restore, public-signed `dotnet build -c Release`, SonarScanner, test suite with Coverlet coverage, Codecov upload | `CODECOV_TOKEN`, `SONAR_TOKEN` (optional) |
+| [`aot-smoke-test.yml`](../.github/workflows/aot-smoke-test.yml) | `NativeAOT Smoke Test` | `workflow_call`, `push`, `pull_request`, `workflow_dispatch` | Installs clang/lld, publishes 19-assembly `AotSmokeTest` as self-contained Linux-x64 native binary, and executes it | None (`PublicSign`) |
+| [`publish.yml`](../.github/workflows/publish.yml) | `Publish NuGet Packages` | `push` (tags `v*.*.*`), `workflow_dispatch` | Strict SemVer validation, mutation gate check, `--locked-mode` restore, full strong-name signing, packs all 23 packages, Sigstore provenance attestation, NuGet.org OIDC push, and GitHub Release | `SNK_KEY` (`nuget-release` env), `CODECOV_TOKEN`, `GITHUB_TOKEN` |
+| [`release-please.yml`](../.github/workflows/release-please.yml) | `Release Please` | `push` (`main`) | Automates semantic versioning (`2.0.0`+), changelog generation, and dispatches `publish.yml` (`actions: write`) upon release merge | `GITHUB_TOKEN` |
 | [`repo-compliance.yml`](../.github/workflows/repo-compliance.yml) | `Repository Compliance & Quality Gate` | `push`, `pull_request` (`main`), `workflow_dispatch` | Runs `./scripts/verify-compliance.ps1`, restores, builds with strict diagnostics, tests, and packs packages | None |
-| [`mutation-testing.yml`](../.github/workflows/mutation-testing.yml) | `Mutation Testing (Stryker)` | `schedule` (Mon 04:00 UTC), `workflow_dispatch`, `workflow_call` | Runs Stryker.NET across all 20 functional packages with configurable mutation level (Basic, Standard, Advanced) and 95% break threshold | None |
-| [`benchmark-regression-gate.yml`](../.github/workflows/benchmark-regression-gate.yml) | `Benchmark Regression Gate` | `pull_request` (`main`, `develop`), `workflow_dispatch` | Runs BenchmarkDotNet against PR changes and compares with baseline in `benchmarks/results/`; fails if regression > 5% | `SNK_KEY` |
-| [`benchmarks.yml`](../.github/workflows/benchmarks.yml) | `Benchmarks` | `workflow_call`, `workflow_dispatch` | On-demand BenchmarkDotNet suite execution with configurable filter expression | `SNK_KEY` |
-| [`weekly-benchmarks.yml`](../.github/workflows/weekly-benchmarks.yml) | `Weekly Benchmarks (Deep Review)` | `schedule` (Sun 02:00 UTC), `workflow_dispatch` | Deep multi-TFM benchmark review across .NET 8, 9, and 10 to establish statistically rigorous performance baselines | `SNK_KEY` |
+| [`mutation-testing.yml`](../.github/workflows/mutation-testing.yml) | `Mutation Testing (Stryker)` | `schedule` (Mon 04:00 UTC), `workflow_dispatch`, `workflow_call` | Runs Stryker.NET across all 23 production packages (including `Mediator` and `ZeroTrust.PostgreSql`) with `concurrency: 2` and `95%` break threshold | None |
+| [`benchmark-regression-gate.yml`](../.github/workflows/benchmark-regression-gate.yml) | `Benchmark Regression Gate` | `pull_request` (`main`, `develop`), `workflow_dispatch` | Runs BenchmarkDotNet against PR changes and asserts `0 B` zero-alloc + latency tolerances via `scripts/verify-benchmark-gate.ps1` | None (`PublicSign`) |
+| [`benchmarks.yml`](../.github/workflows/benchmarks.yml) | `Benchmarks` | `workflow_call`, `workflow_dispatch` | On-demand BenchmarkDotNet suite execution with safe env-bound filter validation | None (`PublicSign`) |
+| [`weekly-benchmarks.yml`](../.github/workflows/weekly-benchmarks.yml) | `Weekly Benchmarks (Deep Review)` | `schedule` (Sun 02:00 UTC), `workflow_dispatch` | Deep benchmark review on .NET 10.0 LTS | None (`PublicSign`) |
 
 ---
 
@@ -210,10 +212,10 @@ The repository defines **10 specialized GitHub Actions workflows** under `.githu
   - `test-project` (`string`, default: `""`): Specific test project path (or empty for solution).
   - `upload-coverage` (`boolean`, default: `true`): Toggles Codecov upload.
   - `artifact-name` (`string`, default: `"test-results"`): Name of the uploaded TRX artifact.
-- **Secrets**: `SNK_KEY`, `CODECOV_TOKEN`, `SONAR_TOKEN`.
+- **Secrets**: `CODECOV_TOKEN`, `SONAR_TOKEN` (never `SNK_KEY`; CI builds use `EricksonLopez.public.snk`).
 
 ### `aot-smoke-test.yml` (Reusable Workflow)
-- **Secrets**: `SNK_KEY`.
+- **Secrets**: None (uses `EricksonLopez.public.snk`).
 
 ### `mutation-testing.yml` (Reusable & Scheduled Workflow)
 - **Inputs**:
@@ -221,7 +223,7 @@ The repository defines **10 specialized GitHub Actions workflows** under `.githu
 
 ### `benchmarks.yml` (Reusable & On-Demand Workflow)
 - **Inputs**:
-  - `benchmark-filter` (`string`, default: `"*"`): BenchmarkDotNet filter glob.
+  - `filter` (`string`, default: `"*"`): BenchmarkDotNet filter glob (validated against character allowlist in `env:`).
 
 ---
 
@@ -229,11 +231,11 @@ The repository defines **10 specialized GitHub Actions workflows** under `.githu
 
 | Secret Name | Storage / Scope | Purpose & Usage in Workflows |
 |---|---|---|
-| `SNK_KEY` | GitHub Repository Secrets | Base64-encoded RSA strong name key (`EricksonLopez.snk`) restored in CI to cryptographically sign assemblies. |
+| `SNK_KEY` | Protected `nuget-release` Environment (`publish.yml` only) | Base64-encoded private RSA strong-name key injected into `EricksonLopez.public.snk` (`PublicSign=false`) exclusively during release packaging and shredded immediately via `if: always()`. |
 | `CODECOV_TOKEN` | GitHub Repository Secrets | Authentication token for uploading OpenCover / Cobertura coverage reports to Codecov. |
 | `SONAR_TOKEN` | GitHub Repository Secrets | SonarCloud token used by `dotnet-sonarscanner` to authenticate code quality scans. |
-| `GITHUB_TOKEN` | GitHub Actions Built-in | Used by Release Please, workflow dispatch triggers, artifact uploads, and GitHub Releases. |
-| `OIDC NuGet Token` | GitHub OIDC Identity Provider | Passwordless token exchange via `NuGet/login@v1` (username: `ericksonlopezf`, permission: `id-token: write`). No static API keys stored. |
+| `GITHUB_TOKEN` | GitHub Actions Built-in (Least-Privilege `permissions:`) | Default `contents: read` across all workflows; elevated job-scoped permissions only in `publish.yml` and `release-please.yml`. |
+| `OIDC NuGet Token` | GitHub OIDC Identity Provider | Passwordless token exchange via `NuGet/login` (permission: `id-token: write`). No static NuGet API keys stored. |
 
 ---
 
@@ -263,11 +265,11 @@ sequenceDiagram
     participant GH as GitHub Releases
 
     Maintainer->>RP: Merge Release PR into main
-    RP->>Pub: Dispatch publish.yml (Version: 1.0.0)
+    RP->>Pub: Dispatch publish.yml (Version: 2.0.0)
     Pub->>Stryker: Evaluate Mutation Gate on main
     Stryker-->>Pub: Gate Passed (>= 95% Mutation Score)
-    Pub->>Pub: Build Release & Run Tests with Coverage
-    Pub->>Pub: Pack all 21 packages (--no-build -c Release)
+    Pub->>Pub: Restore (--locked-mode), Build Release & Run Tests with Coverage
+    Pub->>Pub: Pack all 23 packages (--no-build -c Release)
     Pub->>Sigstore: Attest Build Provenance (actions/attest-build-provenance)
     Sigstore-->>Pub: Cryptographic SLSA Provenance Attestation
     Pub->>NuGet: Login via OIDC (NuGet/login@v1)
@@ -283,8 +285,8 @@ sequenceDiagram
 # 1. Run Repository Compliance & Governance check
 pwsh ./scripts/verify-compliance.ps1
 
-# 2. Restore solution via Central Package Management (CPM)
-dotnet restore EricksonLopez.Security.slnx
+# 2. Restore solution via Central Package Management (CPM) with NuGet lock verification
+dotnet restore EricksonLopez.Security.slnx --locked-mode
 
 # 3. Build solution with strict diagnostics (warnings as errors)
 dotnet build EricksonLopez.Security.slnx --no-restore -c Release

@@ -4,10 +4,16 @@ namespace EricksonLopez.Security.Abstractions.Primitives;
 
 using System;
 using System.Diagnostics;
+using System.Security.Cryptography;
 
 /// <summary>
 /// Represents a strongly-typed immutable identifier for an issued API key.
 /// </summary>
+/// <remarks>
+/// <c>default(ApiKeyId)</c> is uninitialized (<see cref="Value"/> is <see langword="null"/>, <see cref="IsEmpty"/> is
+/// <see langword="true"/>, and <see cref="ToString"/> returns <see cref="string.Empty"/>).
+/// Construct instances via <see cref="ApiKeyId(string)"/> or <see cref="New"/>.
+/// </remarks>
 [DebuggerDisplay("{Value,nq}")]
 public readonly record struct ApiKeyId : IEquatable<ApiKeyId>, IComparable<ApiKeyId>
 {
@@ -17,10 +23,15 @@ public readonly record struct ApiKeyId : IEquatable<ApiKeyId>, IComparable<ApiKe
     public string Value { get; }
 
     /// <summary>
+    /// Gets a value indicating whether this identifier is an uninitialized <see langword="default"/> instance.
+    /// </summary>
+    public bool IsEmpty => string.IsNullOrEmpty(Value);
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="ApiKeyId"/> struct.
     /// </summary>
     /// <param name="value">The unique identifier value.</param>
-    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
     public ApiKeyId(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -32,13 +43,18 @@ public readonly record struct ApiKeyId : IEquatable<ApiKeyId>, IComparable<ApiKe
     }
 
     /// <summary>
-    /// Generates a new random unique <see cref="ApiKeyId"/>.
+    /// Generates a new cryptographically random unique <see cref="ApiKeyId"/> backed by 128 bits (32 lowercase hex characters) from <see cref="RandomNumberGenerator"/>.
     /// </summary>
     /// <returns>A new <see cref="ApiKeyId"/>.</returns>
-    public static ApiKeyId New() => new(Guid.NewGuid().ToString("N"));
+    public static ApiKeyId New()
+    {
+        Span<byte> randomBytes = stackalloc byte[16];
+        RandomNumberGenerator.Fill(randomBytes);
+        return new(Convert.ToHexString(randomBytes).ToLowerInvariant());
+    }
 
     /// <inheritdoc />
-    public int CompareTo(ApiKeyId other) => string.Compare(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+    public int CompareTo(ApiKeyId other) => string.Compare(Value, other.Value, StringComparison.Ordinal);
 
     /// <inheritdoc />
     public override string ToString() => Value ?? string.Empty;
@@ -48,6 +64,7 @@ public readonly record struct ApiKeyId : IEquatable<ApiKeyId>, IComparable<ApiKe
     /// </summary>
     /// <param name="value">The string value to convert.</param>
     /// <returns>A new <see cref="ApiKeyId"/> wrapping <paramref name="value"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
     public static implicit operator ApiKeyId(string value) => new(value);
 
     /// <summary>

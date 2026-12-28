@@ -21,4 +21,4 @@ Enterprise .NET systems frequently blur the lines between security primitives, a
 ## Consequences
 - **Positive**: Zero coupling to web or cloud frameworks in core; maximum portability, 100% Native AOT trimming safety, low memory overhead.
 - **Negative**: Applications requiring cloud KMS or specialized HSMs must register adapter implementations of `IKeyStore` or `ISecretStore`.
-- **Evolution**: See [ADR-017: Satellite Repository Strategy](./adr-017-satellite-repository-strategy.md) for the architecture scaling model governing satellite package growth (expanding from the initial 4 packages to 21 specialized satellites).
+- **Evolution**: See [ADR-017: Satellite Repository Strategy](./adr-017-satellite-repository-strategy.md) for the architecture scaling model governing satellite package growth (expanding from the initial 4 packages to 23 specialized packages).

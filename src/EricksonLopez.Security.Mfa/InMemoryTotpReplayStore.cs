@@ -1,17 +1,21 @@
 // Copyright © Erickson Lopez. MIT License.
+
+namespace EricksonLopez.Security.Mfa;
+
 using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace EricksonLopez.Security.Mfa;
-
 /// <summary>
-/// Provides a default in-memory, thread-safe implementation of <see cref="ITotpReplayStore"/> with capacity limits and rate-limited expiration pruning.
+/// Provides a default in-memory, thread-safe implementation of <see cref="ITotpReplayStore"/> with bounded capacity limits and rate-limited expiration pruning.
 /// </summary>
 public sealed class InMemoryTotpReplayStore : ITotpReplayStore
 {
     private readonly ConcurrentDictionary<string, DateTimeOffset> _consumedCodes = new(StringComparer.Ordinal);
+    private readonly TimeProvider _timeProvider;
+    private readonly int _maxCapacity;
+    private readonly int _pruneThreshold;
     private long _lastPruneTicks;
 
     /// <summary>
@@ -19,10 +23,13 @@ public sealed class InMemoryTotpReplayStore : ITotpReplayStore
     /// </summary>
     public const int MaxCapacity = 50_000;
 
-    private readonly int _maxCapacity;
-    private readonly int _pruneThreshold;
+    /// <summary>
+    /// Gets the maximum number of active replay entries retained before failing closed.
+    /// </summary>
+    public int MaxEntries => _maxCapacity;
 
     internal ConcurrentDictionary<string, DateTimeOffset> ConsumedCodes => _consumedCodes;
+
     internal int ConsumedCodesCount => _consumedCodes.Count;
 
     /// <summary>
@@ -30,7 +37,12 @@ public sealed class InMemoryTotpReplayStore : ITotpReplayStore
     /// </summary>
     /// <param name="maxCapacity">Maximum capacity of consumed codes retained in memory.</param>
     /// <param name="pruneThreshold">Threshold count beyond which routine expiration pruning runs.</param>
-    public InMemoryTotpReplayStore(int maxCapacity = MaxCapacity, int pruneThreshold = 1000)
+    /// <param name="timeProvider">Optional time provider used to evaluate entry expiration.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxCapacity"/> or <paramref name="pruneThreshold"/> is less than or equal to zero.</exception>
+    public InMemoryTotpReplayStore(
+        int maxCapacity = MaxCapacity,
+        int pruneThreshold = 1000,
+        TimeProvider? timeProvider = null)
     {
         if (maxCapacity <= 0)
         {
@@ -44,12 +56,15 @@ public sealed class InMemoryTotpReplayStore : ITotpReplayStore
 
         _maxCapacity = maxCapacity;
         _pruneThreshold = pruneThreshold;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <inheritdoc />
     public bool TryAdd(string key, DateTimeOffset expiresAt)
     {
-        var now = DateTimeOffset.UtcNow;
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+
+        var now = _timeProvider.GetUtcNow();
         if (_consumedCodes.Count >= _maxCapacity)
         {
             PruneExpiredCodes(now);
@@ -77,6 +92,8 @@ public sealed class InMemoryTotpReplayStore : ITotpReplayStore
     /// <inheritdoc />
     public ValueTask<bool> TryAddAsync(string key, DateTimeOffset expiresAt, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+
         if (cancellationToken.IsCancellationRequested)
         {
             return ValueTask.FromCanceled<bool>(cancellationToken);
@@ -87,8 +104,8 @@ public sealed class InMemoryTotpReplayStore : ITotpReplayStore
 
     internal void PruneExpiredCodes(DateTimeOffset now)
     {
-        long nowTicks = now.UtcTicks;
-        long lastTicks = Volatile.Read(ref _lastPruneTicks);
+        var nowTicks = now.UtcTicks;
+        var lastTicks = Volatile.Read(ref _lastPruneTicks);
 
         if (nowTicks - lastTicks < TimeSpan.FromSeconds(1).Ticks && _consumedCodes.Count < _maxCapacity)
         {

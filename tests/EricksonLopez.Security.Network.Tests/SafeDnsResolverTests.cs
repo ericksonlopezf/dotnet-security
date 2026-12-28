@@ -36,6 +36,24 @@ public sealed class SafeDnsResolverTests
     [InlineData("fc00::1")]
     [InlineData("100.64.0.1")] // CGNAT
     [InlineData("0.0.0.0")]
+    [InlineData("::127.0.0.1")] // IPv4-compatible
+    [InlineData("64:ff9b::a9fe:a9fe")] // NAT64 cloud metadata
+    [InlineData("2002:7f00:0001::1")] // 6to4 loopback
+    [InlineData("192.0.2.1")] // TEST-NET-1
+    [InlineData("198.51.100.1")] // TEST-NET-2
+    [InlineData("203.0.113.1")] // TEST-NET-3
+    [InlineData("224.0.0.1")] // Multicast
+    [InlineData("240.0.0.1")] // Reserved Class E
+    [InlineData("255.255.255.255")] // Broadcast
+    [InlineData("ff02::1")] // IPv6 Multicast
+    [InlineData("2001:db8::1")] // IPv6 Documentation
+    [InlineData("fd00:ec2::254")] // AWS IMDSv6 ULA
+    [InlineData("::ffff:0:169.254.169.254")] // SIIT IPv4-translated IMDS
+    [InlineData("64:ff9b:1::1")] // RFC 8215 NAT64 local-use
+    [InlineData("2001:0000:4136:e378:8000:63bf:3fff:fdd2")] // Teredo tunnel
+    [InlineData("fe80::1%1")] // IPv6 link-local with zone ID
+    [InlineData("[fe80::1%251]")] // RFC 6874 bracketed IPv6 link-local with percent-encoded zone ID
+    [InlineData("[::1]")] // Bracketed IPv6 loopback
     public async Task ResolveAndValidateAsync_ProhibitedIps_ReturnsForbiddenError(string ip)
     {
         var result = await _resolver.ResolveAndValidateAsync(ip);
@@ -211,14 +229,6 @@ public sealed class SafeDnsResolverTests
         resPublic.IsSuccess.Should().BeTrue();
     }
 
-    // ── T-017: NET-006 — IPv4-mapped IPv6 SSRF Bypass Prevention ────────────────
-
-    /// <summary>
-    /// T-017 (NET-006): IPv4-mapped IPv6 addresses (::ffff:x.x.x.x syntax) must be blocked
-    /// when the underlying IPv4 address falls in a prohibited private/reserved range.
-    /// Without normalization, an SSRF attacker could bypass IPv4 block lists by encoding
-    /// private addresses as IPv6 (e.g., ::ffff:10.0.0.1 to bypass the 10.0.0.0/8 block).
-    /// </summary>
     [Theory]
     [InlineData("::ffff:10.0.0.1")]       // RFC 1918 Class A — 10.0.0.0/8
     [InlineData("::ffff:192.168.1.1")]    // RFC 1918 Class C — 192.168.0.0/16
@@ -239,11 +249,6 @@ public sealed class SafeDnsResolverTests
             because: "private IPv4-mapped IPv6 addresses fall in the same prohibited ranges as their IPv4 equivalents");
     }
 
-    /// <summary>
-    /// T-017 (NET-006): IPv4-mapped IPv6 addresses pointing to public IPs must be allowed.
-    /// This ensures that the IPv4-mapped normalization only blocks private ranges
-    /// and does not break legitimate public IPv6 requests.
-    /// </summary>
     [Theory]
     [InlineData("::ffff:8.8.8.8")]        // Google DNS — public IP
     [InlineData("::ffff:1.1.1.1")]        // Cloudflare DNS — public IP
@@ -256,10 +261,6 @@ public sealed class SafeDnsResolverTests
             because: $"IPv4-mapped IPv6 address {ipv4MappedAddress} maps to a public IP that should be allowed");
     }
 
-    /// <summary>
-    /// T-017 (NET-006): DNS resolver that returns an IPv4-mapped IPv6 private address must block the request.
-    /// Verifies that the normalization occurs post-DNS-resolution, not just at the input validation stage.
-    /// </summary>
     [Fact]
     public async Task ResolveAndValidateAsync_DnsReturnsIPv4MappedPrivateAddress_IsBlocked_NET006()
     {
@@ -334,12 +335,58 @@ public sealed class SafeDnsResolverTests
     [InlineData("0127.0.0.1")]
     [InlineData("010.0.0.1")]
     [InlineData("192.168.001.001")]
+    [InlineData("0x7f000001")]
+    [InlineData("0X7F000001")]
+    [InlineData("0x7f.0.0.1")]
+    [InlineData("0x7f.1")]
+    [InlineData("2130706433")]
+    [InlineData("127.1")]
+    [InlineData("127.0.1")]
+    [InlineData("010.1")]
     public async Task ResolveAndValidateAsync_AmbiguousNumericIPv4Formats_ReturnsAmbiguousIpFormatError_FINDING_WEB_01(string ambiguousIp)
     {
         var result = await _resolver.ResolveAndValidateAsync(ambiguousIp);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("SafeDnsResolver.AmbiguousIpFormat");
+    }
+
+    [Fact]
+    public async Task ResolveAndValidateAsync_CancellationRequested_RethrowsOperationCanceledException()
+    {
+        using var cts = new System.Threading.CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _resolver.ResolveAndValidateAsync("valid-host.example.com", cts.Token));
+
+        var cancelingLookupResolver = new SafeDnsResolver(
+            null,
+            (_, ct) => Task.FromCanceled<IPAddress[]>(ct));
+        using var cts2 = new System.Threading.CancellationTokenSource();
+        cts2.CancelAfter(1);
+        using var immediateCancel = new System.Threading.CancellationTokenSource();
+        var allowOptions = new SsrfProtectionOptions();
+        allowOptions.AllowedHostnames.Add("allowed.example.com");
+
+        var cancelingAllowedResolver = new SafeDnsResolver(
+            allowOptions,
+            (_, ct) =>
+            {
+                immediateCancel.Cancel();
+                immediateCancel.Token.ThrowIfCancellationRequested();
+                return Task.FromResult(Array.Empty<IPAddress>());
+            });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => cancelingAllowedResolver.ResolveAndValidateAsync("allowed.example.com", immediateCancel.Token));
+
+        var argExResolver = new SafeDnsResolver(
+            null,
+            (_, _) => throw new ArgumentException("Hostname exceeds 255 characters."));
+        var argRes = await argExResolver.ResolveAndValidateAsync("oversized.example.com");
+        argRes.IsFailure.Should().BeTrue();
+        argRes.Error.Code.Should().Be("SafeDnsResolver.DnsResolutionFailed");
     }
 
     [Theory]

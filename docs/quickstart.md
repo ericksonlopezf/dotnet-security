@@ -1,7 +1,7 @@
 # Quickstart: EricksonLopez.Security in 5 Minutes
 
 > **Goal**: From zero to your first working AEAD encryption + password hashing in under 5 minutes.  
-> **Prerequisites**: .NET 8.0+ SDK.
+> **Prerequisites**: .NET 10.0 LTS SDK.
 
 ---
 
@@ -152,8 +152,8 @@ app.Run();
 |---|---|
 | Migrate from DataProtection | [migration-from-dataprotection.md](./migration-from-dataprotection.md) |
 | Migrate from Identity PasswordHasher | [migration-from-identity-passwordhasher.md](./migration-from-identity-passwordhasher.md) |
-| Full API key authentication sample | [samples/EricksonLopez.Security.ApiKeys.Sample](../samples/EricksonLopez.Security.ApiKeys.Sample/) |
-| TOTP + Recovery codes sample | [samples/EricksonLopez.Security.Totp.Sample](../samples/EricksonLopez.Security.Totp.Sample/) |
-| Cloud secrets with Azure Key Vault | [samples/EricksonLopez.Security.Secrets.Sample](../samples/EricksonLopez.Security.Secrets.Sample/) |
+| Full API key & MFA TOTP sample | [Level3_RealWorldUseCases.cs](../samples/EricksonLopez.Security.Showcase/Levels/Level3_RealWorldUseCases.cs) |
+| Multi-version AEAD envelopes & rotation | [Level2_FullConfiguration.cs](../samples/EricksonLopez.Security.Showcase/Levels/Level2_FullConfiguration.cs) |
+| Cloud KMS & Secrets (Azure / AWS / GCP / Vault) | [Level9_ExtensionsAndCloudKms.cs](../samples/EricksonLopez.Security.Showcase/Levels/Level9_ExtensionsAndCloudKms.cs) |
 | Architecture overview | [architecture.md](./architecture.md) |
 | All design decisions | [adr/](./adr/) |

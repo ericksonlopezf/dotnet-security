@@ -72,11 +72,11 @@ Generates standards-compliant `<md:EntityDescriptor>` XML per SAML 2.0 Metadata 
 
 | ID | Severity | Rule |
 |---|---|---|
-| `ELS0001` | Warning | Non-constant-time comparison of security-sensitive `byte[]` or string values |
-| `ELS0002` | Warning | `SecretBuffer` created without `using` (`ZeroMemory` never called) |
-| `ELS0003` | Warning | Hardcoded string literal assigned to sensitive-named variable (`password`, `secret`, `key`, etc.) |
-| `ELS0004` | Error | Insecure algorithm (MD5/SHA1/SHA256) used in password hashing context |
-| `ELS0005` | Warning | Security-sensitive value passed to `ILogger` without `Redacted<T>` wrapping |
+| `ELS0001` | Warning | Non-constant-time comparison of security-sensitive `byte[]`, span, or string values |
+| `ELS0002` | Warning | `SecretBuffer`, `CryptographicKey`, or `ProtectedSecret` local variable not deterministically disposed or transferred |
+| `ELS0003` | Warning | Hardcoded string/UTF-8 literal, byte-array/collection literal, or Base64/Hex key assigned to secret variable/parameter |
+| `ELS0004` | Error | Weak cipher/hash/PRNG (`MD5`, `SHA1`, `DES`, `3DES`, `RC2`, `Aes` `ECB`/`CBC`, weak `PBKDF2`, `System.Random`) used |
+| `ELS0005` | Error | Security-sensitive value, `.UnsafeValue`, or secret buffer passed unredacted to logging or telemetry sink |
 
 **Distribution**: Installed as a build-time analyzer (`DevelopmentDependency=true`). Does not add runtime dependencies. Packaged in `analyzers/dotnet/cs/` NuGet path.
 

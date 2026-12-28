@@ -9,11 +9,6 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Xunit;
 
-/// <summary>
-/// Adversarial concurrency tests for <see cref="TotpService"/>.
-/// Validates that <c>ConcurrentDictionary</c> and <c>PruneExpiredCodes</c> are thread-safe
-/// under high-concurrency load (100 concurrent threads, 1000 operations each).
-/// </summary>
 public sealed class TotpServiceConcurrencyTests
 {
     [Fact]

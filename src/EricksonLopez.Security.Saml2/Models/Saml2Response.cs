@@ -61,8 +61,8 @@ public sealed record Saml2Response
     /// <param name="inResponseTo">The optional identifier of the request to which this is a response.</param>
     /// <param name="destination">The optional intended recipient destination URI.</param>
     /// <param name="assertions">The optional collection of unencrypted assertions contained in the response.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="status"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="id"/>, <paramref name="issuer"/>, or <paramref name="rawXml"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="status"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/>, <paramref name="issuer"/>, or <paramref name="rawXml"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public Saml2Response(
         string id,
         DateTimeOffset issueInstant,

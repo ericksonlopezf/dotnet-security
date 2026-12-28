@@ -2,13 +2,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.Security.GoogleCloud</AssemblyName>
     <RootNamespace>EricksonLopez.Security.GoogleCloud</RootNamespace>
     <PackageId>EricksonLopez.Security.GoogleCloud</PackageId>
     <Description>Google Cloud KMS (including Cloud HSM) and Secret Manager key store and secret store adapters for EricksonLopez.Security.</Description>
-    <PackageTags>$(CommonPackageTags);google-cloud;gcp;kms;cloud-kms;secret-manager;cloud-hsm;key-management;secrets-management;native-aot</PackageTags>
+    <PackageTags>$(CommonPackageTags);google-cloud;gcp;kms;cloud-kms;secrets-manager;cloud-hsm;key-management;secrets-management</PackageTags>
     <IsPackable>true</IsPackable>
+    <!-- EX-AOT-PARTIAL: Google.Cloud.Kms.V1 and Google.Cloud.SecretManager.V1 rely on gRPC/Protobuf dynamic code generation incompatible with Native AOT trimming. -->
+    <IsAotCompatible>false</IsAotCompatible>
   </PropertyGroup>
 
   <ItemGroup>

@@ -7,12 +7,16 @@ using System;
 /// <summary>
 /// Represents a strongly-typed immutable container for cryptographic salt bytes.
 /// </summary>
+/// <remarks>
+/// <c>default(Salt)</c> represents an empty salt with <see cref="Length"/> equal to <c>0</c>, and empty <see cref="Span"/> and <see cref="Memory"/>.
+/// Always construct non-empty salts via <see cref="Salt(byte[])"/> or <see cref="Salt(ReadOnlySpan{byte})"/>.
+/// </remarks>
 public readonly struct Salt : IEquatable<Salt>
 {
     private readonly byte[] _bytes;
 
     /// <summary>
-    /// Standard password hashing recommended salt length (128 bits = 16 bytes).
+    /// Specifies the standard password hashing recommended salt length (128 bits = 16 bytes).
     /// </summary>
     public const int DefaultLength = 16;
 
@@ -35,8 +39,8 @@ public readonly struct Salt : IEquatable<Salt>
     /// Initializes a new instance of the <see cref="Salt"/> struct.
     /// </summary>
     /// <param name="bytes">The salt byte array.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="bytes"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="bytes"/> is empty</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="bytes"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="bytes"/> is empty.</exception>
     public Salt(byte[] bytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
@@ -52,7 +56,7 @@ public readonly struct Salt : IEquatable<Salt>
     /// Initializes a new instance of the <see cref="Salt"/> struct from a readonly span.
     /// </summary>
     /// <param name="span">The readonly byte span containing the salt bytes.</param>
-    /// <exception cref="ArgumentException"><paramref name="span"/> is empty</exception>
+    /// <exception cref="ArgumentException"><paramref name="span"/> is empty.</exception>
     public Salt(ReadOnlySpan<byte> span)
     {
         if (span.IsEmpty)
@@ -67,6 +71,7 @@ public readonly struct Salt : IEquatable<Salt>
     /// Safely copies the salt bytes to the destination span.
     /// </summary>
     /// <param name="destination">The destination byte span where the salt bytes will be copied.</param>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is shorter than <see cref="Length"/>.</exception>
     public void CopyTo(Span<byte> destination) => Span.CopyTo(destination);
 
     /// <inheritdoc />

@@ -54,8 +54,9 @@ Domain Layer:
   - Uses: KeyIdentifier, KeyVersion, Redacted<T>, SecurityStamp, PasswordPolicy
 
 Application Layer:
-  - References: EricksonLopez.Security.Abstractions
+  - References: EricksonLopez.Security.Abstractions, EricksonLopez.Security.Mediator
   - Injects: ISecretProtector, IPasswordHasher, ITokenGenerator, IKeyLifecycleManager
+  - Enforces: ZeroTrustAuthorizationBehavior ([RequirePlane], [RequireAal], ITenantScopedRequest, [RequirePermission])
   - Handles: Commands, Queries, Domain Event dispatch
 
 Infrastructure Layer:

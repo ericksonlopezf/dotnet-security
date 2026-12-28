@@ -2,21 +2,26 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.Security.AspNetCore</AssemblyName>
     <RootNamespace>EricksonLopez.Security.AspNetCore</RootNamespace>
     <PackageId>EricksonLopez.Security.AspNetCore</PackageId>
-    <Description>ASP.NET Core integration for EricksonLopez.Security providing security headers, API key middleware, token extractors, and request security context.</Description>
-    <PackageTags>$(CommonPackageTags);aspnetcore;authentication;middleware;security-headers;api-key;csp;hsts;native-aot</PackageTags>
+    <Description>ASP.NET Core integration for EricksonLopez.Security providing RFC 9449 DPoP proof validation, security headers, API key middleware, Zero-Trust multi-plane authorization, and request security context.</Description>
+    <PackageTags>$(CommonPackageTags);aspnetcore;authentication;dpop;rfc9449;middleware;security-headers;api-key;csp;hsts;native-aot</PackageTags>
     <IsPackable>true</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\EricksonLopez.Security\EricksonLopez.Security.csproj" />
+    <ProjectReference Include="..\EricksonLopez.Security.ZeroTrust\EricksonLopez.Security.ZeroTrust.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="EricksonLopez.Security.AspNetCore.Tests" />
   </ItemGroup>
 
 </Project>

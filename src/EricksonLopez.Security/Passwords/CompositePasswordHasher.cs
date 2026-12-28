@@ -4,18 +4,22 @@ namespace EricksonLopez.Security.Passwords;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Security.Cryptography;
+using System.Threading;
 using EricksonLopez.Security.Abstractions.Passwords;
+using EricksonLopez.Security.Cryptography.Passwords;
 
 /// <summary>
-/// Provides a composite password hasher and verifier that transparently inspects modular crypt hash prefixes,
-/// delegates verification to the matching algorithm engine, and signals when a legacy hash requires
-/// transparent rehashing to the active primary policy upon successful authentication.
+/// Provides a composite password hasher and verifier that inspects modular crypt hash prefixes,
+/// delegates verification strictly to the matching algorithm engine without cross-KDF amplification,
+/// performs constant-cost dummy verification for unrecognized prefixes, and signals transparent rehashing.
 /// </summary>
 public sealed class CompositePasswordHasher : IPasswordHasher, ISimplePasswordHasher
 {
     private readonly IPasswordHasher _primaryHasher;
     private readonly Dictionary<string, IPasswordHasher> _registeredHashers = new(StringComparer.OrdinalIgnoreCase);
+    private string? _dummyPrimaryHash;
 
     /// <inheritdoc />
     public PasswordHashAlgorithm Algorithm => _primaryHasher.Algorithm;
@@ -40,7 +44,6 @@ public sealed class CompositePasswordHasher : IPasswordHasher, ISimplePasswordHa
             }
         }
 
-        // Ensure default fallbacks are registered
         if (!_registeredHashers.ContainsKey("$pbkdf2-sha512$"))
         {
             RegisterHasher(Pbkdf2PasswordHasher.Default);
@@ -51,7 +54,6 @@ public sealed class CompositePasswordHasher : IPasswordHasher, ISimplePasswordHa
             RegisterHasher(Argon2idPasswordHasher.Default);
         }
 
-        // Stryker disable once String : Hasher registration key
         if (!_registeredHashers.ContainsKey("$legacy-pbkdf2$"))
         {
             RegisterHasher(LegacyPbkdf2PasswordHasher.Default);
@@ -70,7 +72,7 @@ public sealed class CompositePasswordHasher : IPasswordHasher, ISimplePasswordHa
         {
             _registeredHashers["$legacy-pbkdf2$"] = hasher;
         }
-        else if (hasher is Argon2idPasswordHasher)
+        else if (hasher.Algorithm == PasswordHashAlgorithm.Argon2id)
         {
             _registeredHashers["$argon2id$"] = hasher;
         }
@@ -92,13 +94,11 @@ public sealed class CompositePasswordHasher : IPasswordHasher, ISimplePasswordHa
     /// <inheritdoc />
     public PasswordVerificationResult VerifyPassword(ReadOnlySpan<char> password, string hashedPassword)
     {
-        // Stryker disable once Equality,Logical : DoS defense-in-depth length bounds prior to format parsing
         if (string.IsNullOrWhiteSpace(hashedPassword) || password.Length > 256 || hashedPassword.Length > 512)
         {
             return PasswordVerificationResult.Failed;
         }
 
-        // Normalize PHP / BSD BCrypt prefixes ($2y$, $2b$) to $2a$ for standardized verification
         string lookupHash = hashedPassword;
         if (hashedPassword.StartsWith("$2y$", StringComparison.OrdinalIgnoreCase) ||
             hashedPassword.StartsWith("$2b$", StringComparison.OrdinalIgnoreCase))
@@ -106,56 +106,11 @@ public sealed class CompositePasswordHasher : IPasswordHasher, ISimplePasswordHa
             lookupHash = string.Concat("$2a$", hashedPassword.AsSpan(4));
         }
 
-        // Cross-tier support for PBKDF2.V1 format (EricksonLopez.Security.Cryptography)
         if (hashedPassword.StartsWith("PBKDF2.V1$", StringComparison.OrdinalIgnoreCase))
         {
-            var parts = hashedPassword.Split('$');
-            if (parts.Length == 4 && int.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var iters))
-            {
-                // Stryker disable once Equality,Logical,Block : Cross-tier bounds validation
-                if (iters is < 1000 or > 600_000 || parts[2].Length is < 8 or > 128 || parts[3].Length is < 16 or > 128)
-                {
-                    return PasswordVerificationResult.Failed;
-                }
-
-                try
-                {
-                    var salt = Convert.FromBase64String(parts[2]);
-                    var expectedHash = Convert.FromBase64String(parts[3]);
-                    // Stryker disable once Equality,Block : Hash length bounds
-                    if (expectedHash.Length is < 16 or > 128)
-                    {
-                        return PasswordVerificationResult.Failed;
-                    }
-
-                    Span<byte> derived = stackalloc byte[expectedHash.Length];
-                    try
-                    {
-                        Rfc2898DeriveBytes.Pbkdf2(password, salt, derived, iters, HashAlgorithmName.SHA512);
-
-                        if (CryptographicOperations.FixedTimeEquals(derived, expectedHash))
-                        {
-                            return PasswordVerificationResult.SuccessRehashNeeded;
-                        }
-                    }
-                    finally
-                    // Stryker disable once Block : Ephemeral buffer cleanup in finally
-                    {
-                        // Stryker disable once Statement : Wiping ephemeral stackalloc buffers in finally block
-                        CryptographicOperations.ZeroMemory(derived);
-                    }
-                }
-                // Stryker disable once Block : Equivalent to falling through to failure return on line 154
-                catch (Exception ex) when (ex is FormatException or ArgumentException or CryptographicException)
-                {
-                    return PasswordVerificationResult.Failed;
-                }
-            }
-
-            return PasswordVerificationResult.Failed;
+            return VerifyCrossTierPbkdf2V1(password, hashedPassword);
         }
 
-        // Find matching hasher by prefix
         foreach (var (prefix, hasher) in _registeredHashers)
         {
             if (hashedPassword.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
@@ -163,12 +118,16 @@ public sealed class CompositePasswordHasher : IPasswordHasher, ISimplePasswordHa
             {
                 var targetHash = lookupHash;
                 var result = hasher.VerifyPassword(password, targetHash);
-                // Stryker disable once Logical : Fallback check condition
-                if (result == PasswordVerificationResult.Failed && string.Equals(prefix, "$argon2id$", StringComparison.OrdinalIgnoreCase))
+
+                // Only attempt v1 spoofed-$argon2id$ migration when the hash carries v1 legacy markers
+                // ('='-padded 32-byte Base64 digest or t=120000). Modern RFC 9106 unpadded Argon2id hashes
+                // never fall through to PBKDF2, eliminating the 2x CPU amplification vector.
+                if (result == PasswordVerificationResult.Failed &&
+                    string.Equals(prefix, "$argon2id$", StringComparison.OrdinalIgnoreCase) &&
+                    IsPotentialLegacySpoofedArgon2idHash(targetHash))
                 {
-                    // If real Argon2id verification failed, check if this is an old v1 legacy-spoofed hash
                     var legacyResult = LegacyPbkdf2PasswordHasher.Default.VerifyPassword(password, targetHash);
-                    if (legacyResult != PasswordVerificationResult.Failed)
+                    if (legacyResult is PasswordVerificationResult.Success or PasswordVerificationResult.SuccessRehashNeeded)
                     {
                         return PasswordVerificationResult.SuccessRehashNeeded;
                     }
@@ -179,7 +138,6 @@ public sealed class CompositePasswordHasher : IPasswordHasher, ISimplePasswordHa
                     return PasswordVerificationResult.Failed;
                 }
 
-                // If verified by a non-primary hasher or primary indicates rehash is needed
                 if (!ReferenceEquals(hasher, _primaryHasher) || result == PasswordVerificationResult.SuccessRehashNeeded)
                 {
                     return PasswordVerificationResult.SuccessRehashNeeded;
@@ -189,27 +147,13 @@ public sealed class CompositePasswordHasher : IPasswordHasher, ISimplePasswordHa
             }
         }
 
-        // Fallback to primary hasher
-        return _primaryHasher.VerifyPassword(password, hashedPassword);
+        // Unrecognized hash prefix: execute constant-cost dummy verification using the primary policy
+        // instead of fast-returning on prefix mismatch.
+        VerifyAgainstDummyPrimaryHash(password);
+        return PasswordVerificationResult.Failed;
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// <para>
-    /// <strong>Migration promotion</strong>: Delegates directly to the primary hasher's
-    /// <c>NeedsRehash</c> implementation. If the stored hash was produced by a different algorithm
-    /// than the primary (e.g., the hash has an <c>$argon2id$</c> prefix but the primary hasher is
-    /// <c>Pbkdf2PasswordHasher</c>), the primary hasher will not recognise the prefix and will
-    /// return <see langword="true"/>. This means <strong>all non-primary-algorithm hashes always
-    /// report <c>NeedsRehash = true</c></strong>, intentionally promoting rehash to the current
-    /// primary algorithm on the next successful authentication.
-    /// </para>
-    /// <para>
-    /// If you need to check rehash eligibility for the algorithm that <em>produced</em> the hash,
-    /// use <see cref="VerifyPassword"/> instead — <c>SuccessRehashNeeded</c> is returned whenever
-    /// the matched hasher is not the primary or indicates its own cost parameters are outdated.
-    /// </para>
-    /// </remarks>
     public bool NeedsRehash(string hashedPassword)
     {
         if (string.IsNullOrWhiteSpace(hashedPassword))
@@ -227,9 +171,119 @@ public sealed class CompositePasswordHasher : IPasswordHasher, ISimplePasswordHa
     bool ISimplePasswordHasher.Verify(string password, string hash)
     {
         var result = VerifyPassword(password.AsSpan(), hash);
-        return result == PasswordVerificationResult.Success || result == PasswordVerificationResult.SuccessRehashNeeded;
+        return result is PasswordVerificationResult.Success or PasswordVerificationResult.SuccessRehashNeeded;
     }
 
     /// <inheritdoc />
     bool ISimplePasswordHasher.NeedsRehash(string hash) => NeedsRehash(hash);
+
+    private static PasswordVerificationResult VerifyCrossTierPbkdf2V1(ReadOnlySpan<char> password, string hashedPassword)
+    {
+        if (!PasswordNormalization.TryNormalizeToFormC(password, out string? normalizedPassword))
+        {
+            Span<byte> dummy1 = stackalloc byte[32];
+            Span<byte> dummy2 = stackalloc byte[32];
+            CryptographicOperations.FixedTimeEquals(dummy1, dummy2);
+            return PasswordVerificationResult.Failed;
+        }
+
+        var parts = hashedPassword.Split('$');
+        if (parts.Length != 4 || !int.TryParse(parts[1], CultureInfo.InvariantCulture, out var iters))
+        {
+            return PasswordVerificationResult.Failed;
+        }
+
+        if (iters is < 1000 or > 600_000 || parts[2].Length is < 8 or > 128 || parts[3].Length is < 16 or > 128)
+        {
+            return PasswordVerificationResult.Failed;
+        }
+
+        Span<byte> salt = stackalloc byte[96];
+        Span<byte> expectedHash = stackalloc byte[96];
+        try
+        {
+            if (!Convert.TryFromBase64Chars(parts[2].AsSpan(), salt, out int saltBytesWritten) ||
+                !Convert.TryFromBase64Chars(parts[3].AsSpan(), expectedHash, out int hashBytesWritten))
+            {
+                return PasswordVerificationResult.Failed;
+            }
+
+            if (saltBytesWritten is < 8 or > 64 || hashBytesWritten is < 16 or > 64)
+            {
+                return PasswordVerificationResult.Failed;
+            }
+
+            Span<byte> derived = stackalloc byte[hashBytesWritten];
+            try
+            {
+                Rfc2898DeriveBytes.Pbkdf2(
+                    normalizedPassword.AsSpan(),
+                    salt[..saltBytesWritten],
+                    derived,
+                    iters,
+                    HashAlgorithmName.SHA512);
+
+                if (CryptographicOperations.FixedTimeEquals(derived, expectedHash[..hashBytesWritten]))
+                {
+                    return PasswordVerificationResult.SuccessRehashNeeded;
+                }
+            }
+            // Stryker disable all : Defense-in-depth wiping of ephemeral local buffer
+            finally
+            {
+                CryptographicOperations.ZeroMemory(derived);
+            }
+            // Stryker restore all
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or CryptographicException)
+        {
+            return PasswordVerificationResult.Failed;
+        }
+        // Stryker disable all : Defense-in-depth wiping of ephemeral local buffer
+        finally
+        {
+            CryptographicOperations.ZeroMemory(salt);
+            CryptographicOperations.ZeroMemory(expectedHash);
+        }
+        // Stryker restore all
+
+        return PasswordVerificationResult.Failed;
+    }
+
+    private static bool IsPotentialLegacySpoofedArgon2idHash(string targetHash) =>
+        targetHash.EndsWith('=') ||
+        targetHash.Contains(",t=120000,", StringComparison.Ordinal);
+
+    private void VerifyAgainstDummyPrimaryHash(ReadOnlySpan<char> password)
+    {
+        string dummyHash = LazyInitializer.EnsureInitialized(
+            ref _dummyPrimaryHash,
+            () =>
+            {
+                Span<byte> randomSecret = stackalloc byte[32];
+                Span<char> hexSecret = stackalloc char[64];
+                try
+                {
+                    const string hexAlphabet = "0123456789abcdef";
+                    RandomNumberGenerator.Fill(randomSecret);
+                    for (int i = 0; i < randomSecret.Length; i++)
+                    {
+                        byte b = randomSecret[i];
+                        hexSecret[i * 2] = hexAlphabet[b >> 4];
+                        hexSecret[i * 2 + 1] = hexAlphabet[b & 0x0F];
+                    }
+
+                    return _primaryHasher.HashPassword(hexSecret);
+                }
+                // Stryker disable all : Defense-in-depth wiping of ephemeral local buffer
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(randomSecret);
+                    CryptographicOperations.ZeroMemory(System.Runtime.InteropServices.MemoryMarshal.AsBytes(hexSecret));
+                }
+                // Stryker restore all
+            });
+
+        _ = _primaryHasher.VerifyPassword(password, dummyHash);
+    }
 }

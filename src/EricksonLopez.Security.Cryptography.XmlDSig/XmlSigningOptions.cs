@@ -1,7 +1,6 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Collections.Generic;
-using System.Security.Cryptography.Xml;
 
 namespace EricksonLopez.Security.Cryptography.XmlDSig;
 
@@ -19,10 +18,12 @@ public sealed class XmlSigningOptions
     /// </summary>
     public static readonly IReadOnlySet<string> AllowedCanonicalizationMethods = new HashSet<string>(StringComparer.Ordinal)
     {
-        SignedXml.XmlDsigC14NTransformUrl,           // http://www.w3.org/TR/2001/REC-xml-c14n-20010315
-        SignedXml.XmlDsigC14NWithCommentsTransformUrl, // http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments
-        SignedXml.XmlDsigExcC14NTransformUrl,         // http://www.w3.org/2001/10/xml-exc-c14n#
-        SignedXml.XmlDsigExcC14NWithCommentsTransformUrl, // http://www.w3.org/2001/10/xml-exc-c14n#WithComments
+        XmlDSigConstants.C14nTransformUrl,
+        XmlDSigConstants.C14nWithCommentsTransformUrl,
+        XmlDSigConstants.C14n11TransformUrl,
+        XmlDSigConstants.C14n11WithCommentsTransformUrl,
+        XmlDSigConstants.ExcC14nTransformUrl,
+        XmlDSigConstants.ExcC14nWithCommentsTransformUrl,
     };
 
     /// <summary>
@@ -32,9 +33,12 @@ public sealed class XmlSigningOptions
     /// </summary>
     public static readonly IReadOnlySet<string> AllowedSignatureMethods = new HashSet<string>(StringComparer.Ordinal)
     {
-        SignedXml.XmlDsigRSASHA256Url,      // http://www.w3.org/2001/04/xmldsig-more#rsa-sha256
-        SignedXml.XmlDsigRSASHA384Url,      // http://www.w3.org/2001/04/xmldsig-more#rsa-sha384
-        SignedXml.XmlDsigRSASHA512Url,      // http://www.w3.org/2001/04/xmldsig-more#rsa-sha512
+        XmlDSigConstants.RsaSha256Url,
+        XmlDSigConstants.RsaSha384Url,
+        XmlDSigConstants.RsaSha512Url,
+        XmlDSigConstants.EcdsaSha256Url,
+        XmlDSigConstants.EcdsaSha384Url,
+        XmlDSigConstants.EcdsaSha512Url,
     };
 
     /// <summary>
@@ -44,20 +48,23 @@ public sealed class XmlSigningOptions
     /// </summary>
     public static readonly IReadOnlySet<string> AllowedDigestMethods = new HashSet<string>(StringComparer.Ordinal)
     {
-        SignedXml.XmlDsigSHA256Url,   // http://www.w3.org/2001/04/xmlenc#sha256
-        SignedXml.XmlDsigSHA384Url,   // http://www.w3.org/2001/04/xmldsig-more#sha384
-        SignedXml.XmlDsigSHA512Url,   // http://www.w3.org/2001/04/xmlenc#sha512
+        XmlDSigConstants.Sha256DigestUrl,
+        XmlDSigConstants.Sha384DigestUrl,
+        XmlDSigConstants.Sha512DigestUrl,
     };
 
-    private string _canonicalizationMethod = SignedXml.XmlDsigC14NTransformUrl;
-    private string _signatureMethod = SignedXml.XmlDsigRSASHA256Url;
-    private string _digestMethod = SignedXml.XmlDsigSHA256Url;
+    private string _canonicalizationMethod = XmlDSigConstants.C14nTransformUrl;
+    private string _signatureMethod = XmlDSigConstants.RsaSha256Url;
+    private string _digestMethod = XmlDSigConstants.Sha256DigestUrl;
 
     /// <summary>
     /// Gets or sets the URI of the canonicalization method algorithm.
-    /// Default is C14N 1.0 (<c>http://www.w3.org/TR/2001/REC-xml-c14n-20010315</c>).
     /// </summary>
-    /// <exception cref="ArgumentException">The specified URI is not in <see cref="AllowedCanonicalizationMethods"/></exception>
+    /// <value>
+    /// A URI contained in <see cref="AllowedCanonicalizationMethods"/>.
+    /// The default value is <see cref="XmlDSigConstants.C14nTransformUrl"/> (<c>http://www.w3.org/TR/2001/REC-xml-c14n-20010315</c>).
+    /// </value>
+    /// <exception cref="ArgumentException">The specified URI is not in <see cref="AllowedCanonicalizationMethods"/>.</exception>
     public string CanonicalizationMethod
     {
         get => _canonicalizationMethod;
@@ -77,10 +84,13 @@ public sealed class XmlSigningOptions
 
     /// <summary>
     /// Gets or sets the URI of the signature method algorithm.
-    /// Default is RSA-SHA256 (<c>http://www.w3.org/2001/04/xmldsig-more#rsa-sha256</c>).
     /// SHA-1 based methods are not permitted.
     /// </summary>
-    /// <exception cref="ArgumentException">The specified URI is not in <see cref="AllowedSignatureMethods"/></exception>
+    /// <value>
+    /// A URI contained in <see cref="AllowedSignatureMethods"/>.
+    /// The default value is <see cref="XmlDSigConstants.RsaSha256Url"/> (<c>http://www.w3.org/2001/04/xmldsig-more#rsa-sha256</c>).
+    /// </value>
+    /// <exception cref="ArgumentException">The specified URI is not in <see cref="AllowedSignatureMethods"/>.</exception>
     public string SignatureMethod
     {
         get => _signatureMethod;
@@ -101,10 +111,13 @@ public sealed class XmlSigningOptions
 
     /// <summary>
     /// Gets or sets the URI of the reference digest method algorithm.
-    /// Default is SHA256 (<c>http://www.w3.org/2001/04/xmlenc#sha256</c>).
     /// SHA-1 and MD5 digests are not permitted.
     /// </summary>
-    /// <exception cref="ArgumentException">The specified URI is not in <see cref="AllowedDigestMethods"/></exception>
+    /// <value>
+    /// A URI contained in <see cref="AllowedDigestMethods"/>.
+    /// The default value is <see cref="XmlDSigConstants.Sha256DigestUrl"/> (<c>http://www.w3.org/2001/04/xmlenc#sha256</c>).
+    /// </value>
+    /// <exception cref="ArgumentException">The specified URI is not in <see cref="AllowedDigestMethods"/>.</exception>
     public string DigestMethod
     {
         get => _digestMethod;
@@ -123,19 +136,27 @@ public sealed class XmlSigningOptions
 
     /// <summary>
     /// Gets or sets the reference URI pointing to the signed element.
-    /// Default is empty string (""), indicating the entire containing document.
     /// </summary>
+    /// <value>
+    /// An empty string (<c>""</c>) to cover the entire document or a fragment identifier (<c>"#elementId"</c>).
+    /// The default value is <see cref="string.Empty"/>.
+    /// </value>
     public string ReferenceUri { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets a value indicating whether to embed the public X.509 certificate in the &lt;KeyInfo&gt; element.
-    /// Default is <see langword="true"/>.
+    /// Gets or sets a value indicating whether to embed the public X.509 certificate in the <c>&lt;KeyInfo&gt;</c> element.
     /// </summary>
+    /// <value>
+    /// <see langword="true"/> to embed the certificate in <c>&lt;KeyInfo&gt;</c>; otherwise, <see langword="false"/>.
+    /// The default value is <see langword="true"/>.
+    /// </value>
     public bool IncludeKeyInfo { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets the maximum number of characters allowed in the XML document to prevent memory exhaustion DoS attacks.
-    /// Default is 10,000,000 characters.
+    /// Gets or sets the maximum number of characters allowed in the XML document when signing raw XML strings, preventing memory exhaustion DoS attacks.
     /// </summary>
+    /// <value>
+    /// The maximum permitted character count. The default value is <c>10_000_000</c> characters.
+    /// </value>
     public long MaxCharactersInDocument { get; set; } = 10_000_000;
 }

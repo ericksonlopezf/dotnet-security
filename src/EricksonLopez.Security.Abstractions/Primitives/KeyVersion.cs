@@ -7,8 +7,12 @@ using System.Diagnostics;
 
 /// <summary>
 /// Represents a strongly-typed immutable integer version for cryptographic keys.
-/// Enforces positive integer version invariants (>= 1).
+/// Enforces positive integer version invariants (&gt;= 1).
 /// </summary>
+/// <remarks>
+/// <c>default(KeyVersion)</c> has <see cref="Value"/> equal to <c>0</c>, which does not represent a valid key version.
+/// Always use <see cref="Initial"/> or <see cref="KeyVersion(int)"/> to obtain a valid instance.
+/// </remarks>
 [DebuggerDisplay("v{Value}")]
 public readonly record struct KeyVersion : IEquatable<KeyVersion>, IComparable<KeyVersion>
 {
@@ -25,8 +29,8 @@ public readonly record struct KeyVersion : IEquatable<KeyVersion>, IComparable<K
     /// <summary>
     /// Initializes a new instance of the <see cref="KeyVersion"/> struct with the specified integer version.
     /// </summary>
-    /// <param name="value">The version number (must be >= 1).</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is less than 1</exception>
+    /// <param name="value">The version number (must be &gt;= 1).</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is less than 1.</exception>
     public KeyVersion(int value)
     {
         if (value < 1)
@@ -54,6 +58,7 @@ public readonly record struct KeyVersion : IEquatable<KeyVersion>, IComparable<K
     /// </summary>
     /// <param name="value">The version number to convert.</param>
     /// <returns>A new <see cref="KeyVersion"/> wrapping <paramref name="value"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is less than 1.</exception>
     public static implicit operator KeyVersion(int value) => new(value);
 
     /// <summary>

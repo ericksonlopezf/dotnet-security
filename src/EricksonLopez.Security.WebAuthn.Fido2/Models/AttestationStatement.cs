@@ -1,9 +1,9 @@
 // Copyright © Erickson Lopez. MIT License.
 
+namespace EricksonLopez.Security.WebAuthn.Fido2.Models;
+
 using System;
 using System.Collections.Generic;
-
-namespace EricksonLopez.Security.WebAuthn.Fido2.Models;
 
 /// <summary>
 /// Represents the parsed attestation statement from an attestation object.
@@ -11,7 +11,7 @@ namespace EricksonLopez.Security.WebAuthn.Fido2.Models;
 public sealed record AttestationStatement
 {
     /// <summary>
-    /// Gets the attestation format identifier (e.g. "none", "packed", "fido-u2f", "android-key", "tpm", "apple").
+    /// Gets the attestation format identifier (e.g. "none", "packed", "fido-u2f", "android-safetynet", "tpm", "apple").
     /// </summary>
     public string Format { get; init; }
 
@@ -31,9 +31,24 @@ public sealed record AttestationStatement
     public IReadOnlyList<byte[]>? X5c { get; init; }
 
     /// <summary>
-    /// Gets the raw CBOR map representing the attestation statement.
+    /// Gets the raw statement payload bytes (e.g., <c>certInfo</c> for TPM or JWS <c>response</c> for Android SafetyNet).
     /// </summary>
     public byte[] RawBytes { get; init; }
+
+    /// <summary>
+    /// Gets the attestation statement version string (e.g., <c>"2.0"</c> for TPM 2.0 attestation) if present.
+    /// </summary>
+    public string? Version { get; init; }
+
+    /// <summary>
+    /// Gets the TPM <c>TPMT_PUBLIC</c> (<c>pubArea</c>) structure bytes if present in a TPM attestation statement.
+    /// </summary>
+    public byte[]? PubArea { get; init; }
+
+    /// <summary>
+    /// Gets the number of CBOR map entries decoded from the <c>attStmt</c> structure when parsed from CBOR.
+    /// </summary>
+    internal int FieldCount { get; init; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AttestationStatement"/> record with the specified format and statement data.
@@ -43,8 +58,8 @@ public sealed record AttestationStatement
     /// <param name="signature">The optional signature bytes if present in the statement.</param>
     /// <param name="algorithm">The optional COSE algorithm identifier.</param>
     /// <param name="x5c">The optional X.509 certificate chain encoded as raw DER bytes.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="rawBytes"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="format"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="rawBytes"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="format"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public AttestationStatement(
         string format,
         byte[] rawBytes,

@@ -17,7 +17,7 @@
 | **Key revocation** | ❌ Keys rotate automatically but cannot be immediately revoked | ✅ `KeyLifecycleManager` supports `Active → Retired → Revoked → Destroyed` state machine with immediate revocation. |
 | **Memory safety** | ❌ Protected data stays in managed heap until GC. No `ZeroMemory` on dispose. | ✅ `SecretBuffer.Dispose()` calls `CryptographicOperations.ZeroMemory` immediately. |
 | **Error handling** | ❌ Throws `CryptographicException` on failure. Exceptions = control flow. | ✅ Returns `Result<T>`. No exceptions for expected security failures. |
-| **Post-Quantum** | ❌ Not planned | ✅ `HkdfAesGcmEncryptionEngine` (HKDF-SHA512 + AES-256-GCM in v1.x; ML-KEM-768 on v2.x roadmap per [ADR-025](./adr/adr-025-hkdf-enhanced-encryption-engine-pqc-roadmap.md)). |
+| **Per-Message Subkey Isolation** | ❌ Static key per purpose | ✅ `HkdfAesGcmEncryptionEngine` derives unique per-message subkeys via classical HKDF-SHA256/512 + AES-256-GCM (ML-KEM-768 planned once inbox in .NET per [ADR-025](./adr/adr-025-hkdf-enhanced-encryption-engine-pqc-roadmap.md)). |
 | **Log safety** | ❌ Byte arrays printed as-is in debug mode | ✅ `Redacted<T>` wraps sensitive values. `ToString()` returns `[REDACTED]`. |
 
 ---
@@ -133,9 +133,10 @@ public class CustomerService
 var rotateResult = await keyLifecycleManager.RotateKeyAsync(KeyPurpose.SecretProtection, cancellationToken: ct);
 if (rotateResult.IsSuccess)
 {
+    using var rotatedKey = rotateResult.Value;
     logger.LogInformation("Key rotated to {KeyId}:{Version}",
-        rotateResult.Value.Metadata.KeyId,
-        rotateResult.Value.Metadata.Version);
+        rotatedKey.Metadata.KeyId,
+        rotatedKey.Metadata.Version);
 }
 
 // Data encrypted with the old key decrypts transparently — no re-encryption needed

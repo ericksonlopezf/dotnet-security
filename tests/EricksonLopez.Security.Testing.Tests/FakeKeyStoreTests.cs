@@ -5,7 +5,6 @@ namespace EricksonLopez.Security.Testing.Tests;
 using System;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using EricksonLopez.Result;
 using EricksonLopez.Security.Abstractions.Errors;
 using EricksonLopez.Security.Abstractions.KeyManagement;
 using EricksonLopez.Security.Abstractions.Primitives;
@@ -27,7 +26,9 @@ public sealed class FakeKeyStoreTests
             ExpiresAtUtc: DateTimeOffset.UtcNow.AddDays(30),
             RevokedAtUtc: null);
 
-        var secretBuffer = SecretBuffer.FromSpan(new byte[32]);
+        var bytes = new byte[32];
+        bytes.AsSpan().Fill(0x5A);
+        var secretBuffer = SecretBuffer.FromSpan(bytes);
         return new CryptographicKey(metadata, secretBuffer);
     }
 
@@ -41,10 +42,27 @@ public sealed class FakeKeyStoreTests
         saveResult.IsSuccess.Should().BeTrue();
         store.Count.Should().Be(1);
 
+        // Overwrite existing key to exercise zeroing of prior entry
+        var overwriteResult = await store.SaveKeyAsync(key);
+        overwriteResult.IsSuccess.Should().BeTrue();
+        store.Count.Should().Be(1);
+
         var getResult = await store.GetKeyAsync(new KeyIdentifier("k1"), new KeyVersion(1));
         getResult.IsSuccess.Should().BeTrue();
-        getResult.Value.Metadata.KeyId.Value.Should().Be("k1");
-        getResult.Value.Metadata.Version.Value.Should().Be(1);
+        using var loaded = getResult.Value;
+        loaded.Metadata.KeyId.Value.Should().Be("k1");
+        loaded.Metadata.Version.Value.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task SaveKeyAsync_DisposedKey_ThrowsObjectDisposedException()
+    {
+        var store = new FakeKeyStore();
+        var disposedKey = CreateTestKey("disposed-key", 1);
+        disposedKey.Dispose();
+
+        var act = async () => await store.SaveKeyAsync(disposedKey);
+        await act.Should().ThrowAsync<ObjectDisposedException>();
     }
 
     [Fact]
@@ -96,19 +114,45 @@ public sealed class FakeKeyStoreTests
     }
 
     [Fact]
-    public async Task UpdateStatusAsync_UpdatesStatusAndRevocationTimestamp()
+    public async Task UpdateStatusAsync_EnforcesKeyLifecycleStateMachine_AndRejectsGetOnDestroyed()
     {
         var store = new FakeKeyStore();
-        using var key = CreateTestKey("k1", 1);
-        await store.SaveKeyAsync(key);
+        using var key1 = CreateTestKey("k1", 1);
+        using var key2 = CreateTestKey("k2", 1);
+        await store.SaveKeyAsync(key1);
+        await store.SaveKeyAsync(key2);
 
-        var updateResult = await store.UpdateStatusAsync(new KeyIdentifier("k1"), new KeyVersion(1), KeyStatus.Revoked);
-        updateResult.IsSuccess.Should().BeTrue();
+        // Active -> Retired succeeds; Retired -> Active MUST fail (INV-05)
+        (await store.UpdateStatusAsync(new KeyIdentifier("k1"), new KeyVersion(1), KeyStatus.Retired)).IsSuccess.Should().BeTrue();
+        var retiredToActive = await store.UpdateStatusAsync(new KeyIdentifier("k1"), new KeyVersion(1), KeyStatus.Active);
+        retiredToActive.IsFailure.Should().BeTrue();
+        retiredToActive.Error.Code.Should().Be("Security.InvalidKeyTransition");
 
-        var getResult = await store.GetKeyAsync(new KeyIdentifier("k1"), new KeyVersion(1));
-        getResult.IsSuccess.Should().BeTrue();
-        getResult.Value.Metadata.Status.Should().Be(KeyStatus.Revoked);
-        getResult.Value.Metadata.RevokedAtUtc.Should().NotBeNull();
+        // Idempotent Retired -> Retired succeeds
+        (await store.UpdateStatusAsync(new KeyIdentifier("k1"), new KeyVersion(1), KeyStatus.Retired)).IsSuccess.Should().BeTrue();
+
+        // Retired -> Revoked sets RevokedAtUtc; Revoked -> Active and Revoked -> Retired MUST fail
+        (await store.UpdateStatusAsync(new KeyIdentifier("k1"), new KeyVersion(1), KeyStatus.Revoked)).IsSuccess.Should().BeTrue();
+        var getRevoked = await store.GetKeyAsync(new KeyIdentifier("k1"), new KeyVersion(1));
+        getRevoked.IsSuccess.Should().BeTrue();
+        using var revokedKey = getRevoked.Value;
+        revokedKey.Metadata.Status.Should().Be(KeyStatus.Revoked);
+        revokedKey.Metadata.RevokedAtUtc.Should().NotBeNull();
+
+        (await store.UpdateStatusAsync(new KeyIdentifier("k1"), new KeyVersion(1), KeyStatus.Active)).IsFailure.Should().BeTrue();
+        (await store.UpdateStatusAsync(new KeyIdentifier("k1"), new KeyVersion(1), KeyStatus.Retired)).IsFailure.Should().BeTrue();
+
+        // Revoked -> Destroyed scrubs key material and blocks GetKeyAsync & any further state changes
+        (await store.UpdateStatusAsync(new KeyIdentifier("k1"), new KeyVersion(1), KeyStatus.Destroyed)).IsSuccess.Should().BeTrue();
+        var getDestroyed = await store.GetKeyAsync(new KeyIdentifier("k1"), new KeyVersion(1));
+        getDestroyed.IsFailure.Should().BeTrue();
+        getDestroyed.Error.Code.Should().Be("Security.KeyDestroyed");
+
+        (await store.UpdateStatusAsync(new KeyIdentifier("k1"), new KeyVersion(1), KeyStatus.Active)).IsFailure.Should().BeTrue();
+        (await store.UpdateStatusAsync(new KeyIdentifier("k1"), new KeyVersion(1), KeyStatus.Revoked)).IsFailure.Should().BeTrue();
+
+        // Direct Active -> Destroyed also succeeds
+        (await store.UpdateStatusAsync(new KeyIdentifier("k2"), new KeyVersion(1), KeyStatus.Destroyed)).IsSuccess.Should().BeTrue();
     }
 
     [Fact]
@@ -123,8 +167,9 @@ public sealed class FakeKeyStoreTests
 
         var getResult = await store.GetKeyAsync(new KeyIdentifier("k1"), new KeyVersion(1));
         getResult.IsSuccess.Should().BeTrue();
-        getResult.Value.Metadata.Status.Should().Be(KeyStatus.Retired);
-        getResult.Value.Metadata.RevokedAtUtc.Should().BeNull();
+        using var loaded = getResult.Value;
+        loaded.Metadata.Status.Should().Be(KeyStatus.Retired);
+        loaded.Metadata.RevokedAtUtc.Should().BeNull();
     }
 
     [Fact]

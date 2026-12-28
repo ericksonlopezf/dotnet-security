@@ -13,11 +13,12 @@ using EricksonLopez.Security.HashiCorpVault;
 public static class HashiCorpVaultSecurityExtensions
 {
     /// <summary>
-    /// Registers HashiCorp Vault Transit key store and KV v2 secret store adapters with default options.
+    /// Registers <see cref="HashiCorpVaultKeyStore"/> as <see cref="IKeyStore"/> and <see cref="HashiCorpVaultSecretStore"/>
+    /// as <see cref="ISecretStore"/> with singleton lifetimes using default options.
     /// </summary>
     /// <param name="services">The service collection to register the adapters into.</param>
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddHashiCorpVaultSecurity(
         this IServiceCollection services)
     {
@@ -25,12 +26,13 @@ public static class HashiCorpVaultSecurityExtensions
     }
 
     /// <summary>
-    /// Registers HashiCorp Vault Transit key store and KV v2 secret store adapters.
+    /// Registers <see cref="HashiCorpVaultKeyStore"/> as <see cref="IKeyStore"/> and <see cref="HashiCorpVaultSecretStore"/>
+    /// as <see cref="ISecretStore"/> with singleton lifetimes.
     /// </summary>
     /// <param name="services">The service collection to register the adapters into.</param>
-    /// <param name="configure">The configuration delegate for HashiCorp Vault options.</param>
+    /// <param name="configure">The configuration delegate for <see cref="HashiCorpVaultOptions"/>.</param>
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="configure"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="configure"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddHashiCorpVaultSecurity(
         this IServiceCollection services,
         Action<HashiCorpVaultOptions> configure)

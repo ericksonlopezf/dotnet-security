@@ -2,19 +2,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.Security.Saml2</AssemblyName>
     <RootNamespace>EricksonLopez.Security.Saml2</RootNamespace>
     <PackageId>EricksonLopez.Security.Saml2</PackageId>
     <Description>Enterprise-grade SAML 2.0 Web Browser Single Sign-On (SSO) engine with comprehensive XML Signature Wrapping (XSW 1..8) defense, XMLDSig validation, assertion decryption, and ClaimsPrincipal mapping.</Description>
     <PackageTags>$(CommonPackageTags);saml;saml2;sso;single-sign-on;federation;service-provider;xsw;xmldsig</PackageTags>
     <IsPackable>true</IsPackable>
+    <!-- EX-AOT-PARTIAL: Depends on System.Security.Cryptography.Xml (SignedXml / XML reflection) which is not Native AOT trim-compatible. -->
     <IsAotCompatible>false</IsAotCompatible>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\EricksonLopez.Security.Abstractions\EricksonLopez.Security.Abstractions.csproj" />
-    <ProjectReference Include="..\EricksonLopez.Security.Cryptography\EricksonLopez.Security.Cryptography.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -27,7 +27,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="EricksonLopez.Security.Saml2.Tests" />
-    <InternalsVisibleTo Include="AdversarialSecurityTests" />
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>
 

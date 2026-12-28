@@ -61,8 +61,8 @@ public sealed record Saml2Assertion
     /// <param name="conditions">The optional validity conditions and audience restrictions.</param>
     /// <param name="authnStatement">The optional authentication statement details.</param>
     /// <param name="attributes">The optional collection of user attributes.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="subject"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="id"/>, <paramref name="issuer"/>, or <paramref name="rawXml"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="subject"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/>, <paramref name="issuer"/>, or <paramref name="rawXml"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public Saml2Assertion(
         string id,
         DateTimeOffset issueInstant,

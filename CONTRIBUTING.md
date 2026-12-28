@@ -27,7 +27,7 @@ Before writing code, ensure your changes respect the following core tenets:
 
 ## Development Environment & Prerequisites
 
-- **.NET SDK**: .NET 10.0 SDK (version `10.0.400` pinned in [`global.json`](./global.json); multi-targeting frameworks: `net8.0`, `net9.0`, `net10.0`).
+- **.NET SDK**: .NET 10.0 LTS SDK (version `10.0.100` with `rollForward: latestFeature` pinned in [`global.json`](./global.json); target framework: `net10.0` across all runtime/test projects and `netstandard2.0` for `EricksonLopez.Security.Analyzers`).
 - **IDE**: Visual Studio 2022 (v17.12+), JetBrains Rider 2024.3+, or Visual Studio Code with C# Dev Kit.
 - **Git**: Configured for LF or native line endings (see `.gitattributes`).
 
@@ -122,7 +122,7 @@ We adhere to [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.
 Before submitting a pull request, ensure the following checklist is completed:
 
 - [ ] The solution builds cleanly with zero errors and zero warnings (`TreatWarningsAsErrors` enabled).
-- [ ] All existing and new automated tests pass on .NET 8.0, .NET 9.0, and .NET 10.0.
+- [ ] All existing and new automated tests pass on .NET 10.0 LTS (`net10.0`).
 - [ ] Architecture tests pass without layer violations.
 - [ ] Native AOT compatibility is verified (no trim warnings).
 - [ ] Any memory-sensitive paths scrub memory on disposal (`ZeroMemory`).

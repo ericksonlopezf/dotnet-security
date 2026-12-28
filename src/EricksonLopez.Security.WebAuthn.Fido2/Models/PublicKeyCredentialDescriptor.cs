@@ -31,7 +31,7 @@ public sealed record PublicKeyCredentialDescriptor
     /// </summary>
     /// <param name="id">The credential ID byte array.</param>
     /// <param name="transports">Optional transport hints (e.g. "usb", "nfc", "ble", "internal").</param>
-    /// <exception cref="ArgumentNullException"><paramref name="id"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> is <see langword="null"/>.</exception>
     public PublicKeyCredentialDescriptor(byte[] id, IReadOnlyList<string>? transports = null)
     {
         ArgumentNullException.ThrowIfNull(id);

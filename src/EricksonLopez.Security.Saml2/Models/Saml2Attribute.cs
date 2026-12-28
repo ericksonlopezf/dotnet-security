@@ -39,7 +39,7 @@ public sealed record Saml2Attribute
     /// <param name="values">The list of attribute string values.</param>
     /// <param name="friendlyName">The optional human-readable attribute friendly name.</param>
     /// <param name="nameFormat">The optional URI classifying the attribute name format.</param>
-    /// <exception cref="ArgumentException"><paramref name="name"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public Saml2Attribute(
         string name,
         IReadOnlyList<string> values,

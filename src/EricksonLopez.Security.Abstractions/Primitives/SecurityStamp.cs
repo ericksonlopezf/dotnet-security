@@ -4,12 +4,18 @@ namespace EricksonLopez.Security.Abstractions.Primitives;
 
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 /// <summary>
 /// Represents a strongly-typed immutable security stamp that invalidates user sessions, refresh tokens,
 /// and authorization caches when security-critical state changes.
 /// </summary>
-[DebuggerDisplay("{Value,nq}")]
+/// <remarks>
+/// <c>default(SecurityStamp)</c> is uninitialized (<see cref="Value"/> is <see langword="null"/> and <see cref="ToString"/> returns <see cref="string.Empty"/>).
+/// Construct instances via <see cref="SecurityStamp(string)"/>, <see cref="New"/>, or <see cref="TryCreate"/>.
+/// </remarks>
+[DebuggerDisplay("[REDACTED SECURITY STAMP]")]
 public readonly record struct SecurityStamp : IEquatable<SecurityStamp>
 {
     /// <summary>
@@ -21,7 +27,7 @@ public readonly record struct SecurityStamp : IEquatable<SecurityStamp>
     /// Initializes a new instance of the <see cref="SecurityStamp"/> struct with the specified value.
     /// </summary>
     /// <param name="value">The security stamp value.</param>
-    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
     public SecurityStamp(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -33,10 +39,15 @@ public readonly record struct SecurityStamp : IEquatable<SecurityStamp>
     }
 
     /// <summary>
-    /// Generates a new random, unique security stamp.
+    /// Generates a new cryptographically random, unique security stamp backed by 128 bits (32 lowercase hex characters) from <see cref="RandomNumberGenerator"/>.
     /// </summary>
-    /// <returns>A new <see cref="SecurityStamp"/> backed by a random UUID-based value.</returns>
-    public static SecurityStamp New() => new(Guid.NewGuid().ToString("N"));
+    /// <returns>A new <see cref="SecurityStamp"/> backed by CSPRNG entropy.</returns>
+    public static SecurityStamp New()
+    {
+        Span<byte> randomBytes = stackalloc byte[16];
+        RandomNumberGenerator.Fill(randomBytes);
+        return new(Convert.ToHexString(randomBytes).ToLowerInvariant());
+    }
 
     /// <summary>
     /// Attempts to parse a string into a <see cref="SecurityStamp"/>.
@@ -56,6 +67,31 @@ public readonly record struct SecurityStamp : IEquatable<SecurityStamp>
         return true;
     }
 
+    /// <summary>
+    /// Compares two <see cref="SecurityStamp"/> instances for equality in constant time.
+    /// </summary>
+    /// <param name="other">The other <see cref="SecurityStamp"/> instance to compare with.</param>
+    /// <returns><see langword="true"/> if both security stamps are identical; otherwise, <see langword="false"/>.</returns>
+    public bool Equals(SecurityStamp other)
+    {
+        if (Value is null && other.Value is null)
+        {
+            return true;
+        }
+
+        if (Value is null || other.Value is null)
+        {
+            return false;
+        }
+
+        return CryptographicOperations.FixedTimeEquals(
+            MemoryMarshal.AsBytes(Value.AsSpan()),
+            MemoryMarshal.AsBytes(other.Value.AsSpan()));
+    }
+
+    /// <inheritdoc />
+    public override int GetHashCode() => Value is not null ? string.GetHashCode(Value, StringComparison.Ordinal) : 0;
+
     /// <inheritdoc />
     public override string ToString() => Value ?? string.Empty;
 
@@ -64,6 +100,7 @@ public readonly record struct SecurityStamp : IEquatable<SecurityStamp>
     /// </summary>
     /// <param name="value">The string value to convert.</param>
     /// <returns>A new <see cref="SecurityStamp"/> wrapping <paramref name="value"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
     public static implicit operator SecurityStamp(string value) => new(value);
 
     /// <summary>

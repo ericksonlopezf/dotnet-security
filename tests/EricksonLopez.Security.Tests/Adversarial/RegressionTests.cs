@@ -10,16 +10,8 @@ using EricksonLopez.Security.Mfa;
 using EricksonLopez.Security.Saml2.Xsw;
 using Xunit;
 
-/// <summary>
-/// Security regression tests that document previously discovered vulnerabilities and
-/// ensure they cannot be reintroduced by future refactoring.
-/// </summary>
 public class RegressionTests
 {
-    /// <summary>
-    /// Regression test for SAML XSW protection: duplicate IDs (case-sensitive per spec) must be rejected.
-    /// The validator uses StringComparer.Ordinal (case-sensitive) per the XML ID uniqueness spec.
-    /// </summary>
     [Fact]
     public void Saml2XswValidator_Rejects_Duplicate_Ids()
     {
@@ -43,11 +35,6 @@ public class RegressionTests
         result.IsFailure.Should().BeTrue(because: "multiple assertions or duplicate IDs represent an XSW attack vector");
     }
 
-    /// <summary>
-    /// Regression test for SEC-001: Filled TOTP replay cache must NOT evict valid (non-expired)
-    /// tokens to make room. Evicting valid tokens would allow an attacker to force cache eviction
-    /// via flooding and then replay a previously consumed code.
-    /// </summary>
     [Fact]
     public void TotpService_Full_Cache_Rejects_New_Logins_Without_Evicting_Valid_Tokens()
     {

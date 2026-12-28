@@ -32,6 +32,11 @@ public sealed class EnvironmentSecretStore : ISecretStore
     /// <inheritdoc />
     public ValueTask<Result<Redacted<string>>> GetSecretAsync(string secretName, CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<Result<Redacted<string>>>(cancellationToken);
+        }
+
         if (string.IsNullOrWhiteSpace(secretName))
         {
             return ValueTask.FromResult<Result<Redacted<string>>>(SecurityError.SecretNotFound(secretName));
@@ -50,11 +55,16 @@ public sealed class EnvironmentSecretStore : ISecretStore
 
     /// <inheritdoc />
     /// <remarks>
-    /// <strong>Security Warning:</strong> Environment variables set at <see cref="EnvironmentVariableTarget.Process"/> scope
+    /// Security warning: Environment variables set at <see cref="EnvironmentVariableTarget.Process"/> scope
     /// are visible to native libraries in the current process and inherited by child processes spawned via <see cref="System.Diagnostics.Process.Start(string)"/>.
     /// </remarks>
     public ValueTask<Result> SetSecretAsync(string secretName, string secretValue, CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<Result>(cancellationToken);
+        }
+
         if (string.IsNullOrWhiteSpace(secretName))
         {
             return ValueTask.FromResult<Result>(SecurityError.SecretNotFound(secretName));

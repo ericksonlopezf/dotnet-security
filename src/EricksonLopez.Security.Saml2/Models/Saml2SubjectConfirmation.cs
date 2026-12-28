@@ -36,7 +36,7 @@ public sealed record Saml2SubjectConfirmation
     /// <param name="recipient">The optional recipient URL.</param>
     /// <param name="inResponseTo">The optional InResponseTo request identifier.</param>
     /// <param name="notOnOrAfter">The optional timestamp limit after which the confirmation is invalid.</param>
-    /// <exception cref="ArgumentException"><paramref name="method"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentException"><paramref name="method"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public Saml2SubjectConfirmation(
         string method,
         string? recipient = null,

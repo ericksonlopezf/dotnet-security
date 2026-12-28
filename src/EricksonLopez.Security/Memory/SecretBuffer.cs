@@ -17,16 +17,26 @@ public sealed class SecretBuffer : ISecretBuffer
 {
     private byte[]? _rentedBuffer;
     private readonly int _length;
+    private readonly bool _isEmptySentinel;
     // FINDING-CRIT-02 (resolved): volatile guarantees memory visibility on ARM64 and weak-memory
     // architectures so that a Dispose() on Thread A is immediately visible to Thread B reading
     // _disposed in Span / GetWritableSpan.
     private volatile bool _disposed;
+
+    private static readonly SecretBuffer _empty = new(isEmptySentinel: true);
+
+    /// <summary>
+    /// Gets a singleton instance of an empty <see cref="SecretBuffer"/>.
+    /// Disposal of the empty singleton is a safe no-op.
+    /// </summary>
+    public static SecretBuffer Empty => _empty;
 
     /// <inheritdoc />
     public int Length
     {
         get
         {
+            if (_isEmptySentinel) return 0;
             ObjectDisposedException.ThrowIf(_disposed, this);
             return _length;
         }
@@ -44,19 +54,26 @@ public sealed class SecretBuffer : ISecretBuffer
     {
         get
         {
+            if (_isEmptySentinel) return ReadOnlySpan<byte>.Empty;
             var buffer = _rentedBuffer;
             ObjectDisposedException.ThrowIf(_disposed, this);
             return buffer.AsSpan(0, _length);
         }
     }
 
-
+    private SecretBuffer(bool isEmptySentinel)
+    {
+        _isEmptySentinel = isEmptySentinel;
+        _length = 0;
+        _rentedBuffer = [];
+        _disposed = false;
+    }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SecretBuffer"/> class by renting a buffer from the array pool.
     /// </summary>
     /// <param name="length">The required length in bytes.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is less than or equal to zero</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is less than or equal to zero.</exception>
     public SecretBuffer(int length)
     {
         if (length <= 0)
@@ -75,7 +92,7 @@ public sealed class SecretBuffer : ISecretBuffer
     /// </summary>
     /// <param name="source">The source byte span.</param>
     /// <returns>A new <see cref="SecretBuffer"/> containing a copy of the source bytes.</returns>
-    /// <exception cref="ArgumentException"><paramref name="source"/> is empty</exception>
+    /// <exception cref="ArgumentException"><paramref name="source"/> is empty.</exception>
     public static SecretBuffer FromSpan(ReadOnlySpan<byte> source)
     {
         if (source.IsEmpty)
@@ -93,6 +110,7 @@ public sealed class SecretBuffer : ISecretBuffer
     /// </summary>
     /// <param name="length">The number of random bytes.</param>
     /// <returns>A new <see cref="SecretBuffer"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is less than or equal to zero.</exception>
     public static SecretBuffer CreateRandom(int length)
     {
         var buffer = new SecretBuffer(length);
@@ -105,7 +123,7 @@ public sealed class SecretBuffer : ISecretBuffer
     /// </summary>
     /// <param name="chars">The character span containing sensitive text.</param>
     /// <returns>A new <see cref="SecretBuffer"/> containing the UTF-8 bytes.</returns>
-    /// <exception cref="ArgumentException"><paramref name="chars"/> is empty</exception>
+    /// <exception cref="ArgumentException"><paramref name="chars"/> is empty.</exception>
     public static SecretBuffer FromUtf8(ReadOnlySpan<char> chars)
     {
         if (chars.IsEmpty)
@@ -124,9 +142,10 @@ public sealed class SecretBuffer : ISecretBuffer
     /// Access should be limited strictly to construction/initialization.
     /// </summary>
     /// <returns>A writable span.</returns>
-    /// <exception cref="ObjectDisposedException">The buffer has been disposed</exception>
+    /// <exception cref="ObjectDisposedException">The buffer has been disposed.</exception>
     public Span<byte> GetWritableSpan()
     {
+        if (_isEmptySentinel) return Span<byte>.Empty;
         var buffer = _rentedBuffer;
         ObjectDisposedException.ThrowIf(_disposed, this);
         return buffer.AsSpan(0, _length);
@@ -137,8 +156,13 @@ public sealed class SecretBuffer : ISecretBuffer
     /// </summary>
     /// <param name="other">The other byte span.</param>
     /// <returns><see langword="true"/> if equal in constant time; otherwise, <see langword="false"/>.</returns>
+    /// <exception cref="ObjectDisposedException">The buffer has been disposed.</exception>
     public bool FixedTimeEquals(ReadOnlySpan<byte> other)
     {
+        if (_isEmptySentinel)
+        {
+            return other.IsEmpty;
+        }
         var buffer = _rentedBuffer;
         ObjectDisposedException.ThrowIf(_disposed, this);
         return CryptographicOperations.FixedTimeEquals(buffer.AsSpan(0, _length), other);
@@ -146,31 +170,33 @@ public sealed class SecretBuffer : ISecretBuffer
 
     /// <summary>
     /// Finalizes an instance of the <see cref="SecretBuffer"/> class.
-    /// Ensures the rented buffer is zeroed out and returned to the pool if Dispose was omitted.
+    /// Ensures the rented buffer is zeroed out if <see cref="Dispose"/> was omitted.
     /// </summary>
-    // Stryker disable once Block : Finalizer execution during GC
     ~SecretBuffer()
     {
-        // Stryker disable once Statement,Boolean : Finalizer execution during GC
         DisposeCore(fromFinalizer: true);
     }
 
     /// <summary>
-    /// Releases the resources used by this instance.
+    /// Zeroes out the underlying rented memory buffer, returns it to <see cref="ArrayPool{T}.Shared"/>,
+    /// and advances <see cref="CryptographicKey.InvalidationEpoch"/>.
     /// </summary>
     /// <remarks>
-    /// Zeroes out the underlying rented memory buffer upon disposal and returns it to the pool.
+    /// Calling this method multiple times (or calling it on <see cref="Empty"/>) is safe and idempotent.
     /// </remarks>
     public void Dispose()
     {
-        // Stryker disable once Boolean : Dispose passes false for fromFinalizer
         DisposeCore(fromFinalizer: false);
-        // Stryker disable once Statement : Finalizer suppression for IDisposable
         GC.SuppressFinalize(this);
     }
 
     internal void DisposeCore(bool fromFinalizer)
     {
+        if (_isEmptySentinel)
+        {
+            return;
+        }
+
         _disposed = true;
         var buffer = Interlocked.Exchange(ref _rentedBuffer, null);
         if (buffer is null)
@@ -178,11 +204,20 @@ public sealed class SecretBuffer : ISecretBuffer
             return;
         }
 
-        CryptographicOperations.ZeroMemory(buffer);
-        // Stryker disable once Boolean,Logical : Finalizer guard preventing ArrayPool return during GC
-        if (!fromFinalizer)
+        try
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            if (buffer.Length > 0)
+            {
+                CryptographicOperations.ZeroMemory(buffer);
+                if (!fromFinalizer)
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                }
+            }
+        }
+        finally
+        {
+            CryptographicKey.BumpInvalidationEpoch();
         }
     }
 

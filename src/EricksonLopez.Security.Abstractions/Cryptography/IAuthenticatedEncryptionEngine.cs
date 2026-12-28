@@ -75,17 +75,16 @@ public interface IAuthenticatedEncryptionEngine
     /// <returns>A <see cref="Result"/> indicating success or failure (e.g. tag mismatch, tampered data).</returns>
     /// <remarks>
     /// <para>
-    /// <strong>Security — Payload Size (GAP-01):</strong> This method does not enforce an upper bound on
+    /// Security — Payload Size (GAP-01): This method does not enforce an upper bound on
     /// <paramref name="ciphertext"/> length. When the caller allocates <paramref name="plaintextDestination"/>
     /// based on untrusted input (e.g. network-received ciphertext), an attacker who controls the payload
     /// length can trigger large heap allocations before the authentication tag is verified, potentially
     /// causing out-of-memory conditions in constrained environments.
     /// </para>
     /// <para>
-    /// <strong>Required mitigation:</strong> The caller MUST validate <c>ciphertext.Length</c> against an
+    /// Required mitigation: The caller MUST validate <c>ciphertext.Length</c> against an
     /// application-defined maximum before calling this method. A recommended limit is
-    /// <c>256 * 1024 * 1024</c> bytes (256 MiB) for most workloads. See individual engine implementations
-    /// (e.g. <c>AesGcmEncryptionEngine.MaxRecommendedPayloadBytes</c>) for suggested defaults.
+    /// <c>256 * 1024 * 1024</c> bytes (256 MiB) for most workloads (see <c>AesGcmAuthenticatedEncryptionEngine.MaxRecommendedPayloadBytes</c>).
     /// </para>
     /// </remarks>
     Result Decrypt(

@@ -48,7 +48,7 @@ public sealed record VerifiedCredentialAssertion
     /// <param name="userPresent">A value indicating whether the user was confirmed present.</param>
     /// <param name="isBackedUp">A value indicating whether the credential is confirmed backed up.</param>
     /// <param name="userHandle">The optional user handle returned by the authenticator.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="credentialId"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="credentialId"/> is <see langword="null"/>.</exception>
     public VerifiedCredentialAssertion(
         byte[] credentialId,
         uint updatedSignCount,

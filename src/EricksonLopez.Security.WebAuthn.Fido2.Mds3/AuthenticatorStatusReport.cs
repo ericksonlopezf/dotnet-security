@@ -32,7 +32,7 @@ public sealed record AuthenticatorStatusReport
     /// <param name="url">The optional URL pointing to additional information or advisory details.</param>
     /// <param name="certificate">The optional base64 certificate payload for certification reports.</param>
     /// <param name="certificationLevel">The optional FIDO certification level.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="effectiveDate"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="effectiveDate"/> is <see langword="null"/>.</exception>
     public AuthenticatorStatusReport(AuthenticatorStatus status, string effectiveDate, string? url = null, string? certificate = null, string? certificationLevel = null)
     {
         Status = status;

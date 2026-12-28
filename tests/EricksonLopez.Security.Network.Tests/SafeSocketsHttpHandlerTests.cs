@@ -11,9 +11,9 @@ using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using NSubstitute;
 using EricksonLopez.Result;
 using EricksonLopez.Security.Testing.Http;
+using NSubstitute;
 using Xunit;
 
 [Trait("Category", "Integration")]
@@ -606,7 +606,7 @@ public sealed class SafeSocketsHttpHandlerTests
         redirectRequest.Should().NotBeNull();
         redirectRequest!.RequestUri!.Host.Should().Be("external-foreign.com");
 
-        // SEC-004 Regression: Ensure sensitive headers are removed
+        // Regression: Ensure sensitive headers are removed
         redirectRequest.Headers.Contains("Authorization").Should().BeFalse("Authorization must be stripped on cross-origin redirect.");
         redirectRequest.Headers.Contains("Cookie").Should().BeFalse("Cookie must be stripped on cross-origin redirect.");
         redirectRequest.Headers.Contains("Cookie2").Should().BeFalse("Cookie2 must be stripped on cross-origin redirect.");
@@ -816,6 +816,167 @@ public sealed class SafeSocketsHttpHandlerTests
         var stream = await handler.StreamConnector(IPAddress.Loopback, 80, CancellationToken.None);
         invoked.Should().BeTrue();
         stream.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("ftp://ftp.example.com/secret.txt")]
+    [InlineData("gopher://example.com:70/_GET")]
+    [InlineData("ws://example.com/socket")]
+    [InlineData("wss://example.com/socket")]
+    public async Task SendAsync_NonHttpSchemes_RejectedEvenWhenInsecureHttpAllowed_SEC093(string disallowedUri)
+    {
+        var options = new SsrfProtectionOptions { AllowInsecureHttp = true };
+        var mockInner = new TestHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        using var handler = new SafeSocketsHttpHandler(resolver: null, options: options, innerHandler: mockInner);
+        using var invoker = new HttpMessageInvoker(handler);
+
+        var act = async () => await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, disallowedUri), CancellationToken.None);
+        var ex = await act.Should().ThrowAsync<HttpRequestException>()
+            .WithMessage("*Unsupported scheme*prohibited*");
+        ex.Which.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Theory]
+    [InlineData("https://internal@evil.example.com/api")]
+    [InlineData("https://admin:secret@partner.example.com/v1")]
+    public async Task SendAsync_UriContainingUserInfo_RejectedFailClosed_SEC093(string userInfoUri)
+    {
+        var mockInner = new TestHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        using var handler = new SafeSocketsHttpHandler(resolver: null, options: new SsrfProtectionOptions(), innerHandler: mockInner);
+        using var invoker = new HttpMessageInvoker(handler);
+
+        var act = async () => await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, userInfoUri), CancellationToken.None);
+        var ex = await act.Should().ThrowAsync<HttpRequestException>()
+            .WithMessage("*UserInfo*prohibited*");
+        ex.Which.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task SendAsync_AllowedPortsConfigured_BlocksDisallowedInitialRedirectAndConnectPort_SEC093()
+    {
+        var options = new SsrfProtectionOptions
+        {
+            RequireHttps = true,
+            AllowedPorts = { 443, 8443 }
+        };
+
+        var mockInner = new TestHttpMessageHandler((_, _) =>
+        {
+            var resp = new HttpResponseMessage(HttpStatusCode.Found);
+            resp.Headers.Location = new Uri("https://partner.example.com:6379/redis");
+            return Task.FromResult(resp);
+        });
+
+        using var handler = new SafeSocketsHttpHandler(resolver: null, options: options, innerHandler: mockInner);
+        using var invoker = new HttpMessageInvoker(handler);
+
+        // 1. Disallowed initial port (:22)
+        var initialAct = async () => await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://partner.example.com:22/"), CancellationToken.None);
+        (await initialAct.Should().ThrowAsync<HttpRequestException>()).Which.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // 2. Allowed initial port (:443) redirecting to disallowed port (:6379)
+        var redirectAct = async () => await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://partner.example.com/start"), CancellationToken.None);
+        (await redirectAct.Should().ThrowAsync<HttpRequestException>()).Which.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task SendAsync_RejectedRedirects_AlwaysDisposeIntermediateHttpResponseMessage_SEC093()
+    {
+        TrackableHttpResponseMessage? leakedCandidate = null;
+        var mockInner = new TestHttpMessageHandler((_, _) =>
+        {
+            leakedCandidate = new TrackableHttpResponseMessage(HttpStatusCode.Found);
+            leakedCandidate.Headers.Location = new Uri("http://downgrade.example.com/steal");
+            return Task.FromResult<HttpResponseMessage>(leakedCandidate);
+        });
+
+        var options = new SsrfProtectionOptions { RequireHttps = true, MaxRedirects = 5 };
+        using var handler = new SafeSocketsHttpHandler(resolver: null, options: options, innerHandler: mockInner);
+        using var invoker = new HttpMessageInvoker(handler);
+
+        await Assert.ThrowsAsync<HttpRequestException>(
+            () => invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://secure.example.com/start"), CancellationToken.None));
+
+        leakedCandidate.Should().NotBeNull();
+        leakedCandidate!.Disposed.Should().BeTrue("intermediate 3xx response MUST be disposed even when redirect target validation throws");
+
+        // Also verify MaxRedirects = 0 disposes the 3xx response before throwing
+        TrackableHttpResponseMessage? maxRedirCandidate = null;
+        var mockMaxRedir = new TestHttpMessageHandler((_, _) =>
+        {
+            maxRedirCandidate = new TrackableHttpResponseMessage(HttpStatusCode.Found);
+            maxRedirCandidate.Headers.Location = new Uri("https://secure.example.com/next");
+            return Task.FromResult<HttpResponseMessage>(maxRedirCandidate);
+        });
+
+        using var noRedirHandler = new SafeSocketsHttpHandler(
+            resolver: null,
+            options: new SsrfProtectionOptions { RequireHttps = true, MaxRedirects = 0 },
+            innerHandler: mockMaxRedir);
+        using var noRedirInvoker = new HttpMessageInvoker(noRedirHandler);
+
+        await Assert.ThrowsAsync<HttpRequestException>(
+            () => noRedirInvoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://secure.example.com/start"), CancellationToken.None));
+
+        maxRedirCandidate.Should().NotBeNull();
+        maxRedirCandidate!.Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SendAsync_EndToEnd302RedirectToCloudMetadataIp_BlockedAtConnectCallback_SEC093()
+    {
+        using var redirectStream = new DuplexRedirectTestStream("http://169.254.169.254/latest/meta-data/");
+        var options = new SsrfProtectionOptions { AllowInsecureHttp = true };
+        var resolver = new SafeDnsResolver(options, (host, _) =>
+        {
+            if (host == "public.example.com")
+            {
+                return Task.FromResult(new[] { IPAddress.Parse("93.184.216.34") });
+            }
+
+            return Task.FromResult(new[] { IPAddress.Parse("169.254.169.254") });
+        });
+
+        using var handler = new SafeSocketsHttpHandler(resolver, options)
+        {
+            StreamConnector = (_, _, _) => ValueTask.FromResult<Stream>(redirectStream)
+        };
+        using var client = new HttpClient(handler);
+
+        var act = async () => await client.GetAsync("http://public.example.com/webhook");
+        var ex = await act.Should().ThrowAsync<HttpRequestException>()
+            .WithMessage("*SSRF Protection Blocked Request to '169.254.169.254:80'*");
+        var effectiveStatus = ex.Which.StatusCode ?? (ex.Which.InnerException as HttpRequestException)?.StatusCode;
+        effectiveStatus.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    private sealed class DuplexRedirectTestStream : Stream
+    {
+        private readonly MemoryStream _readStream;
+        private readonly MemoryStream _writeStream = new();
+
+        public DuplexRedirectTestStream(string location)
+        {
+            var payload = System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n");
+            _readStream = new MemoryStream(payload);
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => _readStream.Length;
+        public override long Position { get => _readStream.Position; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => _readStream.Read(buffer, offset, count);
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => _writeStream.Write(buffer, offset, count);
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            _writeStream.Write(buffer.Span);
+            return ValueTask.CompletedTask;
+        }
     }
 }
 

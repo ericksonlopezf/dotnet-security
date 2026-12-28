@@ -52,6 +52,24 @@ sequenceDiagram
 
 ### Safety Features
 1. **Single-Use Plaintext**: The raw key is returned only once to the issuer.
-2. **Hashed Persistence**: Databases only store the SHA-256 / HMAC-SHA256 digest of the secret.
+2. **Mandatory Keyed HMAC-SHA256 Persistence**: Databases store only the keyed HMAC-SHA256 digest (`HmacSha256TokenHasher` requires a ≥ 256-bit / 32+ byte secret pepper key; unkeyed SHA-256 fallback is prohibited).
 3. **Prefix Indexing**: Fast database index lookups via `DisplayPrefix` and `ApiKeyId`.
 4. **Scope Authorization**: Typed scopes (e.g. `orders:read`, `payments:write`) checked via `apiKey.HasScope("orders:read")`.
+
+---
+
+## 3. Keyed Token Hashing (`HmacSha256TokenHasher`)
+
+`HmacSha256TokenHasher` enforces a minimum 32-byte (256-bit) cryptographic key at construction time to defend persisted token digests against offline rainbow-table and precomputation attacks:
+
+```csharp
+using System.Security.Cryptography;
+using EricksonLopez.Security.Tokens;
+
+// Load a persistent 256-bit pepper key from ISecretStore or KMS in production:
+byte[] pepperKey = RandomNumberGenerator.GetBytes(32);
+using var tokenHasher = new HmacSha256TokenHasher(pepperKey);
+
+string digest = tokenHasher.HashToken("opaque-session-token-value".AsSpan());
+bool isValid = tokenHasher.VerifyToken("opaque-session-token-value".AsSpan(), digest);
+```

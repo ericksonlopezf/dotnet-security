@@ -23,6 +23,7 @@ public sealed class ApiKeyAuthenticationMiddlewareTests
     private sealed class FakeApiKeyValidator : IApiKeyValidator
     {
         public bool ShouldSucceed { get; set; } = true;
+        public IReadOnlyList<string>? AllowedCidrsToReturn { get; set; }
 
         public ValueTask<Result<ApiKey>> ValidateApiKeyAsync(string plaintextApiKey, CancellationToken cancellationToken = default)
         {
@@ -35,7 +36,10 @@ public sealed class ApiKeyAuthenticationMiddlewareTests
                     DisplayPrefix: "ek_live_***",
                     HashedSecret: "hashed-val",
                     CreatedAtUtc: DateTimeOffset.UtcNow,
-                    Scopes: new HashSet<string> { "read:data", "write:data" });
+                    Scopes: new HashSet<string> { "read:data", "write:data" })
+                {
+                    AllowedCidrs = AllowedCidrsToReturn
+                };
 
                 return ValueTask.FromResult<Result<ApiKey>>(apiKey);
             }
@@ -257,11 +261,11 @@ public sealed class ApiKeyAuthenticationMiddlewareTests
     public async Task InvokeAsync_DuplicateApiKeyHeaders_RejectsWith401Unauthorized()
     {
         var options = Options.Create(new ApiKeyAuthenticationOptions());
-        var validator = new FakeApiKeyValidator { ShouldSucceed = false };
+        var validator = new FakeApiKeyValidator { ShouldSucceed = true };
 
         var context = new DefaultHttpContext();
         context.Response.Body = new MemoryStream();
-        context.Request.Headers["X-Api-Key"] = new Microsoft.Extensions.Primitives.StringValues(["valid_key_123", "duplicate_attack_key"]);
+        context.Request.Headers["X-Api-Key"] = new Microsoft.Extensions.Primitives.StringValues(["valid_key_123", "valid_key_123"]);
 
         bool nextCalled = false;
         var middleware = new ApiKeyAuthenticationMiddleware(_ =>
@@ -276,7 +280,32 @@ public sealed class ApiKeyAuthenticationMiddlewareTests
         context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
     }
 
-    /// <summary>EC-003: 401 on missing key must include WWW-Authenticate header per RFC 7235 §4.1.</summary>
+    [Fact]
+    public async Task InvokeAsync_CidrAllowlistEnforcedViaConnectionRemoteIpAddress()
+    {
+        var options = Options.Create(new ApiKeyAuthenticationOptions());
+        var validator = new FakeApiKeyValidator
+        {
+            ShouldSucceed = true,
+            AllowedCidrsToReturn = ["203.0.113.0/24"]
+        };
+
+        var middleware = new ApiKeyAuthenticationMiddleware(_ => Task.CompletedTask, options);
+
+        var deniedCtx = new DefaultHttpContext();
+        deniedCtx.Response.Body = new MemoryStream();
+        deniedCtx.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("198.51.100.9");
+        deniedCtx.Request.Headers["X-Api-Key"] = "valid_key_123";
+        await middleware.InvokeAsync(deniedCtx, validator);
+        deniedCtx.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+
+        var allowedCtx = new DefaultHttpContext();
+        allowedCtx.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("203.0.113.9");
+        allowedCtx.Request.Headers["X-Api-Key"] = "valid_key_123";
+        await middleware.InvokeAsync(allowedCtx, validator);
+        allowedCtx.User.Identity?.IsAuthenticated.Should().BeTrue();
+    }
+
     [Fact]
     public async Task InvokeAsync_NoKey_RequireApiKeyTrue_Returns401WithWwwAuthenticateHeader()
     {
@@ -297,7 +326,6 @@ public sealed class ApiKeyAuthenticationMiddlewareTests
         wwwAuth.Should().Contain("X-Api-Key"); // default header name
     }
 
-    /// <summary>EC-003: 401 on invalid key must include WWW-Authenticate header per RFC 7235 §4.1.</summary>
     [Fact]
     public async Task InvokeAsync_InvalidKey_Returns401WithWwwAuthenticateHeader()
     {
@@ -317,7 +345,6 @@ public sealed class ApiKeyAuthenticationMiddlewareTests
         context.Response.Headers["WWW-Authenticate"].ToString().Should().Contain("ApiKey");
     }
 
-    /// <summary>EC-003: Custom HeaderName must be reflected in WWW-Authenticate header.</summary>
     [Fact]
     public async Task InvokeAsync_CustomHeaderName_WwwAuthenticateReflectsCustomHeader()
     {

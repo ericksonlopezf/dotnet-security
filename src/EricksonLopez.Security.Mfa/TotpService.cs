@@ -1,57 +1,60 @@
 // Copyright © Erickson Lopez. MIT License.
+
+namespace EricksonLopez.Security.Mfa;
+
 using System;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
-using System.Linq;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
-
-namespace EricksonLopez.Security.Mfa;
+using System.Threading.Tasks;
 
 /// <summary>
 /// Provides RFC 6238 Time-Based One-Time Password (TOTP) generation and constant-time verification services.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <strong>⚠️ SEC-001 — Multi-node deployment limitation (replay protection).</strong>
-/// </para>
-/// <para>
-/// This implementation stores consumed TOTP codes in an in-process <see cref="System.Collections.Concurrent.ConcurrentDictionary{TKey,TValue}"/>.
-/// This provides correct replay protection <em>only on a single-node deployment</em>. In a
-/// horizontally-scaled environment (Kubernetes pods, Azure App Service with multiple instances,
-/// behind a load balancer, or any multi-process setup), each process maintains its own independent
-/// in-memory store. A TOTP code verified on Node A can be immediately replayed against Node B,
-/// Node C, etc., because they have no shared state.
-/// </para>
-/// <para>
-/// <strong>For multi-node deployments</strong>, you must implement a distributed replay cache using
-/// a shared backend such as Redis (<c>IDistributedCache</c>), a database, or any other
-/// cross-process store. The recommended pattern is:
-/// <list type="number">
-///   <item>Use a time-bounded distributed cache key: <c>{sha256(secretKey)}:{timeStep}</c></item>
-///   <item>Use <c>SET NX EX</c> (Redis) or equivalent atomic set-if-not-exists for thread-safety.</item>
-///   <item>Set the TTL to <c>(AllowedDriftSteps + 2) × PeriodSeconds</c> seconds.</item>
-/// </list>
-/// </para>
-/// <para>
-/// <strong>Single-node deployments</strong>: Provides out-of-the-box replay protection for single-instance applications. The in-memory cache
-/// is thread-safe, rate-limited to prevent DoS, and handles clock drift correctly per RFC 6238.
+/// Multi-node deployment limitation (<c>SEC-001</c> replay protection):
+/// when no <see cref="ITotpReplayStore"/> is injected, this implementation stores consumed TOTP codes in an
+/// in-process <see cref="ConcurrentDictionary{TKey,TValue}"/>. For horizontally scaled multi-node deployments,
+/// inject a distributed <see cref="ITotpReplayStore"/> backed by Redis or a shared transactional database.
 /// </para>
 /// </remarks>
 public sealed class TotpService : ITotpService
 {
+    /// <summary>
+    /// Minimum cryptographic TOTP secret length in bytes (128 bits per RFC 4226 Section 4 R6).
+    /// </summary>
+    public const int MinSecretLengthBytes = 16;
+
+    /// <summary>
+    /// Default cryptographic TOTP secret length in bytes (160 bits recommended by RFC 4226 Section 4 R6).
+    /// </summary>
+    public const int DefaultSecretLengthBytes = 20;
+
+    /// <summary>
+    /// Maximum supported TOTP secret length in bytes.
+    /// </summary>
+    public const int MaxSecretLengthBytes = 128;
+
+    private const int DefaultMaxConsumedCodesCapacity = 50_000;
+
     private readonly TimeProvider _timeProvider;
     private readonly ITotpReplayStore? _replayStore;
     private readonly ConcurrentDictionary<string, DateTimeOffset> _consumedCodes = new(StringComparer.Ordinal);
     private long _lastPruneTicks;
 
     internal ConcurrentDictionary<string, DateTimeOffset> ConsumedCodes => _consumedCodes;
+
     internal int ConsumedCodesCount => _consumedCodes.Count;
+
     internal int MaxConsumedCodesCapacity { get; set; } = DefaultMaxConsumedCodesCapacity;
+
     internal int RoutinePruneThreshold { get; set; } = 1000;
+
     internal const int MaxCapacity = DefaultMaxConsumedCodesCapacity;
-    private const int DefaultMaxConsumedCodesCapacity = 50_000;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TotpService"/> class.
@@ -65,11 +68,16 @@ public sealed class TotpService : ITotpService
     }
 
     /// <inheritdoc />
-    public byte[] GenerateSecretKey(int byteLength = 20)
+    public byte[] GenerateSecretKey(int byteLength = DefaultSecretLengthBytes)
     {
-        if (byteLength < 16)
+        if (byteLength < MinSecretLengthBytes)
         {
             throw new ArgumentOutOfRangeException(nameof(byteLength), "Secret key length must be at least 16 bytes (128 bits).");
+        }
+
+        if (byteLength > MaxSecretLengthBytes)
+        {
+            throw new ArgumentOutOfRangeException(nameof(byteLength), "Secret key length must not exceed 128 bytes.");
         }
 
         var keyBytes = new byte[byteLength];
@@ -84,85 +92,133 @@ public sealed class TotpService : ITotpService
         string? secretKey = null,
         TotpOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(issuer);
-        ArgumentNullException.ThrowIfNull(accountName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(issuer);
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountName);
 
-        var key = secretKey ?? Base32Encoding.ToBase32String(GenerateSecretKey());
         var opt = options ?? new TotpOptions();
+        ValidateOptionsOrThrow(opt);
+
+        string canonicalKey;
+        if (secretKey is null)
+        {
+            var generated = GenerateSecretKey();
+            try
+            {
+                canonicalKey = Base32Encoding.ToBase32String(generated);
+            }
+            finally
+            // Stryker disable once Block,Statement : Defense-in-depth wiping of ephemeral local buffer
+            {
+                CryptographicOperations.ZeroMemory(generated);
+            }
+        }
+        else
+        {
+            var decoded = Base32Encoding.FromBase32String(secretKey);
+            try
+            {
+                if (decoded.Length < MinSecretLengthBytes)
+                {
+                    throw new ArgumentException("Secret key must be at least 16 bytes (128 bits).", nameof(secretKey));
+                }
+
+                canonicalKey = Base32Encoding.ToBase32String(decoded);
+            }
+            finally
+            // Stryker disable once Block,Statement : Defense-in-depth wiping of ephemeral local buffer
+            {
+                CryptographicOperations.ZeroMemory(decoded);
+            }
+        }
 
         var sb = new StringBuilder();
-        for (var i = 0; i < key.Length; i++)
+        for (var i = 0; i < canonicalKey.Length; i++)
         {
             if (i > 0 && i % 4 == 0)
             {
                 sb.Append(' ');
             }
-            sb.Append(key[i]);
+
+            sb.Append(canonicalKey[i]);
         }
+
         var formattedKey = sb.ToString();
+        var algorithmName = opt.Algorithm switch
+        {
+            TotpHashAlgorithm.Sha256 => "SHA256",
+            TotpHashAlgorithm.Sha512 => "SHA512",
+            _ => "SHA1"
+        };
 
         var uri = $"otpauth://totp/{Uri.EscapeDataString(issuer)}:{Uri.EscapeDataString(accountName)}" +
-                  $"?secret={key}" +
+                  $"?secret={Uri.EscapeDataString(canonicalKey)}" +
                   $"&issuer={Uri.EscapeDataString(issuer)}" +
-                  $"&algorithm={opt.Algorithm.ToString().ToUpperInvariant()}" +
+                  $"&algorithm={algorithmName}" +
                   $"&digits={opt.Digits}" +
                   $"&period={opt.PeriodSeconds}";
 
-        return new TotpSetupInfo(key, formattedKey, uri);
+        return new TotpSetupInfo(canonicalKey, formattedKey, uri);
     }
 
     /// <inheritdoc />
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "HMAC-SHA1 is mandated by RFC 6238 Section 1.2 for standard TOTP interoperability.")]
     public string ComputeCode(string secretKey, DateTimeOffset timestamp, TotpOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(secretKey);
 
         var opt = options ?? new TotpOptions();
-        var keyBytes = Base32Encoding.FromBase32String(secretKey);
-        if (keyBytes.Length == 0)
-        {
-            throw new ArgumentException("Secret key cannot be empty or zero bytes.", nameof(secretKey));
-        }
+        ValidateOptionsOrThrow(opt);
 
+        var keyBytes = Base32Encoding.FromBase32String(secretKey);
         try
         {
-            return ComputeCodeCore(keyBytes, timestamp, opt);
+            if (keyBytes.Length == 0)
+            {
+                throw new ArgumentException("Secret key cannot be empty or zero bytes.", nameof(secretKey));
+            }
+
+            var timeStep = timestamp.ToUnixTimeSeconds() / opt.PeriodSeconds;
+            return ComputeHotpCode(keyBytes, timeStep, opt.Digits, opt.Algorithm);
         }
         finally
+        // Stryker disable once Block,Statement : Defense-in-depth wiping of ephemeral local buffer
         {
             CryptographicOperations.ZeroMemory(keyBytes);
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "HMAC-SHA1 is mandated by RFC 6238 Section 1.2 for standard TOTP interoperability.")]
-    private static string ComputeCodeCore(ReadOnlySpan<byte> keyBytes, DateTimeOffset timestamp, TotpOptions opt)
+    /// <summary>
+    /// Computes an RFC 4226 HMAC-Based One-Time Password (HOTP) code for a raw secret key and 64-bit counter.
+    /// </summary>
+    /// <param name="keyBytes">The raw secret key bytes (at least 16 bytes / 128 bits).</param>
+    /// <param name="counter">The 8-byte counter value (or TOTP time-step index).</param>
+    /// <param name="digits">The number of digits in the generated OTP (6 or 8, default 6).</param>
+    /// <param name="algorithm">The HMAC hash algorithm (default <see cref="TotpHashAlgorithm.Sha1"/>).</param>
+    /// <returns>The zero-padded numeric OTP string.</returns>
+    /// <exception cref="ArgumentException"><paramref name="keyBytes"/> is shorter than 16 bytes.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="digits"/> is neither 6 nor 8, or <paramref name="algorithm"/> is undefined.</exception>
+    public static string ComputeHotpCode(
+        ReadOnlySpan<byte> keyBytes,
+        long counter,
+        int digits = 6,
+        TotpHashAlgorithm algorithm = TotpHashAlgorithm.Sha1)
     {
-        var timeStep = timestamp.ToUnixTimeSeconds() / opt.PeriodSeconds;
-
-        Span<byte> timeStepBytes = stackalloc byte[8];
-        BinaryPrimitives.WriteInt64BigEndian(timeStepBytes, timeStep);
-
-        Span<byte> hash = stackalloc byte[64];
-        int hashLength = opt.Algorithm switch
+        if (keyBytes.Length < MinSecretLengthBytes)
         {
-            TotpHashAlgorithm.Sha256 => HMACSHA256.HashData(keyBytes, timeStepBytes, hash),
-            TotpHashAlgorithm.Sha512 => HMACSHA512.HashData(keyBytes, timeStepBytes, hash),
-            _ => HMACSHA1.HashData(keyBytes, timeStepBytes, hash)
-        };
-        var hashSpan = hash[..hashLength];
+            throw new ArgumentException("Secret key must be at least 16 bytes (128 bits).", nameof(keyBytes));
+        }
 
-        // Dynamic truncation (RFC 4226 Section 5.4)
-        var offset = hashSpan[^1] & 0x0F;
-        var binaryCode =
-            ((hashSpan[offset] & 0x7F) << 24) |
-            ((hashSpan[offset + 1] & 0xFF) << 16) |
-            ((hashSpan[offset + 2] & 0xFF) << 8) |
-            (hashSpan[offset + 3] & 0xFF);
+        if (digits is not (6 or 8))
+        {
+            throw new ArgumentOutOfRangeException(nameof(digits), "Digits must be either 6 or 8.");
+        }
 
-        var modulo = (int)Math.Pow(10, opt.Digits);
-        var codeNumber = binaryCode % modulo;
+        if (!Enum.IsDefined(algorithm))
+        {
+            throw new ArgumentOutOfRangeException(nameof(algorithm), "Specified TOTP hash algorithm is not supported.");
+        }
 
-        return codeNumber.ToString("D" + opt.Digits, System.Globalization.CultureInfo.InvariantCulture);
+        var codeNumber = ComputeTruncatedHotpNumber(keyBytes, counter, digits, algorithm);
+        return codeNumber.ToString(digits == 8 ? "D8" : "D6", CultureInfo.InvariantCulture);
     }
 
     /// <inheritdoc />
@@ -177,105 +233,54 @@ public sealed class TotpService : ITotpService
             return false;
         }
 
-        byte[] secretBytes;
-        try
-        {
-            secretBytes = Base32Encoding.FromBase32String(secretKey);
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
-
-        if (secretBytes.Length == 0)
+        if (!Base32Encoding.TryDecode(secretKey, out var secretBytes, ignorePaddingBits: false))
         {
             return false;
         }
 
         try
         {
+            if (secretBytes.Length < MinSecretLengthBytes)
+            {
+                return false;
+            }
+
             var opt = options ?? new TotpOptions();
-            var cleanCode = code.Trim();
-
-            if (cleanCode.Length != opt.Digits)
+            if (!IsValidOptions(opt))
             {
                 return false;
             }
 
             var checkTime = timestamp ?? _timeProvider.GetUtcNow();
-            Span<byte> codeBytes = stackalloc byte[16];
-            int codeByteCount = Encoding.UTF8.GetBytes(cleanCode, codeBytes);
-            var codeSlice = codeBytes[..codeByteCount];
-
-            Span<byte> expectedBytesBuffer = stackalloc byte[16];
-            bool matched = false;
-            long matchedStepIndex = 0;
-
-            for (var step = -opt.AllowedDriftSteps; step <= opt.AllowedDriftSteps; step++)
-            {
-                var stepTime = checkTime.AddSeconds(step * opt.PeriodSeconds);
-                var expectedCode = ComputeCodeCore(secretBytes, stepTime, opt);
-                int expectedByteCount = Encoding.UTF8.GetBytes(expectedCode, expectedBytesBuffer);
-                var expectedSlice = expectedBytesBuffer[..expectedByteCount];
-
-                bool isStepMatch = CryptographicOperations.FixedTimeEquals(codeSlice, expectedSlice);
-                if (isStepMatch && !matched)
-                {
-                    matched = true;
-                    matchedStepIndex = stepTime.ToUnixTimeSeconds() / opt.PeriodSeconds;
-                }
-            }
-
-            if (!matched)
+            if (!TryEvaluateDriftWindowConstantTime(secretBytes, code, checkTime, opt, out var matchedStepIndex))
             {
                 return false;
             }
 
-            if (opt.PreventReplay)
+            if (!opt.PreventReplay)
             {
-                // SEC-001 Mitigation: Compute replay hash using canonical decoded secret bytes
-                // to prevent replay attacks using lowercase, padded, or whitespace-mutated Base32 strings.
-                var keyHash = Convert.ToHexString(SHA256.HashData(secretBytes));
-                string replayKey = $"{keyHash}:{matchedStepIndex}";
-                var expiry = checkTime.AddSeconds((opt.AllowedDriftSteps + 2) * opt.PeriodSeconds);
+                return true;
+            }
 
-                if (_replayStore != null)
+            var replayKey = BuildReplayKey(secretBytes, matchedStepIndex);
+            var expiry = checkTime.AddSeconds((opt.AllowedDriftSteps + 2) * opt.PeriodSeconds);
+
+            if (_replayStore is not null)
+            {
+                try
                 {
-                    if (!_replayStore.TryAdd(replayKey, expiry))
-                    {
-                        return false;
-                    }
+                    return _replayStore.TryAdd(replayKey, expiry);
                 }
-                else
+                catch (Exception)
                 {
-                    // FINDING-NEW-04: If replay cache has reached capacity, prune first
-                    if (_consumedCodes.Count >= MaxConsumedCodesCapacity)
-                    {
-                        PruneExpiredCodes(checkTime);
-                        if (_consumedCodes.Count >= MaxConsumedCodesCapacity)
-                        {
-                            // Saturated cache cannot safely track replay without evicting active tokens.
-                            // Fail-closed to prevent replay attacks during DoS/memory flooding.
-                            return false;
-                        }
-                    }
-
-                    if (!_consumedCodes.TryAdd(replayKey, expiry))
-                    {
-                        // Token already used for this time step window (RFC 6238 replay protection)
-                        return false;
-                    }
-
-                    if (_consumedCodes.Count > RoutinePruneThreshold)
-                    {
-                        PruneExpiredCodes(checkTime);
-                    }
+                    return false;
                 }
             }
 
-            return true;
+            return TryConsumeInProcess(replayKey, expiry, checkTime);
         }
         finally
+        // Stryker disable once Block,Statement : Defense-in-depth wiping of ephemeral local buffer
         {
             CryptographicOperations.ZeroMemory(secretBytes);
         }
@@ -283,124 +288,289 @@ public sealed class TotpService : ITotpService
 
     /// <summary>
     /// Asynchronously determines whether the provided code matches the secret key within the allowable time drift window,
-    /// supporting distributed replay stores.
+    /// evaluating all candidate drift steps in constant time before recording single-step consumption in the replay store.
     /// </summary>
     /// <param name="secretKey">The Base32 encoded secret key.</param>
     /// <param name="code">The code entered by the user.</param>
     /// <param name="timestamp">Optional timestamp to verify against (default is current time).</param>
     /// <param name="options">Optional TOTP options.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns><see langword="true"/> if the code is valid; otherwise, <see langword="false"/>.</returns>
-    public async System.Threading.Tasks.ValueTask<bool> VerifyCodeAsync(
+    /// <returns>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) verification operation.
+    /// The result is <see langword="true"/> if the code is valid and not replayed; otherwise, <see langword="false"/>.
+    /// </returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public async ValueTask<bool> VerifyCodeAsync(
         string secretKey,
         string code,
         DateTimeOffset? timestamp = null,
         TotpOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
         if (string.IsNullOrWhiteSpace(secretKey) || string.IsNullOrWhiteSpace(code))
         {
             return false;
         }
 
-        byte[] secretBytes;
-        try
-        {
-            secretBytes = Base32Encoding.FromBase32String(secretKey);
-        }
-        catch (FormatException)
+        if (!Base32Encoding.TryDecode(secretKey, out var secretBytes, ignorePaddingBits: false))
         {
             return false;
         }
 
-        if (secretBytes.Length == 0)
-        {
-            return false;
-        }
+        string? replayKey = null;
+        DateTimeOffset checkTime;
+        DateTimeOffset expiry = default;
+        var opt = options ?? new TotpOptions();
 
         try
         {
-            var opt = options ?? new TotpOptions();
-            var cleanCode = code.Trim();
-
-            if (cleanCode.Length != opt.Digits)
+            if (secretBytes.Length < MinSecretLengthBytes || !IsValidOptions(opt))
             {
                 return false;
             }
 
-            var checkTime = timestamp ?? _timeProvider.GetUtcNow();
-            Span<byte> codeBytes = stackalloc byte[16];
-            int codeByteCount = Encoding.UTF8.GetBytes(cleanCode, codeBytes);
-            var codeSlice = codeBytes[..codeByteCount];
+            checkTime = timestamp ?? _timeProvider.GetUtcNow();
+            if (!TryEvaluateDriftWindowConstantTime(secretBytes, code, checkTime, opt, out var matchedStepIndex))
+            {
+                return false;
+            }
 
-            Span<byte> expectedBytesBuffer = stackalloc byte[16];
+            if (!opt.PreventReplay)
+            {
+                return true;
+            }
 
+            replayKey = BuildReplayKey(secretBytes, matchedStepIndex);
+            expiry = checkTime.AddSeconds((opt.AllowedDriftSteps + 2) * opt.PeriodSeconds);
+        }
+        finally
+        // Stryker disable once Block,Statement : Defense-in-depth wiping of ephemeral secret before async suspension
+        {
+            CryptographicOperations.ZeroMemory(secretBytes);
+        }
+
+        if (_replayStore is not null)
+        {
+            try
+            {
+                return await _replayStore.TryAddAsync(replayKey, expiry, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        return TryConsumeInProcess(replayKey, expiry, checkTime);
+    }
+
+    private static bool TryEvaluateDriftWindowConstantTime(
+        ReadOnlySpan<byte> secretBytes,
+        string code,
+        DateTimeOffset checkTime,
+        TotpOptions opt,
+        out long matchedStepIndex)
+    {
+        matchedStepIndex = 0;
+
+        var cleanCode = code.AsSpan().Trim();
+        if (cleanCode.Length != opt.Digits)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < cleanCode.Length; i++)
+        {
+            if (!char.IsAsciiDigit(cleanCode[i]))
+            {
+                return false;
+            }
+        }
+
+        Span<byte> codeBytes = stackalloc byte[opt.Digits];
+        for (var i = 0; i < cleanCode.Length; i++)
+        {
+            codeBytes[i] = (byte)cleanCode[i];
+        }
+
+        Span<byte> expectedBytes = stackalloc byte[opt.Digits];
+        var baseStep = checkTime.ToUnixTimeSeconds() / opt.PeriodSeconds;
+        var matchedMask = 0;
+        long selectedStep = 0;
+
+        try
+        {
             for (var step = -opt.AllowedDriftSteps; step <= opt.AllowedDriftSteps; step++)
             {
-                var stepTime = checkTime.AddSeconds(step * opt.PeriodSeconds);
-                var expectedCode = ComputeCodeCore(secretBytes, stepTime, opt);
-                int expectedByteCount = Encoding.UTF8.GetBytes(expectedCode, expectedBytesBuffer);
-                var expectedSlice = expectedBytesBuffer[..expectedByteCount];
+                var candidateStep = baseStep + step;
+                var codeNumber = ComputeTruncatedHotpNumber(secretBytes, candidateStep, opt.Digits, opt.Algorithm);
+                WriteZeroPaddedAsciiDigits(codeNumber, expectedBytes);
 
-                if (CryptographicOperations.FixedTimeEquals(codeSlice, expectedSlice))
-                {
-                    if (opt.PreventReplay)
+                var isStepMatch = CryptographicOperations.FixedTimeEquals(codeBytes, expectedBytes);
+                var selectBit = (isStepMatch ? 1 : 0) & (matchedMask ^ 1);
+                long selectMask = -selectBit;
+                selectedStep = (selectedStep & ~selectMask) | (candidateStep & selectMask);
+                matchedMask |= isStepMatch ? 1 : 0;
+            }
+        }
+        finally
+        // Stryker disable once Block,Statement : Defense-in-depth wiping of ephemeral local buffer
+        {
+            CryptographicOperations.ZeroMemory(codeBytes);
+            CryptographicOperations.ZeroMemory(expectedBytes);
+        }
+
+        matchedStepIndex = selectedStep;
+        return matchedMask != 0;
+    }
+
+    private static int ComputeTruncatedHotpNumber(
+        ReadOnlySpan<byte> keyBytes,
+        long counter,
+        int digits,
+        TotpHashAlgorithm algorithm)
+    {
+        Span<byte> timeStepBytes = stackalloc byte[8];
+        Span<byte> hash = stackalloc byte[64];
+
+        try
+        {
+            BinaryPrimitives.WriteInt64BigEndian(timeStepBytes, counter);
+
+            int hashLength;
+            switch (algorithm)
+            {
+                case TotpHashAlgorithm.Sha256:
+                    hashLength = HMACSHA256.HashData(keyBytes, timeStepBytes, hash);
+                    break;
+                case TotpHashAlgorithm.Sha512:
+                    hashLength = HMACSHA512.HashData(keyBytes, timeStepBytes, hash);
+                    break;
+                default:
+                    // HMAC-SHA1 is mandated by RFC 4226 and RFC 6238 for standard HOTP/TOTP interoperability.
+                    using (var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA1, keyBytes))
                     {
-                        long stepIndex = stepTime.ToUnixTimeSeconds() / opt.PeriodSeconds;
-                        var keyHash = Convert.ToHexString(SHA256.HashData(secretBytes));
-                        string replayKey = $"{keyHash}:{stepIndex}";
-                        var expiry = checkTime.AddSeconds((opt.AllowedDriftSteps + 2) * opt.PeriodSeconds);
-
-                        if (_replayStore != null)
+                        hmac.AppendData(timeStepBytes);
+                        if (!hmac.TryGetHashAndReset(hash, out hashLength))
                         {
-                            if (!await _replayStore.TryAddAsync(replayKey, expiry, cancellationToken).ConfigureAwait(false))
-                            {
-                                return false;
-                            }
-                        }
-                        else
-                        {
-                            if (_consumedCodes.Count >= MaxConsumedCodesCapacity)
-                            {
-                                PruneExpiredCodes(checkTime);
-                                if (_consumedCodes.Count >= MaxConsumedCodesCapacity)
-                                {
-                                    return false;
-                                }
-                            }
-
-                            if (!_consumedCodes.TryAdd(replayKey, expiry))
-                            {
-                                return false;
-                            }
-
-                            if (_consumedCodes.Count > RoutinePruneThreshold)
-                            {
-                                PruneExpiredCodes(checkTime);
-                            }
+                            throw new CryptographicException("Failed to compute HMAC-SHA1 digest.");
                         }
                     }
 
-                    return true;
-                }
+                    break;
             }
 
-            return false;
+            var hashSpan = hash[..hashLength];
+            var offset = hashSpan[^1] & 0x0F;
+            var binaryCode =
+                ((hashSpan[offset] & 0x7F) << 24) |
+                ((hashSpan[offset + 1] & 0xFF) << 16) |
+                ((hashSpan[offset + 2] & 0xFF) << 8) |
+                (hashSpan[offset + 3] & 0xFF);
+
+            var modulo = digits == 8 ? 100_000_000 : 1_000_000;
+            return binaryCode % modulo;
         }
         finally
+        // Stryker disable once Block,Statement : Defense-in-depth wiping of ephemeral local buffer
         {
-            // Stryker disable once Block,Statement : Defense-in-depth wiping of ephemeral secret in memory
-            CryptographicOperations.ZeroMemory(secretBytes);
+            CryptographicOperations.ZeroMemory(timeStepBytes);
+            CryptographicOperations.ZeroMemory(hash);
         }
     }
 
+    private static void WriteZeroPaddedAsciiDigits(int value, Span<byte> destination)
+    {
+        var remaining = value;
+        for (var i = destination.Length - 1; i >= 0; i--)
+        {
+            destination[i] = (byte)('0' + (remaining % 10));
+            remaining /= 10;
+        }
+    }
+
+    private static string BuildReplayKey(ReadOnlySpan<byte> secretBytes, long stepIndex)
+    {
+        Span<byte> digest = stackalloc byte[32];
+        try
+        {
+            SHA256.HashData(secretBytes, digest);
+            return $"{Convert.ToHexString(digest)}:{stepIndex}";
+        }
+        finally
+        // Stryker disable once Block,Statement : Defense-in-depth wiping of ephemeral local buffer
+        {
+            CryptographicOperations.ZeroMemory(digest);
+        }
+    }
+
+    private static bool IsValidOptions(TotpOptions opt) =>
+        opt.PeriodSeconds is >= TotpOptions.MinPeriodSeconds and <= TotpOptions.MaxPeriodSeconds &&
+        opt.Digits is 6 or 8 &&
+        opt.AllowedDriftSteps is >= 0 and <= TotpOptions.MaxAllowedDriftSteps &&
+        Enum.IsDefined(opt.Algorithm);
+
+    private static void ValidateOptionsOrThrow(TotpOptions opt)
+    {
+        if (opt.PeriodSeconds is < TotpOptions.MinPeriodSeconds or > TotpOptions.MaxPeriodSeconds)
+        {
+            throw new ArgumentOutOfRangeException(nameof(opt), "PeriodSeconds must be between 15 and 300 seconds.");
+        }
+
+        if (opt.Digits is not (6 or 8))
+        {
+            throw new ArgumentOutOfRangeException(nameof(opt), "Digits must be either 6 or 8.");
+        }
+
+        if (opt.AllowedDriftSteps is < 0 or > TotpOptions.MaxAllowedDriftSteps)
+        {
+            throw new ArgumentOutOfRangeException(nameof(opt), "AllowedDriftSteps must be between 0 and 10.");
+        }
+
+        if (!Enum.IsDefined(opt.Algorithm))
+        {
+            throw new ArgumentOutOfRangeException(nameof(opt), "Specified TOTP hash algorithm is not supported.");
+        }
+    }
+
+    private bool TryConsumeInProcess(string replayKey, DateTimeOffset expiry, DateTimeOffset checkTime)
+    {
+        if (_consumedCodes.Count >= MaxConsumedCodesCapacity)
+        {
+            PruneExpiredCodes(checkTime);
+            if (_consumedCodes.Count >= MaxConsumedCodesCapacity)
+            {
+                return false;
+            }
+        }
+
+        if (!_consumedCodes.TryAdd(replayKey, expiry))
+        {
+            return false;
+        }
+
+        if (_consumedCodes.Count > RoutinePruneThreshold)
+        {
+            PruneExpiredCodes(checkTime);
+        }
+
+        return true;
+    }
 
     private void PruneExpiredCodes(DateTimeOffset now)
     {
-        long nowTicks = now.UtcTicks;
-        long lastTicks = Volatile.Read(ref _lastPruneTicks);
+        var nowTicks = now.UtcTicks;
+        var lastTicks = Volatile.Read(ref _lastPruneTicks);
 
-        // Rate-limit routine pruning under load to avoid unnecessary full dictionary scans
         if (nowTicks - lastTicks < TimeSpan.FromSeconds(1).Ticks && _consumedCodes.Count < MaxConsumedCodesCapacity)
         {
             return;
@@ -419,10 +589,5 @@ public sealed class TotpService : ITotpService
                 _consumedCodes.TryRemove(kvp.Key, out _);
             }
         }
-
-        // Bounded capacity mitigation without replay bypass:
-        // NEVER call _consumedCodes.Clear()! Clearing active tokens allows an attacker to replay valid tokens.
-        // If still over capacity after removing expired entries, we CANNOT evict valid entries.
-        // Fail-closed protection is enforced at the entry point in VerifyCode.
     }
 }

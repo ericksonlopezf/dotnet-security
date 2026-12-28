@@ -48,8 +48,8 @@ public sealed record AuthenticatorAssertionRawResponse
     /// <param name="authenticatorData">The raw binary authenticatorData bytes.</param>
     /// <param name="signature">The raw binary signature produced by the authenticator.</param>
     /// <param name="userHandle">The optional user handle.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="rawId"/>, <paramref name="clientDataJson"/>, <paramref name="authenticatorData"/>, or <paramref name="signature"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="id"/> is <see langword="null"/>, empty, or whitespace</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="rawId"/>, <paramref name="clientDataJson"/>, <paramref name="authenticatorData"/>, or <paramref name="signature"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public AuthenticatorAssertionRawResponse(
         string id,
         byte[] rawId,

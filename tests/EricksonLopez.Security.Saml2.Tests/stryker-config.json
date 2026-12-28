@@ -9,12 +9,9 @@
     "ignore-methods": [
       "*SetTag*",
       "*SetStatus*",
-      "*Record*",
       "*Counter*.Add*",
-      "*Log*"
-    ],
-    "ignore-mutations": [
-      "initializer"
+      "*Log*",
+      "ConfigureAwait"
     ],
     "reporters": [
       "Progress",

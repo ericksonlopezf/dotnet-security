@@ -26,9 +26,14 @@ public sealed class SecurityAnalyzersTests
         var references = new List<MetadataReference>
         {
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(Console).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(Enumerable).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(MemoryExtensions).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(ValueTask).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(System.Diagnostics.Activity).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(System.Diagnostics.Trace).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(System.Security.Cryptography.MD5).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(System.Security.Cryptography.AesGcm).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(System.Security.Cryptography.Rfc2898DeriveBytes).Assembly.Location),
         };
 
@@ -187,8 +192,8 @@ public sealed class SecurityAnalyzersTests
                     var sha1 = SHA1.Create();
                     var pbkdf2Md5 = Rfc2898DeriveBytes.Pbkdf2("pwd", "salt"u8.ToArray(), 1000, HashAlgorithmName.MD5, 32);
                     var pbkdf2Sha1 = Rfc2898DeriveBytes.Pbkdf2("pwd", "salt"u8.ToArray(), 1000, HashAlgorithmName.SHA1, 32);
-                    var pbkdf2Sha256 = Rfc2898DeriveBytes.Pbkdf2("pwd", "salt"u8.ToArray(), 1000, HashAlgorithmName.SHA256, 32);
-                    var pbkdf2Sha512 = Rfc2898DeriveBytes.Pbkdf2("pwd", "salt"u8.ToArray(), 1000, HashAlgorithmName.SHA512, 32);
+                    var pbkdf2Sha256 = Rfc2898DeriveBytes.Pbkdf2("pwd", "salt"u8.ToArray(), 600_000, HashAlgorithmName.SHA256, 32);
+                    var pbkdf2Sha512 = Rfc2898DeriveBytes.Pbkdf2("pwd", "salt"u8.ToArray(), 210_000, HashAlgorithmName.SHA512, 32);
                 }
             }
             """;
@@ -196,7 +201,7 @@ public sealed class SecurityAnalyzersTests
         var analyzer = new InsecurePasswordAlgorithmAnalyzer();
         var diagnostics = await RunAnalyzerAsync(analyzer, code);
 
-        diagnostics.Should().HaveCount(5);
+        diagnostics.Should().HaveCount(4);
         diagnostics.All(d => d.Id == DiagnosticIds.InsecurePasswordAlgorithm).Should().BeTrue();
         diagnostics.All(d => d.Severity == DiagnosticSeverity.Error).Should().BeTrue();
         diagnostics.All(d => d.Location != Location.None).Should().BeTrue();
@@ -274,7 +279,7 @@ public sealed class SecurityAnalyzersTests
 
         diagnostics.Should().HaveCount(15);
         diagnostics.All(d => d.Id == DiagnosticIds.LoggingRawSecret).Should().BeTrue();
-        diagnostics.All(d => d.Severity == DiagnosticSeverity.Warning).Should().BeTrue();
+        diagnostics.All(d => d.Severity == DiagnosticSeverity.Error).Should().BeTrue();
         diagnostics.All(d => d.Location != Location.None).Should().BeTrue();
     }
 
@@ -489,7 +494,7 @@ public sealed class SecurityAnalyzersTests
                     RIPEMD160.Create();
                     OtherHelper.Pbkdf2("secure_arg");
                     string.Concat("a", "b");
-                    var derive = new Rfc2898DeriveBytes("pwd"u8.ToArray(), "salt"u8.ToArray(), 1000, HashAlgorithmName.SHA256);
+                    var derive = new Rfc2898DeriveBytes("pwd"u8.ToArray(), "salt"u8.ToArray(), 600_000, HashAlgorithmName.SHA256);
                     derive.GetBytes(16);
                 }
             }
@@ -540,7 +545,7 @@ public sealed class SecurityAnalyzersTests
                     logger.LogInformation("Literal: {Val}", "literal_val");
                     logger.LogInformation("Expression: {Val}", 1 + 2);
                     string tokenRedacted = "[REDACTED]";
-                    logger.LogInformation("Redacted secret: {Token}", tokenRedacted);
+                    logger.LogInformation("Redacted bypass attempt: {Token}", tokenRedacted);
                     ILogger? nullLogger = null;
                     nullLogger?.LogInformation("msg", holder.SecretToken);
                 }
@@ -550,8 +555,9 @@ public sealed class SecurityAnalyzersTests
         var analyzer = new LoggingRawSecretAnalyzer();
         var diagnostics = await RunAnalyzerAsync(analyzer, code);
 
-        diagnostics.Should().HaveCount(1);
-        diagnostics[0].Id.Should().Be(DiagnosticIds.LoggingRawSecret);
+        diagnostics.Should().HaveCount(3);
+        diagnostics.All(d => d.Id == DiagnosticIds.LoggingRawSecret).Should().BeTrue();
+        diagnostics.All(d => d.Severity == DiagnosticSeverity.Error).Should().BeTrue();
     }
 
     [Fact]
@@ -678,26 +684,29 @@ public sealed class SecurityAnalyzersTests
         hardcoded.Title.ToString().Should().Be("Hardcoded secret or key detected");
         hardcoded.Category.Should().Be("Security");
         hardcoded.DefaultSeverity.Should().Be(DiagnosticSeverity.Warning);
-        hardcoded.Description.ToString().Should().Be("Hardcoded secrets in source code are a severe security risk. They are committed to source control, visible in binaries, and cannot be rotated without a code change. Use EricksonLopez.Security.HashiCorpVault or EricksonLopez.Security.Azure to retrieve secrets at runtime.");
-        hardcoded.HelpLinkUri.Should().Be("https://ericksonlopez.dev/security/analyzers/ELS0003");
+        hardcoded.IsEnabledByDefault.Should().BeTrue();
+        hardcoded.Description.ToString().Should().Be("Hardcoded secrets and cryptographic keys in source code are committed to version control, embedded in compiled binaries, and cannot be rotated without code changes. Load secrets at runtime via ISecretStore, ISecretResolver, IKeyStore, or environment configuration.");
+        hardcoded.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/analyzers.md#els0003");
         hardcoded.MessageFormat.ToString().Should().Be("'{0}' appears to be a hardcoded secret or cryptographic key. Secrets should be loaded from configuration, environment variables, or a secrets manager (e.g. HashiCorp Vault, Azure Key Vault).");
 
         var insecurePw = new InsecurePasswordAlgorithmAnalyzer().SupportedDiagnostics[0];
         insecurePw.Id.Should().Be("ELS0004");
-        insecurePw.Title.ToString().Should().Be("Insecure algorithm used for password hashing");
+        insecurePw.Title.ToString().Should().Be("Insecure cryptographic or password algorithm used");
         insecurePw.Category.Should().Be("Security");
         insecurePw.DefaultSeverity.Should().Be(DiagnosticSeverity.Error);
-        insecurePw.Description.ToString().Should().Be("MD5 and SHA-1/SHA-256 are cryptographic hash functions, not password hashing functions. They are extremely fast, making brute-force attacks trivial even with salting. Use Argon2id (memory-hard) or PBKDF2-SHA512 (high iteration count) instead.");
-        insecurePw.HelpLinkUri.Should().Be("https://ericksonlopez.dev/security/analyzers/ELS0004");
-        insecurePw.MessageFormat.ToString().Should().Be("'{0}' is not suitable for password hashing. Use Argon2id or PBKDF2-SHA512 via EricksonLopez.Security.");
+        insecurePw.IsEnabledByDefault.Should().BeTrue();
+        insecurePw.Description.ToString().Should().Be("Weak hash functions (MD5, SHA-1, RIPEMD160), unkeyed fast hashes on passwords, under-iterated PBKDF2, broken or unauthenticated symmetric ciphers (DES, TripleDES, RC2, Rijndael, AES-ECB/CBC), and non-cryptographic random generators (System.Random, Guid.NewGuid for secrets) expose applications to cryptographic attacks.");
+        insecurePw.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/analyzers.md#els0004");
+        insecurePw.MessageFormat.ToString().Should().Be("'{0}' is cryptographically weak or unsafe. Use Argon2id/PBKDF2-SHA512 for passwords, AES-GCM/ChaCha20-Poly1305 for encryption, and RandomNumberGenerator for entropy.");
 
         var logging = new LoggingRawSecretAnalyzer().SupportedDiagnostics[0];
         logging.Id.Should().Be("ELS0005");
         logging.Title.ToString().Should().Be("Security-sensitive value passed to logger without Redacted<T>");
         logging.Category.Should().Be("Security");
-        logging.DefaultSeverity.Should().Be(DiagnosticSeverity.Warning);
-        logging.Description.ToString().Should().Be("Passing secrets, tokens, keys, or passwords directly to an ILogger method will write them to the log sink in plaintext, potentially exposing them in log aggregation systems, storage backends, or monitoring dashboards. Wrap the value in Redacted<T> from EricksonLopez.Security to ensure only '[REDACTED]' appears in the log output.");
-        logging.HelpLinkUri.Should().Be("https://ericksonlopez.dev/security/analyzers/ELS0005");
+        logging.DefaultSeverity.Should().Be(DiagnosticSeverity.Error);
+        logging.IsEnabledByDefault.Should().BeTrue();
+        logging.Description.ToString().Should().Be("Passing secrets, tokens, keys, or passwords directly to logging, console, debug/trace, or telemetry span sinks writes them in plaintext, exposing credentials in log aggregation backends and observability dashboards. Wrap the value in Redacted<T> from EricksonLopez.Security so only '[REDACTED]' is emitted.");
+        logging.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/analyzers.md#els0005");
         logging.MessageFormat.ToString().Should().Be("'{0}' appears to be a security-sensitive value. Wrap it in Redacted<T> before logging to prevent secret leakage in log sinks.");
 
         var nonConst = new NonConstantTimeComparisonAnalyzer().SupportedDiagnostics[0];
@@ -705,17 +714,19 @@ public sealed class SecurityAnalyzersTests
         nonConst.Title.ToString().Should().Be("Use constant-time comparison for security-sensitive values");
         nonConst.Category.Should().Be("Security");
         nonConst.DefaultSeverity.Should().Be(DiagnosticSeverity.Warning);
-        nonConst.Description.ToString().Should().Be("Equality comparison operators (== and !=) on byte arrays and security-sensitive strings are vulnerable to timing side-channel attacks because they short-circuit on the first non-equal byte. An attacker can measure the time difference to infer the correct value byte by byte.");
-        nonConst.HelpLinkUri.Should().Be("https://ericksonlopez.dev/security/analyzers/ELS0001");
-        nonConst.MessageFormat.ToString().Should().Be("Comparing '{0}' with '{1}' using '{2}' may be vulnerable to timing side-channel attacks. Use CryptographicOperations.FixedTimeEquals() for byte arrays, or SecurityTokens.ConstantTimeEquals() for strings.");
+        nonConst.IsEnabledByDefault.Should().BeTrue();
+        nonConst.Description.ToString().Should().Be("Short-circuiting equality and comparison operations (==, !=, Equals, SequenceEqual, Compare, and constant pattern matching) on byte sequences and security-sensitive strings are vulnerable to timing side-channel attacks because they abort on the first non-equal byte or character.");
+        nonConst.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/analyzers.md#els0001");
+        nonConst.MessageFormat.ToString().Should().Be("Comparing '{0}' with '{1}' using '{2}' may be vulnerable to timing side-channel attacks. Use CryptographicOperations.FixedTimeEquals() for byte sequences, or ConstantTimeComparer.Shared.FixedTimeEquals() for strings.");
 
         var undisposed = new UndisposedSecretBufferAnalyzer().SupportedDiagnostics[0];
         undisposed.Id.Should().Be("ELS0002");
         undisposed.Title.ToString().Should().Be("SecretBuffer must be disposed to zero sensitive memory");
         undisposed.Category.Should().Be("Security");
         undisposed.DefaultSeverity.Should().Be(DiagnosticSeverity.Warning);
-        undisposed.Description.ToString().Should().Be("SecretBuffer holds sensitive data in managed memory. If not disposed, the ZeroMemory scrubbing in Dispose() is never called, leaving secret bytes potentially accessible in memory for the lifetime of the process.");
-        undisposed.HelpLinkUri.Should().Be("https://ericksonlopez.dev/security/analyzers/ELS0002");
+        undisposed.IsEnabledByDefault.Should().BeTrue();
+        undisposed.Description.ToString().Should().Be("SecretBuffer and CryptographicKey hold sensitive material in managed memory. If not disposed, deterministic ZeroMemory scrubbing in Dispose() is never invoked, leaving secret bytes accessible in memory beyond their intended lifetime.");
+        undisposed.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-security/blob/main/docs/analyzers.md#els0002");
         undisposed.MessageFormat.ToString().Should().Be("'{0}' is a SecretBuffer that should be disposed with 'using' to ensure sensitive bytes are zeroed from memory when no longer needed");
     }
 }

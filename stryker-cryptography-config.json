@@ -19,12 +19,9 @@
       "break": 95
     },
     "ignore-methods": [
-      "*ArrayPool*",
-      "*Rent*",
-      "*Return*",
-      "*ZeroMemory*",
-      "*Log*",
-      "ConfigureAwait"
+      "ConfigureAwait",
+      "Dispose",
+      "DisposeAsync"
     ],
     "ignore-mutations": [],
     "reporters": [

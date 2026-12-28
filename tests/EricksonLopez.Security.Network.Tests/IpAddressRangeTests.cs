@@ -146,4 +146,26 @@ public sealed class IpAddressRangeTests
         range27.Contains(IPAddress.Parse("192.168.1.31")).Should().BeTrue();
         range27.Contains(IPAddress.Parse("192.168.1.32")).Should().BeFalse();
     }
+
+    [Fact]
+    public void Properties_And_ToString_WorkCorrectly()
+    {
+        var range = IpAddressRange.Parse("10.0.0.0/8");
+        range.NetworkAddress.Should().Be(IPAddress.Parse("10.0.0.0"));
+        range.PrefixLength.Should().Be(8);
+        range.AddressFamily.Should().Be(AddressFamily.InterNetwork);
+        range.IsDefault.Should().BeFalse();
+        range.ToString().Should().Be("10.0.0.0/8");
+
+        var def = default(IpAddressRange);
+        def.NetworkAddress.Should().BeNull();
+        def.PrefixLength.Should().Be(0);
+        def.AddressFamily.Should().Be(AddressFamily.Unspecified);
+        def.IsDefault.Should().BeTrue();
+        def.ToString().Should().Be("unspecified");
+
+        // Distinct hashes across different CIDRs
+        range.GetHashCode().Should().NotBe(IpAddressRange.Parse("10.0.0.0/16").GetHashCode());
+        range.GetHashCode().Should().NotBe(IpAddressRange.Parse("172.16.0.0/12").GetHashCode());
+    }
 }

@@ -5,9 +5,9 @@ namespace EricksonLopez.Security.Tests.Passwords;
 using System;
 using System.Security.Cryptography;
 using System.Text;
+using AwesomeAssertions;
 using EricksonLopez.Security.Abstractions.Passwords;
 using EricksonLopez.Security.Passwords;
-using AwesomeAssertions;
 using Xunit;
 
 public sealed class PasswordHasherBoundaryMutationTests

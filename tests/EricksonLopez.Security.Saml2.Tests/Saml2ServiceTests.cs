@@ -20,16 +20,15 @@ using EricksonLopez.Security.Saml2.Cryptography;
 using EricksonLopez.Security.Saml2.Enums;
 using EricksonLopez.Security.Saml2.Models;
 using EricksonLopez.Security.Saml2.Services;
+using EricksonLopez.Security.Saml2.Tests.Fixtures;
 using EricksonLopez.Security.Saml2.Xsw;
+using EricksonLopez.Security.Testing.Builders;
+using EricksonLopez.Security.Testing.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Xunit;
-
-using EricksonLopez.Security.Saml2.Tests.Fixtures;
-using EricksonLopez.Security.Testing.Builders;
-using EricksonLopez.Security.Testing.Logging;
 using Microsoft.Extensions.Time.Testing;
+using Xunit;
 
 public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixture>
 {
@@ -269,7 +268,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_ValidResponse_ReturnsAuthenticatedPrincipal()
+    public async Task ProcessIdpInitiatedResponseAsync_ValidResponse_ReturnsAuthenticatedPrincipal()
     {
         var xml = new SamlTestMessageBuilder()
             .WithResponseId("_resp1")
@@ -283,7 +282,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
             .WithAttribute("role", ["Admin", "Superuser"])
             .BuildXml();
 
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.NameId.Should().Be("john.doe@example.com");
@@ -294,25 +293,26 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_Base64Encoded_ReturnsAuthenticatedPrincipal()
+    public async Task ProcessIdpInitiatedResponseAsync_Base64Encoded_ReturnsAuthenticatedPrincipal()
     {
         var xml = new SamlTestMessageBuilder()
             .WithResponseId("_resp1")
             .WithAssertionId("_assert1")
             .WithSubject("b64.user@example.com")
+            .WithSubjectConfirmation("https://sp.example.com/saml/acs", new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero))
             .BuildXml();
 
         var base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(xml));
-        var result = await _service.ProcessResponseAsync(base64);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(base64);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.NameId.Should().Be("b64.user@example.com");
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_MissingNameId_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_MissingNameId_ReturnsFailure()
     {
-        var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
+        var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Destination=""https://sp.example.com/saml/acs"" Version=""2.0"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion ID=""_assert1"" Version=""2.0"">
@@ -321,14 +321,14 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
   </saml:Assertion>
 </samlp:Response>";
 
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Description.Should().Contain("Assertion missing required <saml:NameID>");
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_NotBeforeInFuture_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_NotBeforeInFuture_ReturnsFailure()
     {
         var future = DateTimeOffset.UtcNow.AddHours(2).ToString("o");
         var xml = $@"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
@@ -341,7 +341,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
   </saml:Assertion>
 </samlp:Response>";
 
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Description.Should().Contain("not yet valid");
@@ -350,27 +350,27 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task ProcessResponseAsync_EmptyOrWhitespace_ThrowsArgumentException(string emptyXml)
+    public async Task ProcessIdpInitiatedResponseAsync_EmptyOrWhitespace_ThrowsArgumentException(string emptyXml)
     {
-        await Assert.ThrowsAsync<ArgumentException>(() => _service.ProcessResponseAsync(emptyXml));
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.ProcessIdpInitiatedResponseAsync(emptyXml));
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_Null_ThrowsArgumentNullException()
+    public async Task ProcessIdpInitiatedResponseAsync_Null_ThrowsArgumentNullException()
     {
-        await Assert.ThrowsAsync<ArgumentNullException>(() => _service.ProcessResponseAsync(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => _service.ProcessIdpInitiatedResponseAsync(null!));
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_MalformedXml_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_MalformedXml_ReturnsFailure()
     {
-        var result = await _service.ProcessResponseAsync("not valid xml <<<");
+        var result = await _service.ProcessIdpInitiatedResponseAsync("not valid xml <<<");
         result.IsFailure.Should().BeTrue();
         result.Error.Description.Should().Contain("Failed to process SAML response");
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_ErrorStatus_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_ErrorStatus_ReturnsFailure()
     {
         var xml = new SamlTestMessageBuilder()
             .WithResponseId("_resp_err")
@@ -380,7 +380,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
             .WithoutAssertion()
             .BuildXml();
 
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
@@ -389,13 +389,13 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_IssuerMismatch_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_IssuerMismatch_ReturnsFailure()
     {
         var xml = new SamlTestMessageBuilder()
             .WithIssuer("https://untrusted-idp.example.com")
             .BuildXml();
 
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
@@ -404,13 +404,13 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_InResponseToMismatch_ReturnsFailure()
+    public async Task ProcessSpInitiatedResponseAsync_InResponseToMismatch_ReturnsFailure()
     {
         var xml = new SamlTestMessageBuilder()
             .WithInResponseTo("_wrong_req_id")
             .BuildXml();
 
-        var result = await _service.ProcessResponseAsync(xml, expectedInResponseTo: "_expected_req_id");
+        var result = await _service.ProcessSpInitiatedResponseAsync(xml, new Saml2RequestId("_expected_req_id"));
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
@@ -419,19 +419,32 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_InResponseToMatches_ProceedsValidation()
+    public async Task ProcessSpInitiatedResponseAsync_InResponseToMatches_ProceedsValidation()
     {
-        var xml = new SamlTestMessageBuilder()
-            .WithInResponseTo("_matching_req_id")
-            .BuildXml();
+        const string xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp_sp_1"" InResponseTo=""_matching_req_id"" Destination=""https://sp.example.com/saml/acs"" Version=""2.0"" IssueInstant=""2026-08-31T00:00:00Z"">
+  <saml:Issuer>https://idp.example.com</saml:Issuer>
+  <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
+  <saml:Assertion ID=""_assert_sp_1"" Version=""2.0"" IssueInstant=""2026-08-31T00:00:00Z"">
+    <saml:Issuer>https://idp.example.com</saml:Issuer>
+    <saml:Subject>
+      <saml:NameID>user@example.com</saml:NameID>
+      <saml:SubjectConfirmation Method=""urn:oasis:names:tc:SAML:2.0:cm:bearer"">
+        <saml:SubjectConfirmationData Recipient=""https://sp.example.com/saml/acs"" InResponseTo=""_matching_req_id"" NotOnOrAfter=""2030-01-01T00:00:00Z""/>
+      </saml:SubjectConfirmation>
+    </saml:Subject>
+    <saml:Conditions NotBefore=""2026-01-01T00:00:00Z"" NotOnOrAfter=""2030-01-01T00:00:00Z"">
+      <saml:AudienceRestriction><saml:Audience>https://sp.example.com</saml:Audience></saml:AudienceRestriction>
+    </saml:Conditions>
+  </saml:Assertion>
+</samlp:Response>";
 
-        var result = await _service.ProcessResponseAsync(xml, expectedInResponseTo: "_matching_req_id");
+        var result = await _service.ProcessSpInitiatedResponseAsync(xml, new Saml2RequestId("_matching_req_id"));
 
         result.IsSuccess.Should().BeTrue();
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_AudienceMismatch_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_AudienceMismatch_ReturnsFailure()
     {
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"" IssueInstant=""2026-08-31T00:00:00Z"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
@@ -451,7 +464,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
   </saml:Assertion>
 </samlp:Response>";
 
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
@@ -460,7 +473,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_ExpiredAssertion_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_ExpiredAssertion_ReturnsFailure()
     {
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"" IssueInstant=""2020-01-01T00:00:00Z"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
@@ -480,7 +493,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
   </saml:Assertion>
 </samlp:Response>";
 
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.TokenExpired");
@@ -529,8 +542,17 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion ID=""_assert_replay_1"" Version=""2.0"">
     <saml:Issuer>https://idp.example.com</saml:Issuer>
-    <saml:Subject><saml:NameID>user@example.com</saml:NameID></saml:Subject>
-    <saml:Conditions NotBefore=""2026-01-01T00:00:00Z"" NotOnOrAfter=""2030-01-01T00:00:00Z""/>
+    <saml:Subject>
+      <saml:NameID>user@example.com</saml:NameID>
+      <saml:SubjectConfirmation Method=""urn:oasis:names:tc:SAML:2.0:cm:bearer"">
+        <saml:SubjectConfirmationData Recipient=""https://sp.example.com/saml/acs"" NotOnOrAfter=""2030-01-01T00:00:00Z""/>
+      </saml:SubjectConfirmation>
+    </saml:Subject>
+    <saml:Conditions NotBefore=""2026-01-01T00:00:00Z"" NotOnOrAfter=""2030-01-01T00:00:00Z"">
+      <saml:AudienceRestriction>
+        <saml:Audience>https://sp.example.com</saml:Audience>
+      </saml:AudienceRestriction>
+    </saml:Conditions>
   </saml:Assertion>
 </samlp:Response>";
 
@@ -547,7 +569,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_SubjectConfirmation_RecipientMismatch_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_SubjectConfirmation_RecipientMismatch_ReturnsFailure()
     {
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
@@ -560,11 +582,13 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
         <saml:SubjectConfirmationData Recipient=""https://wrong-sp.example.com/acs""/>
       </saml:SubjectConfirmation>
     </saml:Subject>
-    <saml:Conditions NotBefore=""2026-01-01T00:00:00Z"" NotOnOrAfter=""2030-01-01T00:00:00Z""/>
+    <saml:Conditions NotBefore=""2026-01-01T00:00:00Z"" NotOnOrAfter=""2030-01-01T00:00:00Z"">
+      <saml:AudienceRestriction><saml:Audience>https://sp.example.com</saml:Audience></saml:AudienceRestriction>
+    </saml:Conditions>
   </saml:Assertion>
 </samlp:Response>";
 
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
@@ -627,16 +651,21 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_RequireSignedMessages_WithValidSignature_Succeeds()
+    public async Task ProcessIdpInitiatedResponseAsync_RequireSignedMessages_WithValidSignature_Succeeds()
     {
         _options.RequireSignedMessages = true;
 
-        var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp_signed"" Version=""2.0"" IssueInstant=""2026-08-31T00:00:00Z"">
+        var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp_signed"" Destination=""https://sp.example.com/saml/acs"" Version=""2.0"" IssueInstant=""2026-08-31T00:00:00Z"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion ID=""_assert_signed"" Version=""2.0"" IssueInstant=""2026-08-31T00:00:00Z"">
     <saml:Issuer>https://idp.example.com</saml:Issuer>
-    <saml:Subject><saml:NameID>alice@example.com</saml:NameID></saml:Subject>
+    <saml:Subject>
+      <saml:NameID>alice@example.com</saml:NameID>
+      <saml:SubjectConfirmation Method=""urn:oasis:names:tc:SAML:2.0:cm:bearer"">
+        <saml:SubjectConfirmationData Recipient=""https://sp.example.com/saml/acs"" NotOnOrAfter=""2030-01-01T00:00:00Z""/>
+      </saml:SubjectConfirmation>
+    </saml:Subject>
     <saml:Conditions NotBefore=""2026-01-01T00:00:00Z"" NotOnOrAfter=""2030-01-01T00:00:00Z"">
       <saml:AudienceRestriction><saml:Audience>https://sp.example.com</saml:Audience></saml:AudienceRestriction>
     </saml:Conditions>
@@ -649,19 +678,19 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
         // Sign the response root with IdP private key
         _sigValidator.SignElement(doc.DocumentElement!, _idpCert);
 
-        var result = await _service.ProcessResponseAsync(doc.OuterXml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(doc.OuterXml);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.NameId.Should().Be("alice@example.com");
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_RequireSignedMessages_MissingIdpCert_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_RequireSignedMessages_MissingIdpCert_ReturnsFailure()
     {
         _options.RequireSignedMessages = true;
         _options.IdpSigningCertificate = null;
 
-        var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
+        var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Destination=""https://sp.example.com/saml/acs"" Version=""2.0"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion ID=""_assert1"" Version=""2.0"">
@@ -670,18 +699,18 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
   </saml:Assertion>
 </samlp:Response>";
 
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Description.Should().Contain("IdpSigningCertificate is not configured");
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_RequireSignedMessages_UnsignedResponse_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_RequireSignedMessages_UnsignedResponse_ReturnsFailure()
     {
         _options.RequireSignedMessages = true;
 
-        var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
+        var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Destination=""https://sp.example.com/saml/acs"" Version=""2.0"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion ID=""_assert1"" Version=""2.0"">
@@ -690,7 +719,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
   </saml:Assertion>
 </samlp:Response>";
 
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.DecryptionFailed");
@@ -698,7 +727,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_EncryptedAssertion_WithoutDecryptionCertificate_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_EncryptedAssertion_WithoutDecryptionCertificate_ReturnsFailure()
     {
         _options.SpDecryptionCertificate = null;
 
@@ -708,7 +737,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
   <saml:EncryptedAssertion ID=""_enc1""/>
 </samlp:Response>";
 
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Description.Should().Contain("no SpDecryptionCertificate configured");
@@ -731,14 +760,14 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_CancelledToken_ThrowsOperationCanceledException()
+    public async Task ProcessIdpInitiatedResponseAsync_CancelledToken_ThrowsOperationCanceledException()
     {
         var xml = new SamlTestMessageBuilder().BuildXml();
         using var cts = new System.Threading.CancellationTokenSource();
         cts.Cancel();
 
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            _service.ProcessResponseAsync(xml, cancellationToken: cts.Token));
+            _service.ProcessIdpInitiatedResponseAsync(xml, cancellationToken: cts.Token));
     }
 
     [Theory]
@@ -789,15 +818,15 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_XmlWithoutRoot_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_XmlWithoutRoot_ReturnsFailure()
     {
-        var result = await _service.ProcessResponseAsync("<!-- comment only -->");
+        var result = await _service.ProcessIdpInitiatedResponseAsync("<!-- comment only -->");
         result.IsFailure.Should().BeTrue();
         result.Error.Description.Should().Contain("Root element is missing");
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_ErrorStatusWithMessage_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_ErrorStatusWithMessage_ReturnsFailure()
     {
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
   <samlp:Status>
@@ -805,7 +834,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     <samlp:StatusMessage>Authentication failed at IdP.</samlp:StatusMessage>
   </samlp:Status>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
         result.Error.Description.Should().Contain("SAML.Status");
@@ -813,7 +842,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_ResponseIssuerMismatch_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_ResponseIssuerMismatch_ReturnsFailure()
     {
         _options.IdpEntityId = "https://idp.example.com";
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
@@ -821,7 +850,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion ID=""_a1""><saml:Issuer>https://idp.example.com</saml:Issuer><saml:Subject><saml:NameID>u</saml:NameID></saml:Subject></saml:Assertion>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
         result.Error.Description.Should().Contain("SAML.Issuer");
@@ -829,7 +858,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_AssertionIssuerMismatch_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_AssertionIssuerMismatch_ReturnsFailure()
     {
         _options.IdpEntityId = "https://idp.example.com";
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
@@ -837,7 +866,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion ID=""_a1""><saml:Issuer>https://idp.rogue.com</saml:Issuer><saml:Subject><saml:NameID>u</saml:NameID></saml:Subject></saml:Assertion>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
         result.Error.Description.Should().Contain("SAML.Issuer");
@@ -845,30 +874,30 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_EmptySubjectElement_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_EmptySubjectElement_ReturnsFailure()
     {
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion ID=""_a1""><saml:Issuer>https://idp.example.com</saml:Issuer><saml:Subject></saml:Subject></saml:Assertion>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
         result.IsFailure.Should().BeTrue();
         result.Error.Description.Should().Contain("Assertion missing required <saml:NameID>");
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_DecryptionFailure_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_DecryptionFailure_ReturnsFailure()
     {
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:EncryptedAssertion ID=""_enc1""><invalid/></saml:EncryptedAssertion>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
         result.IsFailure.Should().BeTrue();
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_WithAuthnStatementAndAttributes_Parsed()
+    public async Task ProcessIdpInitiatedResponseAsync_WithAuthnStatementAndAttributes_Parsed()
     {
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
@@ -877,7 +906,13 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     <saml:Issuer>https://idp.example.com</saml:Issuer>
     <saml:Subject>
       <saml:NameID>alice@example.com</saml:NameID>
+      <saml:SubjectConfirmation Method=""urn:oasis:names:tc:SAML:2.0:cm:bearer"">
+        <saml:SubjectConfirmationData Recipient=""https://sp.example.com/saml/acs"" NotOnOrAfter=""2030-01-01T00:00:00Z""/>
+      </saml:SubjectConfirmation>
     </saml:Subject>
+    <saml:Conditions NotBefore=""2026-01-01T00:00:00Z"" NotOnOrAfter=""2030-01-01T00:00:00Z"">
+      <saml:AudienceRestriction><saml:Audience>https://sp.example.com</saml:Audience></saml:AudienceRestriction>
+    </saml:Conditions>
     <saml:AuthnStatement AuthnInstant=""2026-09-01T12:00:00Z"" SessionIndex=""sess_42""/>
     <saml:AttributeStatement>
       <saml:Attribute Name=""roles"" FriendlyName=""Roles"">
@@ -890,7 +925,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     </saml:AttributeStatement>
   </saml:Assertion>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
         result.IsSuccess.Should().BeTrue();
         result.Value.Assertion.Id.Should().Be("_a1");
         result.Value.Assertion.AuthnStatement.Should().NotBeNull();
@@ -901,26 +936,36 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_WithoutAssertionId_GeneratesFallbackId()
+    public async Task ProcessIdpInitiatedResponseAsync_WithoutAssertionId_FailsClosed()
     {
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion Version=""2.0"">
     <saml:Issuer>https://idp.example.com</saml:Issuer>
-    <saml:Subject><saml:NameID>alice@example.com</saml:NameID></saml:Subject>
+    <saml:Subject>
+      <saml:NameID>alice@example.com</saml:NameID>
+      <saml:SubjectConfirmation Method=""urn:oasis:names:tc:SAML:2.0:cm:bearer"">
+        <saml:SubjectConfirmationData Recipient=""https://sp.example.com/saml/acs"" NotOnOrAfter=""2030-01-01T00:00:00Z""/>
+      </saml:SubjectConfirmation>
+    </saml:Subject>
+    <saml:Conditions NotBefore=""2026-01-01T00:00:00Z"" NotOnOrAfter=""2030-01-01T00:00:00Z"">
+      <saml:AudienceRestriction><saml:Audience>https://sp.example.com</saml:Audience></saml:AudienceRestriction>
+    </saml:Conditions>
   </saml:Assertion>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
-        result.IsSuccess.Should().BeTrue();
-        result.Value.Assertion.Id.Should().NotBeNullOrWhiteSpace();
-        result.Value.Assertion.Id.Length.Should().Be(32);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Security.InvalidToken");
     }
 
     [Fact]
     public async Task ProcessIdpInitiatedResponseAsync_Base64Encoded_Success()
     {
-        var xml = new SamlTestMessageBuilder().WithAssertionId("_b64_assert_" + Guid.NewGuid().ToString("N")).BuildXml();
+        var xml = new SamlTestMessageBuilder()
+            .WithAssertionId("_b64_assert_" + Guid.NewGuid().ToString("N"))
+            .WithSubjectConfirmation("https://sp.example.com/saml/acs", new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero))
+            .BuildXml();
         var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(xml));
         var result = await _service.ProcessIdpInitiatedResponseAsync(b64);
         result.IsSuccess.Should().BeTrue();
@@ -930,7 +975,10 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     public async Task ProcessIdpInitiatedResponseAsync_DuplicateAssertionId_ReturnsFailure()
     {
         var uniqueId = "_replay_assert_" + Guid.NewGuid().ToString("N");
-        var xml = new SamlTestMessageBuilder().WithAssertionId(uniqueId).BuildXml();
+        var xml = new SamlTestMessageBuilder()
+            .WithAssertionId(uniqueId)
+            .WithSubjectConfirmation("https://sp.example.com/saml/acs", new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero))
+            .BuildXml();
         var firstResult = await _service.ProcessIdpInitiatedResponseAsync(xml);
         firstResult.IsSuccess.Should().BeTrue();
 
@@ -1010,7 +1058,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
 
         try
         {
-            var xml = @"<samlp:LogoutResponse xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_lr_sig"" InResponseTo=""_req1"">
+            var xml = @"<samlp:LogoutResponse xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_lr_sig"" InResponseTo=""_req1"" Destination=""https://sp.example.com/saml/slo"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
 </samlp:LogoutResponse>";
@@ -1038,26 +1086,32 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_MultipleAssertions_XswAttack_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_MultipleAssertions_XswAttack_ReturnsFailure()
     {
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion ID=""_a1""/>
   <saml:Assertion ID=""_a2""/>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_EncryptedAssertion_SuccessfullyDecryptedAndProcessed()
+    public async Task ProcessIdpInitiatedResponseAsync_EncryptedAssertion_SuccessfullyDecryptedAndProcessed()
     {
         var assertionXml = @"<saml:Assertion xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_decrypted_assert"" Version=""2.0"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
   <saml:Subject>
     <saml:NameID>john.doe@example.com</saml:NameID>
+    <saml:SubjectConfirmation Method=""urn:oasis:names:tc:SAML:2.0:cm:bearer"">
+      <saml:SubjectConfirmationData Recipient=""https://sp.example.com/saml/acs"" NotOnOrAfter=""2030-01-01T00:00:00Z""/>
+    </saml:SubjectConfirmation>
   </saml:Subject>
+  <saml:Conditions NotBefore=""2026-01-01T00:00:00Z"" NotOnOrAfter=""2030-01-01T00:00:00Z"">
+    <saml:AudienceRestriction><saml:Audience>https://sp.example.com</saml:Audience></saml:AudienceRestriction>
+  </saml:Conditions>
 </saml:Assertion>";
 
         var plainDoc = new XmlDocument { XmlResolver = null };
@@ -1079,8 +1133,8 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
         var rsaKey = _spDecCert.GetRSAPrivateKey()!;
         var encryptedKey = new EncryptedKey
         {
-            EncryptionMethod = new EncryptionMethod(EncryptedXml.XmlEncRSA15Url),
-            CipherData = new CipherData(EncryptedXml.EncryptKey(aes.Key, rsaKey, false))
+            EncryptionMethod = new EncryptionMethod(EncryptedXml.XmlEncRSAOAEPUrl),
+            CipherData = new CipherData(EncryptedXml.EncryptKey(aes.Key, rsaKey, true))
         };
         encryptedData.KeyInfo.AddClause(new KeyInfoEncryptedKey(encryptedKey));
         encryptedData.CipherData.CipherValue = encryptedBytes;
@@ -1099,8 +1153,9 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
         encAssertionElem.AppendChild(envelopeDoc.ImportNode(encryptedData.GetXml(), true));
         respElem.AppendChild(encAssertionElem);
         envelopeDoc.AppendChild(respElem);
+        _sigValidator.SignElement(respElem, _idpCert);
 
-        var result = await _service.ProcessResponseAsync(envelopeDoc.OuterXml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(envelopeDoc.OuterXml);
         result.IsSuccess.Should().BeTrue();
         result.Value.Assertion.Id.Should().Be("_decrypted_assert");
         result.Value.NameId.Should().Be("john.doe@example.com");
@@ -1110,11 +1165,17 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     public async Task ProcessIdpInitiatedResponseAsync_PrunesExpiredAssertionIds()
     {
         _options.IdpInitiatedSsoMaxAssertionAge = TimeSpan.FromMilliseconds(-1000);
-        var xml1 = new SamlTestMessageBuilder().WithAssertionId("_expired_assert_1").BuildXml();
+        var xml1 = new SamlTestMessageBuilder()
+            .WithAssertionId("_expired_assert_1")
+            .WithSubjectConfirmation("https://sp.example.com/saml/acs", new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero))
+            .BuildXml();
         var result1 = await _service.ProcessIdpInitiatedResponseAsync(xml1);
         result1.IsSuccess.Should().BeTrue();
 
-        var xml2 = new SamlTestMessageBuilder().WithAssertionId("_assert_2").BuildXml();
+        var xml2 = new SamlTestMessageBuilder()
+            .WithAssertionId("_assert_2")
+            .WithSubjectConfirmation("https://sp.example.com/saml/acs", new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero))
+            .BuildXml();
         var result2 = await _service.ProcessIdpInitiatedResponseAsync(xml2);
         result2.IsSuccess.Should().BeTrue();
 
@@ -1150,16 +1211,19 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_EdgeCasesInAttributesAndIssuers_Success()
+    public async Task ProcessIdpInitiatedResponseAsync_EdgeCasesInAttributesAndIssuers_Success()
     {
         _options.IdpEntityId = string.Empty;
         _options.RequireSignedMessages = false;
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
-  <saml:Assertion Version=""2.0"">
+  <saml:Assertion ID=""_a_edge_cases"" Version=""2.0"">
     <saml:Issuer>https://idp.example.com</saml:Issuer>
     <saml:Subject>
       <saml:NameID>user@test.com</saml:NameID>
+      <saml:SubjectConfirmation Method=""urn:oasis:names:tc:SAML:2.0:cm:bearer"">
+        <saml:SubjectConfirmationData Recipient=""https://sp.example.com/saml/acs"" NotOnOrAfter=""2030-01-01T00:00:00Z""/>
+      </saml:SubjectConfirmation>
     </saml:Subject>
     <saml:Conditions NotBefore=""2026-01-01T00:00:00Z"" NotOnOrAfter=""2030-01-01T00:00:00Z"">
       <saml:AudienceRestriction>
@@ -1170,7 +1234,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     <saml:AuthnStatement AuthnInstant=""invalid-date""/>
   </saml:Assertion>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
         result.IsSuccess.Should().BeTrue(result.IsFailure ? result.Error.Description : string.Empty);
         result.Value.Assertion.Id.Should().NotBeNullOrEmpty();
         result.Value.Assertion.Issuer.Should().Be("https://idp.example.com");
@@ -1241,7 +1305,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_NotBeforeBoundary_ValidAndInvalid()
+    public async Task ProcessIdpInitiatedResponseAsync_NotBeforeBoundary_ValidAndInvalid()
     {
         var now = DateTimeOffset.UtcNow;
         var validNb = now.AddMinutes(5).ToString("O");
@@ -1249,13 +1313,18 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion ID=""_a_nb1"" Version=""2.0"">
     <saml:Issuer>https://idp.example.com</saml:Issuer>
-    <saml:Subject><saml:NameID>u</saml:NameID></saml:Subject>
+    <saml:Subject>
+      <saml:NameID>u</saml:NameID>
+      <saml:SubjectConfirmation Method=""urn:oasis:names:tc:SAML:2.0:cm:bearer"">
+        <saml:SubjectConfirmationData Recipient=""https://sp.example.com/saml/acs"" NotOnOrAfter=""{now.AddHours(1):O}""/>
+      </saml:SubjectConfirmation>
+    </saml:Subject>
     <saml:Conditions NotBefore=""{validNb}"" NotOnOrAfter=""{now.AddHours(1):O}"">
       <saml:AudienceRestriction><saml:Audience>https://sp.example.com</saml:Audience></saml:AudienceRestriction>
     </saml:Conditions>
   </saml:Assertion>
 </samlp:Response>";
-        var validResult = await _service.ProcessResponseAsync(validXml);
+        var validResult = await _service.ProcessIdpInitiatedResponseAsync(validXml);
         validResult.IsSuccess.Should().BeTrue();
 
         var invalidNb = now.AddMinutes(5).AddSeconds(5).ToString("O");
@@ -1269,13 +1338,13 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     </saml:Conditions>
   </saml:Assertion>
 </samlp:Response>";
-        var invalidResult = await _service.ProcessResponseAsync(invalidXml);
+        var invalidResult = await _service.ProcessIdpInitiatedResponseAsync(invalidXml);
         invalidResult.IsFailure.Should().BeTrue();
         invalidResult.Error.Description.Should().Contain("Assertion is not yet valid");
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_NotOnOrAfterBoundary_ValidAndExpired()
+    public async Task ProcessIdpInitiatedResponseAsync_NotOnOrAfterBoundary_ValidAndExpired()
     {
         var now = DateTimeOffset.UtcNow;
         var expNoa = now.AddMinutes(-5).ToString("O");
@@ -1289,7 +1358,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     </saml:Conditions>
   </saml:Assertion>
 </samlp:Response>";
-        var expiredResult = await _service.ProcessResponseAsync(expiredXml);
+        var expiredResult = await _service.ProcessIdpInitiatedResponseAsync(expiredXml);
         expiredResult.IsFailure.Should().BeTrue();
         expiredResult.Error.Description.Should().Contain("Assertion has expired");
 
@@ -1298,24 +1367,34 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion ID=""_a_noa2"" Version=""2.0"">
     <saml:Issuer>https://idp.example.com</saml:Issuer>
-    <saml:Subject><saml:NameID>u</saml:NameID></saml:Subject>
+    <saml:Subject>
+      <saml:NameID>u</saml:NameID>
+      <saml:SubjectConfirmation Method=""urn:oasis:names:tc:SAML:2.0:cm:bearer"">
+        <saml:SubjectConfirmationData Recipient=""https://sp.example.com/saml/acs"" NotOnOrAfter=""{now.AddHours(1):O}""/>
+      </saml:SubjectConfirmation>
+    </saml:Subject>
     <saml:Conditions NotBefore=""{now.AddHours(-1):O}"" NotOnOrAfter=""{validNoa}"">
       <saml:AudienceRestriction><saml:Audience>https://sp.example.com</saml:Audience></saml:AudienceRestriction>
     </saml:Conditions>
   </saml:Assertion>
 </samlp:Response>";
-        var validResult = await _service.ProcessResponseAsync(validXml);
+        var validResult = await _service.ProcessIdpInitiatedResponseAsync(validXml);
         validResult.IsSuccess.Should().BeTrue();
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_MultipleAudiencesFirstMatches_BreaksEarly()
+    public async Task ProcessIdpInitiatedResponseAsync_MultipleAudiencesFirstMatches_BreaksEarly()
     {
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp_aud"" Version=""2.0"">
   <samlp:Status><samlp:StatusCode Value=""urn:oasis:names:tc:SAML:2.0:status:Success""/></samlp:Status>
   <saml:Assertion ID=""_a_aud"" Version=""2.0"">
     <saml:Issuer>https://idp.example.com</saml:Issuer>
-    <saml:Subject><saml:NameID>user@test.com</saml:NameID></saml:Subject>
+    <saml:Subject>
+      <saml:NameID>user@test.com</saml:NameID>
+      <saml:SubjectConfirmation Method=""urn:oasis:names:tc:SAML:2.0:cm:bearer"">
+        <saml:SubjectConfirmationData Recipient=""https://sp.example.com/saml/acs"" NotOnOrAfter=""2030-01-01T00:00:00Z""/>
+      </saml:SubjectConfirmation>
+    </saml:Subject>
     <saml:Conditions NotBefore=""2026-01-01T00:00:00Z"" NotOnOrAfter=""2030-01-01T00:00:00Z"">
       <saml:AudienceRestriction>
         <saml:Audience>https://sp.example.com</saml:Audience>
@@ -1324,7 +1403,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     </saml:Conditions>
   </saml:Assertion>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
         result.IsSuccess.Should().BeTrue();
     }
 
@@ -1358,7 +1437,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_EncryptedAssertionDecryptionFails_ReturnsFailure()
+    public async Task ProcessIdpInitiatedResponseAsync_EncryptedAssertionDecryptionFails_ReturnsFailure()
     {
         _options.SpDecryptionCertificate = _spDecCert;
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
@@ -1368,7 +1447,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     <xenc:EncryptedData xmlns:xenc=""http://www.w3.org/2001/04/xmlenc#""/>
   </saml:EncryptedAssertion>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.DecryptionFailed");
     }
@@ -1383,7 +1462,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
         var result = await _service.ProcessLogoutResponseAsync(xml, "_req1");
         result.IsSuccess.Should().BeTrue();
         result.Value.Id.Should().NotBeNullOrWhiteSpace();
-        result.Value.Id.Length.Should().Be(32);
+        result.Value.Id.Length.Should().Be(33);
     }
 
     [Fact]
@@ -1401,7 +1480,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_MissingStatusCodeValueAttribute_FailsWithEmptyStatusInDescription()
+    public async Task ProcessIdpInitiatedResponseAsync_MissingStatusCodeValueAttribute_FailsWithEmptyStatusInDescription()
     {
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
@@ -1411,14 +1490,14 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     <saml:Subject><saml:NameID>alice@example.com</saml:NameID></saml:Subject>
   </saml:Assertion>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
         result.Error.Description.Should().Contain("SAML IdP returned error status: ''.");
     }
 
     [Fact]
-    public async Task ProcessResponseAsync_MissingAssertionIssuer_FailsWithEmptyAssertionIssuerMismatch()
+    public async Task ProcessIdpInitiatedResponseAsync_MissingAssertionIssuer_FailsWithEmptyAssertionIssuerMismatch()
     {
         var xml = @"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" ID=""_resp1"" Version=""2.0"">
   <saml:Issuer>https://idp.example.com</saml:Issuer>
@@ -1427,7 +1506,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     <saml:Subject><saml:NameID>alice@example.com</saml:NameID></saml:Subject>
   </saml:Assertion>
 </samlp:Response>";
-        var result = await _service.ProcessResponseAsync(xml);
+        var result = await _service.ProcessIdpInitiatedResponseAsync(xml);
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Security.PolicyViolation");
         result.Error.Description.Should().Contain("Assertion Issuer mismatch: expected 'https://idp.example.com', got ''.");
@@ -1660,7 +1739,10 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
             fakeTime);
 
         // Process assertion at 12:00:00. Expires at 12:05:00.
-        var xml = new SamlTestMessageBuilder().WithAssertionId("_boundary_assert").BuildXml();
+        var xml = new SamlTestMessageBuilder()
+            .WithAssertionId("_boundary_assert")
+            .WithSubjectConfirmation("https://sp.example.com/saml/acs", new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero))
+            .BuildXml();
         var res1 = await service.ProcessIdpInitiatedResponseAsync(xml);
         res1.IsSuccess.Should().BeTrue();
 
@@ -1710,7 +1792,7 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
     }
 
     [Fact]
-    public async Task PruneExpiredAssertionIds_WhenCacheExceedsCapacity_RemovesExcessOldestEntries()
+    public async Task PruneExpiredAssertionIds_WhenCacheReachesCapacity_FailsClosedWithoutEvictingUnexpiredEntries_SEC083()
     {
         var fakeTime = new FakeTimeProvider(DateTimeOffset.Parse("2026-06-01T12:00:00Z"));
         var service = new Saml2Service(
@@ -1723,26 +1805,37 @@ public sealed class Saml2ServiceTests : IClassFixture<SamlTestCertificatesFixtur
             fakeTime);
         service.MaxReplayCacheCapacity = 2;
 
-        // Process 3 unexpired assertions (capacity is 2, so 1 excess)
-        for (int i = 1; i <= 3; i++)
+        // Fill capacity with 2 active unexpired assertions
+        for (int i = 1; i <= 2; i++)
         {
             fakeTime.Advance(TimeSpan.FromSeconds(1));
-            var xml = new SamlTestMessageBuilder().WithAssertionId($"_assert_cap_{i}").BuildXml();
+            var xml = new SamlTestMessageBuilder()
+                .WithAssertionId($"_assert_cap_{i}")
+                .WithSubjectConfirmation("https://sp.example.com/saml/acs", new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero))
+                .BuildXml();
             var res = await service.ProcessIdpInitiatedResponseAsync(xml);
             res.IsSuccess.Should().BeTrue();
         }
 
-        // Before prune, count is 3
+        // 3rd unexpired assertion while cache is full MUST fail closed without evicting _assert_cap_1
+        var floodXml = new SamlTestMessageBuilder()
+            .WithAssertionId("_assert_cap_3")
+            .WithSubjectConfirmation("https://sp.example.com/saml/acs", new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero))
+            .BuildXml();
+        var floodRes = await service.ProcessIdpInitiatedResponseAsync(floodXml);
+        floodRes.IsFailure.Should().BeTrue();
+        floodRes.Error.Description.Should().Contain("SAML.ReplayAttack");
+
         service.PruneExpiredAssertionIds();
 
-        // After prune, oldest was removed, exactly 2 remain
-        // Replaying _assert_cap_1 succeeds because it was pruned as the oldest excess!
-        var replayedOldest = await service.ProcessIdpInitiatedResponseAsync(new SamlTestMessageBuilder().WithAssertionId("_assert_cap_1").BuildXml());
-        replayedOldest.IsSuccess.Should().BeTrue();
-
-        // But _assert_cap_3 is still in cache and cannot be replayed
-        var replayedNewest = await service.ProcessIdpInitiatedResponseAsync(new SamlTestMessageBuilder().WithAssertionId("_assert_cap_3").BuildXml());
-        replayedNewest.IsFailure.Should().BeTrue();
+        // Both active entries (_assert_cap_1 and _assert_cap_2) MUST still be protected against replay!
+        var replayedOldest = await service.ProcessIdpInitiatedResponseAsync(
+            new SamlTestMessageBuilder()
+                .WithAssertionId("_assert_cap_1")
+                .WithSubjectConfirmation("https://sp.example.com/saml/acs", new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero))
+                .BuildXml());
+        replayedOldest.IsFailure.Should().BeTrue();
+        replayedOldest.Error.Description.Should().Contain("SAML.ReplayAttack");
     }
 
     [Fact]

@@ -5,6 +5,7 @@ namespace EricksonLopez.Security.WebAuthn.Fido2.Mds3.Tests;
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Threading.Tasks;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;

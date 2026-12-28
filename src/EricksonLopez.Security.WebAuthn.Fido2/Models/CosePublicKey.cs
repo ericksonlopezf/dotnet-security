@@ -61,7 +61,7 @@ public sealed record CosePublicKey
     /// <param name="y">The optional Y coordinate bytes for EC2 keys.</param>
     /// <param name="modulus">The optional RSA modulus (N) bytes.</param>
     /// <param name="exponent">The optional RSA public exponent (E) bytes.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="rawBytes"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="rawBytes"/> is <see langword="null"/>.</exception>
     public CosePublicKey(
         CoseKeyType keyType,
         CoseAlgorithmIdentifier algorithm,
