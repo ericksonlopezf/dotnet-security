@@ -102,37 +102,40 @@ All third-party and ecosystem dependency versions are centralized in [`Directory
 ### Microsoft Extensions & Runtime
 | Dependency | Pinned Version | Purpose |
 |---|---|---|
-| `Microsoft.Extensions.DependencyInjection.Abstractions` | `10.0.16` | Inversion of Control & DI contracts |
-| `Microsoft.Extensions.DependencyInjection` | `10.0.16` | DI container runtime |
-| `Microsoft.Extensions.Logging.Abstractions` | `10.0.16` | Logging abstraction |
-| `Microsoft.Extensions.Options` | `10.0.16` | Options pattern configuration |
-| `Microsoft.Extensions.Http` | `10.0.12` | HTTP client factory and resilient handlers |
-| `Microsoft.Extensions.TimeProvider.Testing` | `10.10.0` | Deterministic time testing |
-| `Microsoft.SourceLink.GitHub` | `10.0.401` | SourceLink debugging metadata |
-| `System.Formats.Cbor` | `10.0.16` | WebAuthn CBOR attestation parsing |
-| `System.Security.Cryptography.Xml` | `10.0.13` | SAML 2.0 XML verification (`XmlDSig` is Native AOT per ADR-054) |
+| `Microsoft.Extensions.DependencyInjection.Abstractions` | `11.0.1` | Inversion of Control & DI contracts |
+| `Microsoft.Extensions.DependencyInjection` | `11.0.1` | DI container runtime |
+| `Microsoft.Extensions.Logging.Abstractions` | `11.0.1` | Logging abstraction |
+| `Microsoft.Extensions.Options` | `11.0.1` | Options pattern configuration |
+| `Microsoft.Extensions.Http` | `11.0.1` | HTTP client factory and resilient handlers |
+| `Microsoft.Extensions.TimeProvider.Testing` | `11.1.0` | Deterministic time testing |
+| `Microsoft.SourceLink.GitHub` | `11.0.101` | SourceLink debugging metadata |
+| `Microsoft.Bcl.Cryptography` | `10.0.16` | Cross-version cryptographic helpers |
+| `System.Text.Json` | `10.0.16` | Source-generated JSON serialization (`WebAuthnJsonContext`, `Mds3JsonContext`) |
+| `System.Formats.Cbor` | `11.0.1` | WebAuthn CBOR attestation parsing |
+| `System.Security.Cryptography.Xml` | `11.0.1` | SAML 2.0 XML verification (`XmlDSig` is Native AOT per ecosystem ADR-054) |
+| `System.Security.Cryptography.Pkcs` | `11.0.1` | PKCS#7 / CMS signature verification |
+| `Npgsql` | `11.0.0` | Durable PostgreSQL token revocation store (`ZeroTrust.PostgreSql`) |
 
 ### Observability & Tooling
 | Dependency | Pinned Version | Purpose |
 |---|---|---|
-| `OpenTelemetry.Api` | `1.19.1` | OTel ActivitySource & Meter bridge |
-| `OpenTelemetry` | `1.19.1` | Telemetry SDK |
+| `OpenTelemetry.Api` | `1.22.0` | OTel ActivitySource & Meter bridge |
+| `OpenTelemetry` | `1.22.0` | Telemetry SDK |
 | `Microsoft.CodeAnalysis.CSharp` | `5.9.0` | Roslyn analyzer syntax trees |
-| `Microsoft.CodeAnalysis.CSharp.Workspaces` | `5.9.0` | Roslyn analyzer workspaces and testing |
 | `Microsoft.CodeAnalysis.Analyzers` | `5.9.0` | Roslyn analyzer verification |
 
 ### Testing & Quality Frameworks
 | Dependency | Pinned Version | Purpose |
 |---|---|---|
-| `Microsoft.NET.Test.Sdk` | `18.10.1` | Test host runner SDK |
+| `Microsoft.NET.Test.Sdk` | `18.13.0` | Test host runner SDK |
 | `xunit` | `2.9.3` | Test framework core engine |
-| `xunit.runner.visualstudio` | `4.0.0` | Visual Studio and `dotnet test` adapter |
+| `xunit.runner.visualstudio` | `4.0.2` | Visual Studio and `dotnet test` adapter |
 | `AwesomeAssertions` | `9.6.0` | Fluent assertion library |
 | `NSubstitute` | `6.2.0` | Test double mocking engine |
-| `FsCheck.Xunit` | `3.4.0` | Property-based and fuzzing test harness |
-| `coverlet.collector` | `10.0.1` | Cross-platform coverage data collector |
-| `coverlet.msbuild` | `10.0.1` | MSBuild coverage integration |
+| `FsCheck.Xunit` | `3.6.1` | Property-based and fuzzing test harness |
+| `coverlet.collector` | `10.1.1` | Cross-platform coverage data collector |
 | `BenchmarkDotNet` | `0.15.8` | Microbenchmarking and zero-allocation validation |
+| `Testcontainers.PostgreSql` | `4.17.0` | Ephemeral PostgreSQL integration test containers |
 
 ---
 

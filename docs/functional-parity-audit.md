@@ -52,15 +52,15 @@ The library achieves **100% functional parity across all P0 requirements** in sy
 | `EricksonLopez.Security.Mediator` | Fail-closed Zero Trust mediator pipeline authorization | `ZeroTrustAuthorizationBehavior<TRequest, TResponse>`, `AddZeroTrustMediatorAuthorization` |
 | `EricksonLopez.Security.Network` | SSRF defense, CIDR range parsing, socket-level filters | `SafeSocketsHttpHandler`, `SafeDnsResolver`, `IpAddressRange` |
 | `EricksonLopez.Security.Mfa` | RFC 6238 TOTP, HOTP, recovery codes, otpauth URI | `TotpService`, `RecoveryCodeGenerator`, `Base32Encoding` |
-| `EricksonLopez.Security.ZeroTrust` | NIST SP 800-162 / XACML Attribute-Based Access Control | `AbacPolicyEngine`, `AbacContext`, `AbacEvaluationResult`, `ITokenRevocationStore` |
+| `EricksonLopez.Security.ZeroTrust` | NIST SP 800-162 / XACML Attribute-Based Access Control | `AbacPolicyEngine`, `AbacContext`, `AbacDecision`, `ITokenRevocationStore` |
 | `EricksonLopez.Security.ZeroTrust.PostgreSql` | Durable PostgreSQL token revocation store (`NpgsqlDataSource`) | `PostgreSqlTokenRevocationStore`, `ZeroTrustPostgreSqlOptions`, `AddZeroTrustPostgreSqlRevocationStore` |
 | `EricksonLopez.Security.WebAuthn.Fido2` | WebAuthn Level 3 Passkeys ceremony orchestration | `WebAuthnCeremonyService`, `AuthenticatorDataParser` |
 | `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | FIDO Alliance Metadata Service v3 client & BLOB cache | `IMds3MetadataService`, `HttpMds3MetadataService`, `Mds3Options` |
 | `EricksonLopez.Security.Saml2` | SAML 2.0 SP engine, anti-XSW validator, SLO, SP metadata | `Saml2Service`, `Saml2XswValidator`, `Saml2AssertionDecryptor` |
 | `EricksonLopez.Security.Pki` | X.509 certificate chain validation, custom trust anchors | `CertificateChainValidator`, `PkiOptions`, `CertificateValidationOptions` |
 | `EricksonLopez.Security.Privacy.Hibp` | Have I Been Pwned k-anonymity password breach client | `HaveIBeenPwnedClient`, `PasswordPwnedValidator` |
-| `EricksonLopez.Security.Cryptography.XmlDSig` | W3C XML Digital Signatures (RFC 3275) | `XmlDigitalSignatureService`, `XmlDSigOptions` |
-| `EricksonLopez.Security.Cryptography.Pkcs11` | Hardware Security Module (HSM) adapter via PKCS#11 | `Pkcs11HsmAdapter`, `Pkcs11Session`, `Pkcs11SignatureEngine` |
+| `EricksonLopez.Security.Cryptography.XmlDSig` | W3C XML Digital Signatures (RFC 3275) | `XmlDigitalSignatureService`, `XmlSigningOptions`, `XmlVerificationOptions` |
+| `EricksonLopez.Security.Cryptography.Pkcs11` | Hardware Security Module (HSM) adapter via PKCS#11 | `Pkcs11SessionManager`, `Pkcs11DigitalSignatureEngine`, `Pkcs11SessionRsa` |
 | `EricksonLopez.Security.Azure` | Azure Key Vault Keys (envelope wrapping) and Secrets Store SDK adapter | `AzureKeyVaultKeyStore`, `AzureKeyVaultSecretStore` |
 | `EricksonLopez.Security.Aws` | AWS KMS (envelope wrapping) and Secrets Manager SDK adapter | `AwsKmsKeyStore`, `AwsSecretsManagerSecretStore` |
 | `EricksonLopez.Security.GoogleCloud` | Google Cloud KMS (envelope wrapping) and Secret Manager SDK adapter | `GoogleCloudKmsKeyStore`, `GoogleCloudSecretManagerStore` |

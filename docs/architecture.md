@@ -66,9 +66,8 @@ flowchart TD
     Net --> Abst
     Fido2 --> Abst
     Saml2 --> Abst
-    Saml2 --> Crypto
     XmlDSig --> Abst
-    Pki --> Abst
+    Pki --> Net
     Asp --> Core
     Asp --> ZeroTrust
     Med --> Abst

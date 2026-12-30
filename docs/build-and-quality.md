@@ -42,17 +42,17 @@ Centralized build settings are defined in [`Directory.Build.props`](../Directory
   - Note: `NU1901`-`NU1904` are actively enforced (not suppressed) to prevent vulnerable dependencies in supply-chain audits.
 
 ### Native AOT & Trimming Settings
-- `<IsAotCompatible>true</IsAotCompatible>`: Declares that the library assemblies are trim-compatible and safe for Native AOT (set on 19 of 23 packages, including `Cryptography.XmlDSig` per `ADR-054` and `ZeroTrust.PostgreSql` per `ADR-052`; 3 runtime packages explicitly set `<IsAotCompatible>false</IsAotCompatible>` due to XML canonicalization, gRPC/Protobuf, or OTel SDK dynamic dependencies: `Saml2`, `GoogleCloud`, and `OpenTelemetry`. `EricksonLopez.Security.Analyzers` targets `netstandard2.0` and runs inside the compiler process — it is a build-time tool, not a runtime package).
+- `<IsAotCompatible>true</IsAotCompatible>`: Declares that the library assemblies are trim-compatible and safe for Native AOT (set on 19 of 23 packages, including `Cryptography.XmlDSig` per ecosystem `ADR-054` and `ZeroTrust.PostgreSql` per ecosystem `ADR-052`; 3 runtime packages explicitly set `<IsAotCompatible>false</IsAotCompatible>` due to XML canonicalization, gRPC/Protobuf, or OTel SDK dynamic dependencies: `Saml2`, `GoogleCloud`, and `OpenTelemetry`. `EricksonLopez.Security.Analyzers` targets `netstandard2.0` with explicit `<IsAotCompatible>false</IsAotCompatible>`, `<EnableTrimAnalyzer>false</EnableTrimAnalyzer>`, and `<EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>`).
 - `<EnableTrimAnalyzer>true</EnableTrimAnalyzer>`: Activates Roslyn trimming analyzers during build, catching unsupported reflection or dynamic code generation at compile time.
 
 ---
 
 ## 3. Strong Name Signing & Supply Chain Security
 
-All assemblies shipped by `EricksonLopez.Security` are cryptographically signed with a project key:
+All assemblies shipped by `EricksonLopez.Security` are cryptographically strong-name signed (`PublicKeyToken=f3a287785b2818a1`) under Standard 2A (`Directory.Build.props`):
 
-- **Public Signing in CI / PRs**: `EricksonLopez.public.snk` (160-byte `PUBLICKEYBLOB` committed in the repository root with `<PublicSign>true</PublicSign>` when the private key is absent).
-- **Private Signing in Release Pipeline Only**: The private signing key is restored into `EricksonLopez.public.snk` exclusively inside the protected `publish` job of `publish.yml` from `SNK_KEY` (with `PublicSign=false`) and shredded immediately (`shred -u -z` + `git checkout`) after packaging.
+- **Committed Full Keypair (`EricksonLopez.snk`)**: `EricksonLopez.snk` (`596` bytes) is committed at the repository root, so local, PR, and release builds sign deterministically with `<SignAssembly>true</SignAssembly>` and `<PublicSign>false</PublicSign>`. (`EricksonLopez.public.snk`, `160` bytes, serves solely as a `<PublicSign>true</PublicSign>` fallback if the private `.snk` file is absent.)
+- **Optional CI Release Override**: In `publish.yml`, if `SNK_KEY` is provided in the protected `nuget-release` environment, it writes `EricksonLopez.snk` and cleans up on completion.
 - **Public Key**:
   ```text
   0024000004800000940000000602000000240000525341310004000001000100655c867cb6d2e3a8d53e10d858994a49ea6b428de6e1e2eec19c71f0409345a7bf1649e9208282982347d90153f237f1aef003468e4a913598faa0b96815de53ede401790587fef88c7869884cdbf4372e74a44facf7dd6995e9b832285f8c548f531e1886d6712632139b617cd4f13988021b7cc32b5c3af18f52e19ae2a6cc
@@ -63,7 +63,7 @@ All assemblies shipped by `EricksonLopez.Security` are cryptographically signed 
   - `<EmbedUntrackedSources>true</EmbedUntrackedSources>`
   - `<IncludeSymbols>true</IncludeSymbols>`
   - `<SymbolPackageFormat>snupkg</SymbolPackageFormat>`
-- **Supply Chain Provenance**: Evaluated and attested via Sigstore (`actions/attest-build-provenance@v2.4.0`) during packaging.
+- **Supply Chain Provenance**: Attested via Sigstore (`actions/attest-build-provenance@v4.2.2`) and published to NuGet.org via OIDC (`NuGet/login@v1.2.0`) during `publish.yml`.
 - **Governing Architecture Decision**: Defined and governed under [**ADR-022: Automated DevSecOps, Supply Chain Provenance Attestation, and Multi-Tier Quality Gates**](./adr/adr-022-automated-devsecops-supply-chain-attestation.md).
 
 ---
@@ -80,36 +80,39 @@ Dependencies and versions are managed strictly centrally in [`Directory.Packages
 |---|---|---|---|
 | **Ecosystem** | `EricksonLopez.Result` | `4.0.0` | `Abstractions`, `Core`, `Testing`, etc. (Monadic functional error handling) |
 | | `EricksonLopez.Mediator` | `3.0.0` | `Mediator` (Zero Trust mediator pipeline) |
-| **Microsoft Extensions** | `Microsoft.Extensions.DependencyInjection.Abstractions` | `10.0.11` | DI contract abstractions |
-| | `Microsoft.Extensions.DependencyInjection` | `10.0.11` | Concrete DI container runtime |
-| | `Microsoft.Extensions.Logging.Abstractions` | `10.0.11` | Zero-allocation structured logging contracts |
-| | `Microsoft.Extensions.Options` | `10.0.11` | Strongly-typed options configuration pattern |
-| | `Microsoft.Extensions.Http` | `10.0.11` | HTTP client factory and resilient handlers |
-| | `Microsoft.Extensions.TimeProvider.Testing` | `10.1.0` | Deterministic time simulation in tests |
-| | `Microsoft.SourceLink.GitHub` | `10.0.400` | SourceLink debugging metadata |
-| | `System.Formats.Cbor` | `10.0.11` | WebAuthn/FIDO2 CBOR attestation parsing |
-| | `System.Security.Cryptography.Xml` | `10.0.13` | SAML 2.0 XML signature verification (`XmlDSig` uses a pure Native AOT engine per ADR-054) |
-| **Observability** | `OpenTelemetry.Api` | `1.18.0` | OTel ActivitySource & Meter bridge |
-| | `OpenTelemetry` | `1.18.0` | Telemetry SDK |
-| **Roslyn Tooling** | `Microsoft.CodeAnalysis.CSharp` | `4.13.0` | Roslyn analyzer syntax tree inspection |
-| | `Microsoft.CodeAnalysis.CSharp.Workspaces` | `5.9.0` | Roslyn workspace and diagnostic testing |
-| | `Microsoft.CodeAnalysis.Analyzers` | `3.11.0` | Roslyn analyzer SDK meta-analyzers |
+| **Microsoft Extensions** | `Microsoft.Extensions.DependencyInjection.Abstractions` | `11.0.1` | DI contract abstractions |
+| | `Microsoft.Extensions.DependencyInjection` | `11.0.1` | Concrete DI container runtime |
+| | `Microsoft.Extensions.Logging.Abstractions` | `11.0.1` | Zero-allocation structured logging contracts |
+| | `Microsoft.Extensions.Options` | `11.0.1` | Strongly-typed options configuration pattern |
+| | `Microsoft.Extensions.Http` | `11.0.1` | HTTP client factory and resilient handlers |
+| | `Microsoft.Extensions.TimeProvider.Testing` | `11.1.0` | Deterministic time simulation in tests |
+| | `Microsoft.SourceLink.GitHub` | `11.0.101` | SourceLink debugging metadata |
+| | `Microsoft.Bcl.Cryptography` | `10.0.16` | Cross-version cryptographic helpers |
+| | `System.Text.Json` | `10.0.16` | Source-generated JSON serialization |
+| | `System.Formats.Cbor` | `11.0.1` | WebAuthn/FIDO2 CBOR attestation parsing |
+| | `System.Security.Cryptography.Xml` | `11.0.1` | SAML 2.0 XML signature verification (`XmlDSig` uses a pure Native AOT engine per ecosystem ADR-054) |
+| | `System.Security.Cryptography.Pkcs` | `11.0.1` | PKCS#7 / CMS support |
+| | `Npgsql` | `11.0.0` | PostgreSQL token revocation store (`ZeroTrust.PostgreSql`) |
+| **Observability** | `OpenTelemetry.Api` | `1.22.0` | OTel ActivitySource & Meter bridge |
+| | `OpenTelemetry` | `1.22.0` | Telemetry SDK |
+| **Roslyn Tooling** | `Microsoft.CodeAnalysis.CSharp` | `5.9.0` | Roslyn analyzer syntax tree inspection |
+| | `Microsoft.CodeAnalysis.Analyzers` | `5.9.0` | Roslyn analyzer SDK meta-analyzers |
 | **Cloud Security SDKs** | `Azure.Identity` | `1.21.0` | Azure Key Vault token credential provider |
-| | `Azure.Security.KeyVault.Keys` | `4.10.1` | Azure Key Vault cryptographic keys client |
-| | `Azure.Security.KeyVault.Secrets` | `4.11.1` | Azure Key Vault secrets client |
-| | `AWSSDK.KeyManagementService` | `4.0.100.12` | AWS KMS envelope encryption & key operations |
-| | `AWSSDK.SecretsManager` | `4.0.100.12` | AWS Secrets Manager secret store client |
-| | `Google.Cloud.Kms.V1` | `3.26.0` | Google Cloud KMS & Cloud HSM key operations client |
-| | `Google.Cloud.SecretManager.V1` | `2.8.0` | Google Cloud Secret Manager client |
-| **Testing & Quality** | `Microsoft.NET.Test.Sdk` | `18.9.0` | Test runner SDK |
+| | `Azure.Security.KeyVault.Keys` | `4.11.0` | Azure Key Vault cryptographic keys client |
+| | `Azure.Security.KeyVault.Secrets` | `4.12.0` | Azure Key Vault secrets client |
+| | `AWSSDK.KeyManagementService` | `4.1.101` | AWS KMS envelope encryption & key operations |
+| | `AWSSDK.SecretsManager` | `4.1.100.1` | AWS Secrets Manager secret store client |
+| | `Google.Cloud.Kms.V1` | `3.28.0` | Google Cloud KMS & Cloud HSM key operations client |
+| | `Google.Cloud.SecretManager.V1` | `3.1.0` | Google Cloud Secret Manager client |
+| **Testing & Quality** | `Microsoft.NET.Test.Sdk` | `18.13.0` | Test runner SDK |
 | | `xunit` | `2.9.3` | Test framework core |
-| | `xunit.runner.visualstudio` | `4.0.0` | Visual Studio and `dotnet test` test adapter |
+| | `xunit.runner.visualstudio` | `4.0.2` | Visual Studio and `dotnet test` test adapter |
 | | `AwesomeAssertions` | `9.6.0` | Fluent assertions library |
-| | `NSubstitute` | `5.3.0` | Test double mocking engine |
-| | `FsCheck.Xunit` | `3.4.0` | Property-based and fuzzing test harness |
-| | `coverlet.collector` | `10.0.1` | Cross-platform coverage data collector |
-| | `coverlet.msbuild` | `10.0.1` | MSBuild coverage integration |
+| | `NSubstitute` | `6.2.0` | Test double mocking engine |
+| | `FsCheck.Xunit` | `3.6.1` | Property-based and fuzzing test harness |
+| | `coverlet.collector` | `10.1.1` | Cross-platform coverage data collector |
 | | `BenchmarkDotNet` | `0.15.8` | Microbenchmark harness and zero-allocation validator |
+| | `Testcontainers.PostgreSql` | `4.17.0` | Ephemeral PostgreSQL integration test containers |
 
 ---
 
@@ -231,7 +234,7 @@ The repository defines **10 specialized GitHub Actions workflows** under `.githu
 
 | Secret Name | Storage / Scope | Purpose & Usage in Workflows |
 |---|---|---|
-| `SNK_KEY` | Protected `nuget-release` Environment (`publish.yml` only) | Base64-encoded private RSA strong-name key injected into `EricksonLopez.public.snk` (`PublicSign=false`) exclusively during release packaging and shredded immediately via `if: always()`. |
+| `SNK_KEY` | Protected `nuget-release` Environment (`publish.yml` only) | Optional Base64-encoded RSA strong-name override key written to `EricksonLopez.snk` during release packaging (committed `EricksonLopez.snk` provides Standard 2A signing by default). |
 | `CODECOV_TOKEN` | GitHub Repository Secrets | Authentication token for uploading OpenCover / Cobertura coverage reports to Codecov. |
 | `SONAR_TOKEN` | GitHub Repository Secrets | SonarCloud token used by `dotnet-sonarscanner` to authenticate code quality scans. |
 | `GITHUB_TOKEN` | GitHub Actions Built-in (Least-Privilege `permissions:`) | Default `contents: read` across all workflows; elevated job-scoped permissions only in `publish.yml` and `release-please.yml`. |
@@ -272,7 +275,7 @@ sequenceDiagram
     Pub->>Pub: Pack all 23 packages (--no-build -c Release)
     Pub->>Sigstore: Attest Build Provenance (actions/attest-build-provenance)
     Sigstore-->>Pub: Cryptographic SLSA Provenance Attestation
-    Pub->>NuGet: Login via OIDC (NuGet/login@v1)
+    Pub->>NuGet: Login via OIDC (NuGet/login@v1.2.0)
     Pub->>NuGet: dotnet nuget push *.nupkg --skip-duplicate
     Pub->>GH: Create GitHub Release with release notes & packages
 ```

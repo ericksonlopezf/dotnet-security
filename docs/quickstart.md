@@ -22,11 +22,14 @@ dotnet add package EricksonLopez.Security.AspNetCore
 ## 1. DI Setup (30 seconds)
 
 ```csharp
+using System.Security.Cryptography;
 using Microsoft.Extensions.DependencyInjection;
-using EricksonLopez.Security;
+
+// Provision a >= 32-byte HMAC-SHA256 pepper key from KMS / Secret Store in production
+byte[] tokenPepperKey = RandomNumberGenerator.GetBytes(32);
 
 var services = new ServiceCollection();
-services.AddEricksonLopezSecurity();
+services.AddEricksonLopezSecurity(tokenPepperKey: tokenPepperKey);
 var sp = services.BuildServiceProvider();
 ```
 
@@ -55,10 +58,20 @@ await keyLifecycle.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection);
 // Encrypt (async ReadOnlyMemory<byte> overload)
 byte[] plaintext = Encoding.UTF8.GetBytes("SSN: 123-45-6789");
 var encryptResult = await protector.ProtectAsync(secret: plaintext, purpose: KeyPurpose.SecretProtection);
+if (encryptResult.IsFailure)
+{
+    throw new InvalidOperationException(encryptResult.Error.Description);
+}
+
 byte[] ciphertext = encryptResult.Value; // Binary security envelope
 
 // Decrypt (async ReadOnlyMemory<byte> overload)
 var decryptResult = await protector.UnprotectAsync(protectedData: ciphertext);
+if (decryptResult.IsFailure)
+{
+    throw new InvalidOperationException(decryptResult.Error.Description);
+}
+
 string recovered = Encoding.UTF8.GetString(decryptResult.Value);
 // recovered == "SSN: 123-45-6789"
 
@@ -131,8 +144,12 @@ bool isValid = validationResult.IsSuccess;
 
 ```csharp
 // In Program.cs
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddEricksonLopezSecurity();
+byte[] apiPepperKey = LoadApiPepperFromVault(); // >= 32 bytes
+builder.Services.AddEricksonLopezSecurity(tokenPepperKey: apiPepperKey);
 builder.Services.AddSecurityAspNetCore();
 
 var app = builder.Build();

@@ -39,13 +39,13 @@ All 23 packages are assessed for Native AOT and trimming safety (22 runtime pack
 | **06** | `EricksonLopez.Security.Network` | `net10.0` | ✅ Yes | Custom `SafeSocketsHttpHandler` SSRF filters and `TenantIpAccessEvaluator`. |
 | **07** | `EricksonLopez.Security.Mfa` | `net10.0` | ✅ Yes | RFC 6238 TOTP/HOTP span-based integer math, Base32, and recovery codes. |
 | **08** | `EricksonLopez.Security.ZeroTrust` | `net10.0` | ✅ Yes | Strongly-typed multidimensional ABAC policy rule evaluation. |
-| **09** | `EricksonLopez.Security.ZeroTrust.PostgreSql` | `net10.0` | ✅ Yes | Durable PostgreSQL token revocation store (`NpgsqlDataSource`, `<IsAotCompatible>true</IsAotCompatible>`). |
+| **09** | `EricksonLopez.Security.ZeroTrust.PostgreSql` | `net10.0` | ✅ Yes | Durable PostgreSQL token revocation store (`NpgsqlDataSource`, `<IsAotCompatible>true</IsAotCompatible>`, ecosystem ADR-052). |
 | **10** | `EricksonLopez.Security.WebAuthn.Fido2` | `net10.0` | ✅ Yes | Span CBOR parsing via `CborReader` and source-generated `WebAuthnJsonContext`. |
 | **11** | `EricksonLopez.Security.WebAuthn.Fido2.Mds3` | `net10.0` | ✅ Yes | Source-generated `Mds3JsonContext` and JWS certificate-chain BLOB validation. |
 | **12** | `EricksonLopez.Security.Saml2` | `net10.0` | ❌ No | Depends on `System.Security.Cryptography.Xml` which uses runtime reflection for XML canonicalization (`<IsAotCompatible>false</IsAotCompatible>`). |
 | **13** | `EricksonLopez.Security.Pki` | `net10.0` | ✅ Yes | In-box `X509Chain` and `X509CertificateLoader`. |
 | **14** | `EricksonLopez.Security.Privacy.Hibp` | `net10.0` | ✅ Yes | Span-based SHA-1 k-anonymity range comparison over HTTP responses. |
-| **15** | `EricksonLopez.Security.Cryptography.XmlDSig` | `net10.0` | ✅ Yes | Pure Native AOT W3C C14N 1.0/1.1/Exclusive C14N (`CanonicalXmlSerializer`) and XMLDSig engine (`<IsAotCompatible>true</IsAotCompatible>`, zero `System.Security.Cryptography.Xml` dependency per ADR-054). |
+| **15** | `EricksonLopez.Security.Cryptography.XmlDSig` | `net10.0` | ✅ Yes | Pure Native AOT W3C C14N 1.0/1.1/Exclusive C14N (`CanonicalXmlSerializer`) and XMLDSig engine (`<IsAotCompatible>true</IsAotCompatible>`, zero `System.Security.Cryptography.Xml` dependency per ecosystem ADR-054). |
 | **16** | `EricksonLopez.Security.Cryptography.Pkcs11` | `net10.0` | ✅ Yes | Direct native Cryptoki P/Invoke interop (`<IsAotCompatible>true</IsAotCompatible>`); managed surface and struct layout verified in `AotSmokeTest`. |
 | **17** | `EricksonLopez.Security.Azure` | `net10.0` | ✅ Yes | Azure Key Vault Keys (envelope wrapping) and Secrets SDK adapter verified under `PublishAot=true`. |
 | **18** | `EricksonLopez.Security.Aws` | `net10.0` | ✅ Yes | AWS KMS (envelope wrapping) and Secrets Manager SDK adapter verified under `PublishAot=true`. |

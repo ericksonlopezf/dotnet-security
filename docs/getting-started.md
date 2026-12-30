@@ -132,6 +132,12 @@ var keyManager = app.Services.GetRequiredService<IKeyLifecycleManager>();
 
 // 1. Generate and activate an initial key for SecretProtection
 var createResult = await keyManager.GenerateAndActivateKeyAsync(KeyPurpose.SecretProtection);
+if (createResult.IsFailure)
+{
+    Console.WriteLine($"Key creation failed: {createResult.Error.Description}");
+    return;
+}
+
 using var activeKey = createResult.Value;
 Console.WriteLine($"Active Key ID: {activeKey.Metadata.KeyId}, Version: {activeKey.Metadata.Version}");
 
@@ -139,6 +145,12 @@ Console.WriteLine($"Active Key ID: {activeKey.Metadata.KeyId}, Version: {activeK
 // - Retires the existing key (allowing it to decrypt past data)
 // - Generates a new active key for future encryptions
 var rotateResult = await keyManager.RotateKeyAsync(KeyPurpose.SecretProtection);
+if (rotateResult.IsFailure)
+{
+    Console.WriteLine($"Key rotation failed: {rotateResult.Error.Description}");
+    return;
+}
+
 using var newKey = rotateResult.Value;
 Console.WriteLine($"Rotated to new Version: {newKey.Metadata.Version}");
 
@@ -262,10 +274,9 @@ Prevent Server-Side Request Forgery (SSRF) when making outbound HTTP requests to
 using EricksonLopez.Security.Network;
 
 // SafeHttpClientFactory blocks RFC 1918 private ranges, 127.0.0.1, link-local, and cloud metadata IPs
-using var safeClient = SafeHttpClientFactory.CreateClient(new SsrfProtectionOptions
+using var safeClient = SafeHttpClientFactory.CreateClient(options =>
 {
-    AllowPrivateNetworks = false,
-    EnforceHostnameAllowlist = false
+    options.RestrictToAllowedHostnames = false;
 });
 
 try
@@ -293,30 +304,35 @@ var engine = new AbacPolicyEngine();
 
 // 1. Build request context
 var context = new AbacContext()
-    .WithSubjectAttribute("Role", "SecurityOfficer")
-    .WithSubjectAttribute("MfaAuthenticated", true)
-    .WithSubjectAttribute("ClearanceLevel", 4)
-    .WithResourceAttribute("Classification", "TopSecret")
-    .WithResourceAttribute("RequiredClearance", 3)
-    .WithActionAttribute("Type", "ReadAuditLog")
-    .WithEnvironmentAttribute("NetworkZone", "CorporateLAN");
+    .WithSubject("Role", "SecurityOfficer")
+    .WithSubject("MfaAuthenticated", true)
+    .WithSubject("ClearanceLevel", 4)
+    .WithResource("Classification", "TopSecret")
+    .WithResource("RequiredClearance", 3)
+    .WithAction("ReadAuditLog")
+    .WithEnvironment("NetworkZone", "CorporateLAN");
 
 // 2. Define Policy
-var policy = new AbacPolicy("AUDIT_LOG_POLICY", AbacCombiningAlgorithm.DenyOverrides)
-    .AddRule(new AbacRule(
-        "RULE_REQUIRE_MFA",
-        AbacEffect.Deny,
-        ctx => !ctx.GetSubjectAttribute<bool>("MfaAuthenticated")))
-    .AddRule(new AbacRule(
-        "RULE_PERMIT_OFFICER",
-        AbacEffect.Permit,
-        ctx => ctx.GetSubjectAttribute<string>("Role") == "SecurityOfficer" &&
-               ctx.GetSubjectAttribute<int>("ClearanceLevel") >= ctx.GetResourceAttribute<int>("RequiredClearance")));
+var requireMfaRule = new AbacRule(
+    "RULE_REQUIRE_MFA",
+    AbacEffect.Deny,
+    ctx => !ctx.Get<bool>(AbacAttributeCategory.Subject, "MfaAuthenticated"));
+
+var permitOfficerRule = new AbacRule(
+    "RULE_PERMIT_OFFICER",
+    AbacEffect.Permit,
+    ctx => ctx.Get<string>(AbacAttributeCategory.Subject, "Role") == "SecurityOfficer" &&
+           ctx.Get<int>(AbacAttributeCategory.Subject, "ClearanceLevel") >= ctx.Get<int>(AbacAttributeCategory.Resource, "RequiredClearance"));
+
+var policy = new AbacPolicy(
+    policyId: "AUDIT_LOG_POLICY",
+    rules: [requireMfaRule, permitOfficerRule],
+    combiningAlgorithm: AbacCombiningAlgorithm.DenyOverrides);
 
 // 3. Evaluate context against policy
-var decision = engine.Evaluate(context, policy);
+var decision = engine.Evaluate(context, [policy]);
 
-if (decision.Permitted)
+if (decision.IsPermitted)
 {
     Console.WriteLine("Access Granted under Zero Trust Policy.");
 }
